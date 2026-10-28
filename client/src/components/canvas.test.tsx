@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 画布冒烟：fixture 树渲染出卡片、候选卡有标记 class、折叠后子树隐藏
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
 import Canvas from './Canvas'
 import { useAppStore } from '../store'
 import { parseMd } from '../lib/tree'
@@ -47,5 +47,17 @@ describe('Canvas 渲染', () => {
   it('两个 shell 块各自渲染（块标题存在）', () => {
     render(<Canvas />)
     expect(screen.getByText(/第 1 页：示例计划树/)).toBeTruthy()
+  })
+
+  it('滚轮默认上下平移；Ctrl+滚轮才缩放', async () => {
+    render(<Canvas />)
+    const vp = document.querySelector('.canvas-viewport') as HTMLElement
+    const inner = document.querySelector('.canvas-inner') as HTMLElement
+
+    fireEvent.wheel(vp, { deltaY: 100 })
+    await waitFor(() => expect(inner.style.transform).toContain('translate(0px, -100px)'))
+
+    fireEvent.wheel(vp, { deltaY: 100, ctrlKey: true })
+    await waitFor(() => expect(inner.style.transform).toContain('scale(0.88'))
   })
 })

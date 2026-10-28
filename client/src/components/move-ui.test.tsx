@@ -38,11 +38,12 @@ describe('右键调整位置', () => {
 
     const card = document.querySelector(`[data-node-id="${node.id}"]`)!
     fireEvent.contextMenu(card, { clientX: 100, clientY: 100 })
+    expect(document.querySelector('.card-ctx-menu')!.parentElement).toBe(document.body) // portal 到 body
     fireEvent.click(screen.getByText('↕ 调整位置…'))
 
     expect(screen.getByText('调整位置')).toBeTruthy()
     expect(document.querySelector('.move-popover')).toBeTruthy() // 浮层贴在结点旁
-    expect(screen.getByText('L1-a')).toBeTruthy() // 方案 A
+    expect(document.querySelector('.move-popover')!.closest('.canvas-inner')).toBeNull() // 不受画布 transform 影响
     fireEvent.click(screen.getByText('L1-a'))
     fireEvent.click(screen.getByText('移动'))
 

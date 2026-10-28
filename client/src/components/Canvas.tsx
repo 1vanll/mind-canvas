@@ -20,6 +20,22 @@ export default function Canvas() {
   // 画布挂载即接管键盘，思考时无需先用鼠标点空白
   useEffect(() => { viewportRef.current?.focus() }, [])
 
+  // 滚轮：默认上下平移；Ctrl/⌘ + 滚轮才缩放（原生监听以阻止页面滚动）
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      if (e.ctrlKey || e.metaKey) {
+        setZoom((z) => Math.min(2.5, Math.max(0.4, z - e.deltaY * 0.0012)))
+      } else {
+        setPan((p) => ({ x: p.x, y: p.y - e.deltaY }))
+      }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
   const blocksLayout = useMemo(() => {
     if (!pr) return []
     return pr.blocks.map((block) => {
@@ -113,10 +129,6 @@ export default function Canvas() {
       ref={viewportRef}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      onWheel={(e) => {
-        e.preventDefault()
-        setZoom((z) => Math.min(2.5, Math.max(0.4, z - e.deltaY * 0.0012)))
-      }}
       onMouseDown={(e) => {
         if ((e.target as HTMLElement).closest('.card')) return
         dragRef.current = { sx: e.clientX, sy: e.clientY, px: pan.x, py: pan.y }
@@ -157,7 +169,7 @@ export default function Canvas() {
           </div>
         ))}
       </div>
-      <div className="zoom-hint">Tab 子卡 · Enter 兄弟 · Shift+Tab 父卡 · ↑↓ 移动 · 滚轮缩放 {Math.round(zoom * 100)}% · 拖拽平移</div>
+      <div className="zoom-hint">滚轮上下平移 · Ctrl+滚轮缩放 {Math.round(zoom * 100)}% · 拖拽平移 · Tab 子卡 · Enter 兄弟</div>
     </div>
   )
 }

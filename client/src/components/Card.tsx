@@ -2,6 +2,7 @@
 // 交互：hover 显示「+」（加分叉）与「✕」（删除整子树，需确认）；点文本就地编辑（保留行尾标记）；
 // 角标 ✓ 切换可控环节；折叠钮收起/展开子树。
 import { useState, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
 import { useAppStore, focusCanvas } from '../store'
@@ -133,7 +134,7 @@ export default function Card({
         />
       )}
 
-      {ctx && !moveOpen && (
+      {ctx && !moveOpen && createPortal(
         <div
           className="card-ctx-menu"
           style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: Math.min(ctx.y, window.innerHeight - 120) }}
@@ -155,7 +156,8 @@ export default function Card({
             ⤴ 分离为新树
           </button>
           <button onClick={() => { setCtx(null); setMergeOpen(true) }}>⇄ 合并到其他树…</button>
-        </div>
+        </div>,
+        document.body,
       )}
       {moveOpen && <MoveNodeDialog nodeId={node.id} anchor={moveAnchor ?? undefined} onClose={() => setMoveOpen(false)} />}
       {mergeOpen && <MergeNodeDialog nodeId={node.id} onClose={() => setMergeOpen(false)} />}
