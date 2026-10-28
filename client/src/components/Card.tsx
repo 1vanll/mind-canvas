@@ -12,6 +12,7 @@ import InlineAdd from './InlineAdd'
 import ConfirmDialog from './ConfirmDialog'
 import MoveNodeDialog from './MoveNodeDialog'
 import MergeNodeDialog from './MergeNodeDialog'
+import MarkdownText from './MarkdownText'
 
 export default function Card({
   node,
@@ -91,10 +92,12 @@ export default function Card({
         {editing ? (
           <CardEditor node={node} onDone={() => { setEditing(false); focusCanvas() }} />
         ) : (
-          display
+          <MarkdownText text={display} />
         )}
         {!editing && node.contLines.map((i) => (
-          <div className="card-cont" key={i}>{lines[i]?.replace(/^[\s│　]+/, '')}</div>
+          <div className="card-cont" key={i}>
+            <MarkdownText text={lines[i]?.replace(/^[\s│　]+/, '') ?? ''} />
+          </div>
         ))}
       </div>
 

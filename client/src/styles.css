@@ -122,7 +122,17 @@ button.primary {
 }
 @keyframes glow-pulse { 50% { box-shadow: 0 0 26px rgba(155, 89, 182, 0.5); } }
 .card-warn { border-color: rgba(255, 159, 28, 0.6); }
-.card .card-text { white-space: pre-wrap; word-break: break-word; }
+.card .card-text { white-space: normal; word-break: break-word; }
+.card .card-text strong { color: #fff; font-weight: 650; }
+.card .card-text em { color: #e8d5ff; }
+.card .card-text u { text-decoration-color: var(--amber); text-underline-offset: 2px; }
+.card .card-text a { color: #6fb8e8; text-decoration: underline; }
+.card .card-text code {
+  background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px; padding: 0 4px; font-family: Consolas, monospace; font-size: 11.5px;
+}
+.card .card-text ul, .card .card-text ol { margin: 3px 0 0 16px; }
+.card .card-text li { margin: 1px 0; }
 .card .card-cont {
   margin-top: 3px; padding-left: 2px; color: var(--dim); font-size: 11.5px; line-height: 1.55;
   border-left: 2px solid rgba(255, 255, 255, 0.08); padding-left: 7px;
