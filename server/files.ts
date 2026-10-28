@@ -1,6 +1,6 @@
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { createHash } from 'node:crypto'
-import { readdir, readFile, writeFile, mkdir } from 'node:fs/promises'
+import { readdir, readFile, writeFile, mkdir, rename } from 'node:fs/promises'
 import { resolve, relative, join, dirname } from 'node:path'
 import type { AppConfig } from './config'
 
@@ -148,6 +148,55 @@ export function createFilesRouter(config: AppConfig): Router {
       const content = newFileTemplate((rawTitle ?? '').trim() || stem)
       await writeFile(abs, content, 'utf8')
       res.json({ ok: true, path: rel, hash: sha256(content) })
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  router.post('/api/file/rename', async (req, res, next) => {
+    try {
+      const { path: rel, newName } = req.body as { path?: string; newName?: string }
+      if (!rel || !newName || !rel.toLowerCase().endsWith('.md')) {
+        res.status(400).json({ error: '需要原文件路径与新文件名' })
+        return
+      }
+      const abs = safePath(vaultRoot, rel)
+      if (!abs) {
+        res.status(400).json({ error: '路径越界' })
+        return
+      }
+      const name = newName.trim()
+      if (!name || name.includes('/') || name.includes('\\')) {
+        res.status(400).json({ error: '新文件名不能包含路径分隔符' })
+        return
+      }
+      let finalName = name
+      if (/\.[a-zA-Z0-9]+$/.test(finalName)) {
+        if (!finalName.toLowerCase().endsWith('.md')) {
+          res.status(400).json({ error: '仅支持 .md 文件' })
+          return
+        }
+      } else {
+        finalName += '.md'
+      }
+      const dirRel = rel.split('/').slice(0, -1).join('/')
+      const targetRel = dirRel ? `${dirRel}/${finalName}` : finalName
+      if (targetRel === rel) {
+        res.json({ ok: true, path: targetRel })
+        return
+      }
+      const targetAbs = safePath(vaultRoot, targetRel)
+      if (!targetAbs) {
+        res.status(400).json({ error: '路径越界' })
+        return
+      }
+      const exists = await readFile(targetAbs, 'utf8').then(() => true, () => false)
+      if (exists) {
+        res.status(409).json({ error: '同名文件已存在' })
+        return
+      }
+      await rename(abs, targetAbs)
+      res.json({ ok: true, path: targetRel })
     } catch (e) {
       next(e)
     }

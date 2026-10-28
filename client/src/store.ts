@@ -68,6 +68,7 @@ interface AppState {
   showCandidates: boolean
   loadFiles(): Promise<void>
   openFile(path: string): Promise<void>
+  renameFile(path: string, newName: string): Promise<string | null>
   save(): Promise<boolean>
   applyLines(mut: (lines: string[], pr: ParseResult) => string[], opts?: { autosave?: boolean }): void
   setMarkdownAll(text: string): void
@@ -224,6 +225,26 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     } catch {
       set({ error: 'open-failed' })
+    }
+  },
+
+  async renameFile(path, newName) {
+    try {
+      const res = await api.renameFile(path, newName)
+      if (get().filePath === path) {
+        // 当前打开的文件：路径/上次位置键一起迁移，内容与 hash 不变
+        try {
+          const card = localStorage.getItem(lastCardKey(path))
+          if (card) localStorage.setItem(lastCardKey(res.path), card)
+          localStorage.removeItem(lastCardKey(path))
+          localStorage.setItem(LAST_FILE_KEY, res.path)
+        } catch { /* 忽略 */ }
+        set({ filePath: res.path, lastFile: res.path })
+      }
+      await get().loadFiles()
+      return null
+    } catch (e) {
+      return e instanceof ApiError ? e.code : 'rename-failed'
     }
   },
 

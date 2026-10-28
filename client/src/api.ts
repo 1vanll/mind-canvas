@@ -33,6 +33,12 @@ export const api = {  tree: () => req('/api/tree') as Promise<{ files: string[] 
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ path, title }),
     }) as Promise<{ ok: boolean; path?: string; hash?: string }>,
+  renameFile: (path: string, newName: string) =>
+    req('/api/file/rename', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path, newName }),
+    }) as Promise<{ ok: boolean; path: string }>,
   ai: (body: { action: 'reason' | 'check' | 'archive' | 'structure'; blockMarkdown: string; targetText: string }) =>
     req('/api/ai', {
       method: 'POST',

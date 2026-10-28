@@ -133,6 +133,45 @@ describe('POST /api/file/new', () => {
   })
 })
 
+describe('POST /api/file/rename', () => {
+  it('同目录重命名：内容不变，旧文件消失；自动补 .md', async () => {
+    writeFileSync(join(vault, 'notes/旧名.md'), '# 旧名\n', 'utf8')
+    const res = await fetch(`${base}:${port}/api/file/rename`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: 'notes/旧名.md', newName: '新名' }),
+    })
+    expect(res.status).toBe(200)
+    const json = await res.json()
+    expect(json.path).toBe('notes/新名.md')
+    expect(existsSync(join(vault, 'notes/旧名.md'))).toBe(false)
+    expect(readFileSync(join(vault, 'notes/新名.md'), 'utf8')).toBe('# 旧名\n')
+  })
+
+  it('目标已存在 → 409，原文件保留', async () => {
+    writeFileSync(join(vault, 'notes/A.md'), 'A\n', 'utf8')
+    writeFileSync(join(vault, 'notes/B.md'), 'B\n', 'utf8')
+    const res = await fetch(`${base}:${port}/api/file/rename`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: 'notes/A.md', newName: 'B' }),
+    })
+    expect(res.status).toBe(409)
+    expect(readFileSync(join(vault, 'notes/A.md'), 'utf8')).toBe('A\n')
+  })
+
+  it('新文件名含路径分隔符 / 非 md → 400', async () => {
+    const slash = await fetch(`${base}:${port}/api/file/rename`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: 'notes/A.md', newName: 'x/y' }),
+    })
+    expect(slash.status).toBe(400)
+    const txt = await fetch(`${base}:${port}/api/file/rename`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: 'notes/A.md', newName: 'x.txt' }),
+    })
+    expect(txt.status).toBe(400)
+  })
+})
+
 describe('路径守卫兜底', () => {
   it('PUT 穿越路径拒绝且不产生文件', async () => {
     const res = await fetch(`${base}:${port}/api/file`, {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 侧栏只显示 workspace：根文件默认可见，子目录可展开，搜索只搜 workspace
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
 import FileSidebar from './FileSidebar'
 import { useAppStore } from '../store'
 
@@ -17,7 +17,12 @@ function jsonRes(obj: unknown) {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ files })))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('/api/file/rename')) {
+      return jsonRes({ ok: true, path: 'MindCanvas/workspace/新a.md' })
+    }
+    return jsonRes({ files })
+  }))
   useAppStore.setState({ files, filePath: null, lastFile: null })
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -49,5 +54,24 @@ describe('FileSidebar 只显示 workspace', () => {
 
     fireEvent.change(input, { target: { value: 'outside' } })
     expect(screen.queryByText('outside')).toBeNull()
+  })
+
+  it('右键文件 → 重命名：请求体带原路径与新文件名', async () => {
+    render(<FileSidebar />)
+    const item = screen.getByText('a')
+    fireEvent.contextMenu(item, { clientX: 60, clientY: 60 })
+    fireEvent.click(screen.getByText('✎ 重命名…'))
+
+    const input = document.querySelector('.rename-input') as HTMLInputElement
+    expect(input.value).toBe('a')
+    fireEvent.change(input, { target: { value: '新a' } })
+    fireEvent.click(screen.getByRole('button', { name: '重命名' }))
+
+    await waitFor(() => {
+      const call = (fetch as any).mock.calls.find((c: any[]) => String(c[0]).includes('/api/file/rename'))
+      const body = JSON.parse(call[1].body)
+      expect(body.path).toBe('MindCanvas/workspace/a.md')
+      expect(body.newName).toBe('新a')
+    })
   })
 })
