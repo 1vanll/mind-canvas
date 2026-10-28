@@ -6,7 +6,7 @@ export default function StreamProgress() {
   const { streamText, streamAction } = useAppStore()
   const preRef = useRef<HTMLPreElement>(null)
   const [sec, setSec] = useState(0)
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState(true) // 默认收起，避免挡住画布
   const active = streamText !== null
   const title =
     streamAction === 'reason' ? 'AI 正在进一步推理…' :
@@ -14,7 +14,8 @@ export default function StreamProgress() {
     'AI 正在提炼树结构…'
 
   useEffect(() => {
-    if (!active) { setSec(0); setCollapsed(false); return }
+    if (!active) { setSec(0); setCollapsed(true); return }
+    setCollapsed(true) // 每次新请求默认收起
     const timer = setInterval(() => setSec((s) => s + 1), 1000)
     return () => clearInterval(timer)
   }, [active])

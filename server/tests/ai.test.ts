@@ -48,6 +48,8 @@ describe('buildPrompt 四层 context', () => {
     expect(p).toContain('<CANDIDATES>')
     expect(p).toContain('仅这一棵')
     expect(p).not.toContain('全部卡片')
+    expect(p).toContain('用容易理解的中文')
+    expect(p).toContain('减少不必要的数学符号')
   })
 
   it('检查动作：附注不进入 prompt；推理动作：附注作为独立段落', () => {

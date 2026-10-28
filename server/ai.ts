@@ -63,6 +63,7 @@ export interface PromptCtx {
 export function buildPrompt(layers: { methodology: string; style: string }, action: AiAction, ctx: PromptCtx): string {
   const parts = [
     '你正在为用户 用户 的「MindCanvas」工作。以下是他的思维体系与要求，严格遵守。\n',
+    '【表达要求】用容易理解的中文；不要乱用或堆砌词汇，不造术语；能用日常说法就不用抽象名词；减少不必要的数学符号、公式和变量名（必须使用时要先用大白话解释它是什么意思）。\n',
     '【第一层：方法论】\n' + layers.methodology,
     '\n【第二层：表达体例】\n' + layers.style,
     '\n【第三层：当前问题树（仅这一棵，不要引用其他树）】\n' + ctx.blockMarkdown,
