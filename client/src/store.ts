@@ -110,6 +110,18 @@ function blockMarkdownOf(pr: ParseResult, nodeId: string): string {
   return pr.lines.slice(block.startLine + 1, block.endLine).join('\n')
 }
 
+/** 编辑后重定位选中项：按文本找回（删除前面的兄弟不漂移）；选中结点被删则返回 null */
+function relocateSelection(prevPr: ParseResult, nextPr: ParseResult, selectedId: string | null): string | null {
+  if (!selectedId) return null
+  const old = getNode(prevPr, selectedId)
+  if (!old) return null
+  const candidates = nextPr.blocks.flatMap((b) => b.nodes).filter((n) => n.text === old.text)
+  if (candidates.length === 0) return null
+  // 同文本多处时取行号最接近的
+  candidates.sort((a, b) => Math.abs(a.lineIndex - old.lineIndex) - Math.abs(b.lineIndex - old.lineIndex))
+  return candidates[0].id
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   files: [],
   filePath: null,
@@ -199,17 +211,23 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   applyLines(mut, opts) {
-    const { lines, pr } = get()
+    const { lines, pr, selectedId } = get()
     if (!pr) return
     const next = mut(lines, pr)
     const nextPr = parseMd(serializeMd(pr, next))
-    set({ lines: next, pr: nextPr, dirty: true, docVersion: get().docVersion + 1 })
+    // 行号 id 会随编辑移动：按文本重定位；选中结点被删除则清空
+    const nextSelected = relocateSelection(pr, nextPr, selectedId)
+    set({ lines: next, pr: nextPr, dirty: true, docVersion: get().docVersion + 1, selectedId: nextSelected })
     if (opts?.autosave) void get().save()
   },
 
   setMarkdownAll(text) {
-    const pr = parseMd(text)
-    set({ lines: pr.lines, pr, dirty: true, docVersion: get().docVersion + 1 })
+    const { pr, selectedId } = get()
+    const nextPr = parseMd(text)
+    set({
+      lines: nextPr.lines, pr: nextPr, dirty: true, docVersion: get().docVersion + 1,
+      selectedId: pr ? relocateSelection(pr, nextPr, selectedId) : null,
+    })
   },
 
   setView(view) { set({ view }) },
