@@ -13,6 +13,7 @@ export default function Canvas() {
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const dragRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null)
+  const movedRef = useRef(false)
   const viewportRef = useRef<HTMLDivElement>(null)
   const positionsRef = useRef<Map<string, PositionedNode>>(new Map())
   const labels = useMemo(() => (pr ? nodeLabels(pr) : new Map<string, string>()), [pr])
@@ -130,16 +131,32 @@ export default function Canvas() {
       tabIndex={0}
       onKeyDown={onKeyDown}
       onMouseDown={(e) => {
-        if ((e.target as HTMLElement).closest('.card')) return
+        const target = e.target as HTMLElement
+        // 输入/按钮/链接/弹窗内不启动拖动
+        if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu')) return
         dragRef.current = { sx: e.clientX, sy: e.clientY, px: pan.x, py: pan.y }
+        movedRef.current = false
+        e.preventDefault() // 拖动时避免选中文字
       }}
       onMouseMove={(e) => {
         const d = dragRef.current
         if (!d) return
-        setPan({ x: d.px + (e.clientX - d.sx), y: d.py + (e.clientY - d.sy) })
+        const dx = e.clientX - d.sx
+        const dy = e.clientY - d.sy
+        if (!movedRef.current && Math.hypot(dx, dy) < 3) return
+        movedRef.current = true
+        setPan({ x: d.px + dx, y: d.py + dy })
       }}
       onMouseUp={() => (dragRef.current = null)}
       onMouseLeave={() => (dragRef.current = null)}
+      onClickCapture={(e) => {
+        // 刚刚是拖动：抑制这次 click（否则会误进入卡片编辑）
+        if (movedRef.current) {
+          e.preventDefault()
+          e.stopPropagation()
+          movedRef.current = false
+        }
+      }}
     >
       <div
         className="canvas-inner"

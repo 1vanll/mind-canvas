@@ -160,6 +160,8 @@ button.primary {
 }
 .canvas-viewport:focus { outline: none; }
 .canvas-viewport:focus-visible { box-shadow: inset 0 0 0 1px rgba(52, 152, 219, 0.25); }
+/* 卡片本身可拖动整棵树；保留 pointer 让点击编辑可感知，拖动时画布显示抓手 */
+.canvas-viewport:active { cursor: grabbing; }
 
 /* ===== 卡片交互 ===== */
 .card .plus-btn {

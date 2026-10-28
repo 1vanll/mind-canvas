@@ -49,6 +49,21 @@ describe('Canvas 渲染', () => {
     expect(screen.getByText(/第 1 页：示例计划树/)).toBeTruthy()
   })
 
+  it('从卡片拖动整棵树：超过阈值才平移，拖动后的 click 不进入编辑', async () => {
+    render(<Canvas />)
+    const vp = document.querySelector('.canvas-viewport') as HTMLElement
+    const inner = document.querySelector('.canvas-inner') as HTMLElement
+    const card = document.querySelector('.card') as HTMLElement
+
+    fireEvent.mouseDown(card, { clientX: 10, clientY: 10 })
+    fireEvent.mouseMove(vp, { clientX: 10, clientY: 110 })
+    await waitFor(() => expect(inner.style.transform).toContain('translate(0px, 100px)'))
+    fireEvent.mouseUp(vp)
+
+    fireEvent.click(card)
+    expect(document.querySelector('.card-edit')).toBeNull() // 拖动后不误触编辑
+  })
+
   it('滚轮默认上下平移；Ctrl+滚轮才缩放', async () => {
     render(<Canvas />)
     const vp = document.querySelector('.canvas-viewport') as HTMLElement
