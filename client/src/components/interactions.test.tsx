@@ -19,6 +19,7 @@ beforeEach(() => {
   useAppStore.setState({
     pr, lines: pr.lines, filePath: 'fixture.md', hash: 'h1', dirty: false,
     view: 'canvas', dir: 'TB', collapsed: new Set<string>(), error: null,
+    selectedId: null, addingTo: null, focusRequest: 0, lastFile: null,
   })
 })
 afterEach(cleanup)
@@ -31,6 +32,7 @@ function findNodeByText(part: string) {
 describe('+菜单 → 自己写一行', () => {
   it('选分叉类型+输入+回车：插入 ↓标注行 与子行，置 dirty 并自动保存', () => {
     const node = findNodeByText('「新功能上线计划」')
+    useAppStore.getState().setSelectedId(node.id)
     render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
 
     fireEvent.click(screen.getByRole('button', { name: '+' }))
@@ -48,6 +50,7 @@ describe('+菜单 → 自己写一行', () => {
 
   it('Esc 取消：行不变', () => {
     const node = findNodeByText('「新功能上线计划」')
+    useAppStore.getState().setSelectedId(node.id)
     const before = useAppStore.getState().lines.length
     render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: '+' }))

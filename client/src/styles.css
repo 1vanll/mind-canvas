@@ -119,6 +119,14 @@ button.primary {
 .chip-ai { background: rgba(155, 89, 182, 0.2); color: #cfa8e3; border: 1px solid rgba(155, 89, 182, 0.5); }
 .chip-origin { background: rgba(255, 159, 28, 0.15); color: var(--amber); border: 1px solid rgba(255, 159, 28, 0.45); }
 .chip-backref { background: rgba(52, 152, 219, 0.15); color: #9fd0f0; border: 1px solid rgba(52, 152, 219, 0.4); }
+.chip-todo { background: rgba(255, 159, 28, 0.14); color: var(--amber); border: 1px solid rgba(255, 159, 28, 0.5); }
+.tool-btn.todo { color: var(--amber); border-color: rgba(255, 159, 28, 0.45); }
+.last-tag {
+  float: right; font-size: 10px; color: var(--dim); border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px; padding: 0 6px; margin-left: 6px;
+}
+.canvas-viewport:focus { outline: none; }
+.canvas-viewport:focus-visible { box-shadow: inset 0 0 0 1px rgba(52, 152, 219, 0.25); }
 
 /* ===== 卡片交互 ===== */
 .card .plus-btn {

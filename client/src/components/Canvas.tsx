@@ -1,6 +1,6 @@
 // 画布：每个 shell 树块 = 一棵卡片树（dagre 自动布局）；块间纵向堆叠 + 标题标签；
 // 滚轮缩放、空白拖拽平移；折叠隐藏整棵子树。
-import { useMemo, useState, useRef } from 'react'
+import { useMemo, useState, useRef, useEffect } from 'react'
 import { useAppStore } from '../store'
 import { getNode, type TreeNode } from '../lib/tree'
 import { layoutGraph, estimateSize, type PositionedNode } from '../lib/layout'
@@ -8,10 +8,15 @@ import Card from './Card'
 import Edges, { type EdgeSpec } from './Edges'
 
 export default function Canvas() {
-  const { pr, dir, collapsed, toggleCollapse } = useAppStore()
+  const { pr, dir, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling } = useAppStore()
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const dragRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null)
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const positionsRef = useRef<Map<string, PositionedNode>>(new Map())
+
+  // 画布挂载即接管键盘，思考时无需先用鼠标点空白
+  useEffect(() => { viewportRef.current?.focus() }, [])
 
   const blocksLayout = useMemo(() => {
     if (!pr) return []
@@ -60,9 +65,51 @@ export default function Canvas() {
     return withOffset
   })
 
+  // 定位索引（续思/nextTodo 时居中跳转用）
+  positionsRef.current = new Map(placed.flatMap((b) => Object.entries(b.posMap)))
+
+  // 选中跳转：焦点请求变化时把目标卡片移到视口中央
+  useEffect(() => {
+    if (!selectedId) return
+    const pos = positionsRef.current.get(selectedId)
+    const el = viewportRef.current
+    if (!pos || !el) return
+    setPan({
+      x: el.clientWidth / 2 - (pos.x + pos.w / 2) * zoom,
+      y: el.clientHeight / 2 - (pos.y + pos.h / 2) * zoom,
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest])
+
+  // 键盘流：Tab 子卡 / Enter 兄弟 / Shift+Tab 父卡 / ↑↓ 兄弟 / Esc 取消
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const target = e.target as HTMLElement
+    if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return
+    if (!selectedId) return
+    if (e.key === 'Tab') {
+      e.preventDefault()
+      if (e.shiftKey) selectParent()
+      else beginAdd('child')
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      beginAdd('sibling')
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      selectSibling(-1)
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      selectSibling(1)
+    } else if (e.key === 'Escape') {
+      cancelAdd()
+    }
+  }
+
   return (
     <div
       className="canvas-viewport"
+      ref={viewportRef}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
       onWheel={(e) => {
         e.preventDefault()
         setZoom((z) => Math.min(2.5, Math.max(0.4, z - e.deltaY * 0.0012)))
@@ -106,7 +153,7 @@ export default function Canvas() {
           </div>
         ))}
       </div>
-      <div className="zoom-hint">滚轮缩放 {Math.round(zoom * 100)}% · 拖拽平移</div>
+      <div className="zoom-hint">Tab 子卡 · Enter 兄弟 · Shift+Tab 父卡 · ↑↓ 移动 · 滚轮缩放 {Math.round(zoom * 100)}% · 拖拽平移</div>
     </div>
   )
 }

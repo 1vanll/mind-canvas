@@ -2,8 +2,9 @@
 import { useAppStore } from '../store'
 
 export default function TopBar() {
-  const { filePath, dirty, view, dir, saving, save, setView, setDir, pr, selectedId, startArchive, setDialog, showCandidates, setShowCandidates } = useAppStore()
+  const { filePath, dirty, view, dir, saving, save, setView, setDir, pr, selectedId, startArchive, setDialog, showCandidates, setShowCandidates, nextTodo } = useAppStore()
   const pendingCount = pr ? pr.blocks.flatMap((b) => b.nodes.filter((n) => n.flags.pending)).length : 0
+  const todoCount = pr ? pr.blocks.flatMap((b) => b.nodes.filter((n) => n.flags.todo)).length : 0
 
   return (
     <div className="topbar">
@@ -19,6 +20,9 @@ export default function TopBar() {
       </button>
       <button onClick={() => setShowCandidates(!showCandidates)} disabled={!pr}>
         候选 {pendingCount > 0 ? `(${pendingCount})` : ''}
+      </button>
+      <button onClick={() => nextTodo()} disabled={todoCount === 0} title="跳到下一张 ★待续 卡片">
+        ★待续 {todoCount > 0 ? todoCount : ''}
       </button>
       <button className="primary" disabled={!selectedId} onClick={() => selectedId && void startArchive(selectedId)} title={selectedId ? '归档选中卡片子树' : '先在画布点选一张卡片'}>
         ⭐ 归档为CASE

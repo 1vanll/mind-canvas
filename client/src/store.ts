@@ -4,10 +4,27 @@
 import { create } from 'zustand'
 import { api, ApiError } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult } from './lib/tree'
-import { insertCandidates, insertChild, adoptCandidate, rejectCandidate, subtreeMarkdown } from './lib/lineOps'
+import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
+export type AddMode = 'child' | 'sibling'
+
+const LAST_FILE_KEY = 'td:lastFile'
+const lastCardKey = (path: string) => `td:lastCard:${path}`
+
+function readLastFile(): string | null {
+  try { return localStorage.getItem(LAST_FILE_KEY) } catch { return null }
+}
+function readLastCard(path: string): { text: string; lineIndex: number } | null {
+  try {
+    const raw = localStorage.getItem(lastCardKey(path))
+    return raw ? (JSON.parse(raw) as { text: string; lineIndex: number }) : null
+  } catch { return null }
+}
+function writeLastCard(path: string, node: { text: string; lineIndex: number }): void {
+  try { localStorage.setItem(lastCardKey(path), JSON.stringify({ text: node.text, lineIndex: node.lineIndex })) } catch { /* 隐私模式等 */ }
+}
 
 interface AppState {
   files: string[]
@@ -23,6 +40,9 @@ interface AppState {
   aiBusy: boolean
   error: string | null // 'conflict' | 'save-failed' | 'ai:xxx' | 'archive-gate'
   selectedId: string | null
+  addingTo: { anchorId: string; mode: AddMode } | null
+  focusRequest: number
+  lastFile: string | null
   checkDraft: { nodeId: string; text: string } | null
   archiveDraft: string | null
   dialog: 'archive' | 'new' | null
@@ -37,6 +57,13 @@ interface AppState {
   toggleCollapse(id: string): void
   clearError(): void
   setSelectedId(id: string | null): void
+  selectParent(): void
+  selectSibling(delta: number): void
+  beginAdd(mode: AddMode): void
+  cancelAdd(): void
+  submitAdd(text: string, fork?: import('./lib/lineOps').ForkType): void
+  toggleTodoNode(id: string): void
+  nextTodo(): void
   blockMarkdownOf(nodeId: string): string
   aiReason(nodeId: string): Promise<void>
   aiCheck(nodeId: string): Promise<void>
@@ -71,6 +98,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   aiBusy: false,
   error: null,
   selectedId: null,
+  addingTo: null,
+  focusRequest: 0,
+  lastFile: readLastFile(),
   checkDraft: null,
   archiveDraft: null,
   dialog: null,
@@ -88,7 +118,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   async openFile(path) {
     const { content, hash } = await api.file(path)
     const pr = parseMd(content)
-    set({ filePath: path, pr, lines: pr.lines, hash, dirty: false, collapsed: new Set<string>(), error: null })
+    set({ filePath: path, pr, lines: pr.lines, hash, dirty: false, collapsed: new Set<string>(), error: null, addingTo: null, lastFile: path, selectedId: null })
+    try { localStorage.setItem(LAST_FILE_KEY, path) } catch { /* 忽略 */ }
+    // 续思：恢复上次选中的卡片（按文本匹配，行号仅作兜底）
+    const last = readLastCard(path)
+    if (last) {
+      const nodes = pr.blocks.flatMap((b) => b.nodes)
+      const byText = nodes.find((n) => n.text === last.text)
+      const byLine = nodes.find((n) => n.lineIndex === last.lineIndex)
+      const target = byText ?? byLine
+      if (target) set({ selectedId: target.id, focusRequest: get().focusRequest + 1 })
+    }
   },
 
   async save() {
@@ -129,7 +169,71 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ collapsed })
   },
   clearError() { set({ error: null }) },
-  setSelectedId(selectedId) { set({ selectedId }) },
+  setSelectedId(selectedId) {
+    set({ selectedId })
+    const { filePath, pr } = get()
+    if (filePath && pr && selectedId) {
+      const node = getNode(pr, selectedId)
+      if (node) writeLastCard(filePath, { text: node.text, lineIndex: node.lineIndex })
+    }
+  },
+
+  selectParent() {
+    const { pr, selectedId } = get()
+    if (!pr || !selectedId) return
+    const node = getNode(pr, selectedId)
+    if (node?.parent) get().setSelectedId(node.parent)
+  },
+
+  selectSibling(delta) {
+    const { pr, selectedId } = get()
+    if (!pr || !selectedId) return
+    const node = getNode(pr, selectedId)
+    if (!node) return
+    const block = pr.blocks[node.blockIndex]
+    const siblings = node.parent
+      ? getNode(pr, node.parent)?.children ?? []
+      : block.roots
+    const i = siblings.indexOf(node.id)
+    const next = siblings[Math.max(0, Math.min(siblings.length - 1, i + delta))]
+    if (next) get().setSelectedId(next)
+  },
+
+  beginAdd(mode) {
+    const { selectedId } = get()
+    if (!selectedId) return
+    set({ addingTo: { anchorId: selectedId, mode } })
+  },
+  cancelAdd() { set({ addingTo: null }) },
+  submitAdd(text, fork) {
+    const { addingTo } = get()
+    if (!addingTo || !text.trim()) { set({ addingTo: null }); return }
+    const anchor = getNode(get().pr!, addingTo.anchorId)
+    if (!anchor) { set({ addingTo: null }); return }
+    get().applyLines(
+      (l, p) => (addingTo.mode === 'child' ? insertChild(l, p, anchor.id, text.trim(), fork) : insertSibling(l, p, anchor.id, text.trim(), fork)),
+      { autosave: true },
+    )
+    set({ addingTo: null })
+    // 选中新卡片：按文本找到它
+    const prAfter = get().pr!
+    const created = prAfter.blocks[anchor.blockIndex].nodes.find((n) => n.text === text.trim())
+    if (created) get().setSelectedId(created.id)
+  },
+
+  toggleTodoNode(id) {
+    get().applyLines((l, p) => toggleTodo(l, p, id), { autosave: true })
+  },
+
+  nextTodo() {
+    const { pr, selectedId } = get()
+    if (!pr) return
+    const todos = pr.blocks.flatMap((b) => b.nodes.filter((n) => n.flags.todo))
+    if (todos.length === 0) return
+    const i = todos.findIndex((n) => n.id === selectedId)
+    const next = todos[(i + 1) % todos.length]
+    set({ selectedId: next.id, focusRequest: get().focusRequest + 1 })
+  },
 
   blockMarkdownOf(nodeId) {
     const { pr } = get()

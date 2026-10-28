@@ -57,6 +57,13 @@ function fixPrevLastChild(lines: string[], pr: ParseResult, node: TreeNode): str
   return out
 }
 
+/** 是否为其父的末子（根无父 → 视为末子，决定新兄弟用 └ 还是 ├） */
+function isLastChild(pr: ParseResult, node: TreeNode): boolean {
+  if (!node.parent) return true
+  const parent = nodeOf(pr, node.parent)
+  return parent.children[parent.children.length - 1] === node.id
+}
+
 export function insertChild(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType): string[] {
   const node = nodeOf(pr, nodeId)
   let out = fixPrevLastChild(lines, pr, node)
@@ -76,6 +83,32 @@ export function insertCandidates(lines: string[], pr: ParseResult, nodeId: strin
   return out
 }
 
+/**
+ * 在该结点之后插入兄弟结点（Enter 新建兄弟）：
+ * 位置 = 该结点子树末尾之后；末子→新行用 └ 且原行 └→├；中间子→新行用 ├，后续末子不变。
+ * 根结点（多根森林）→ 新根行（无前缀）。
+ */
+export function insertSibling(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType): string[] {
+  const node = nodeOf(pr, nodeId)
+  const out = lines.slice()
+  let glyph = ''
+  let prefix = ''
+  if (node.parent) {
+    const parent = nodeOf(pr, node.parent)
+    prefix = childPrefix(pr, parent)
+    if (isLastChild(pr, node)) {
+      glyph = '└─ '
+      out[node.lineIndex] = out[node.lineIndex].replace('└', '├')
+    } else {
+      glyph = '├─ '
+    }
+  }
+  const at = insertPoint(pr, node)
+  const newLines = fork ? [`${prefix}↓ ${fork}`, `${prefix}${glyph}${text}`] : [`${prefix}${glyph}${text}`]
+  out.splice(at, 0, ...newLines)
+  return out
+}
+
 export function updateNodeText(lines: string[], pr: ParseResult, nodeId: string, text: string): string[] {
   const node = nodeOf(pr, nodeId)
   const out = lines.slice()
@@ -83,10 +116,11 @@ export function updateNodeText(lines: string[], pr: ParseResult, nodeId: string,
   // 保留行尾标记
   const keepAi = node.flags.aiOrigin ? ' ✦' : ''
   const keepCtrl = node.flags.controllable ? ' ✓可控' : ''
+  const keepTodo = node.flags.todo ? ' ★待续' : ''
   const m = /^([\s│　]*[├└][─—━]+)(\s?)(.*)$/.exec(old)
   out[node.lineIndex] = m
-    ? `${m[1]} ${text}${keepAi}${keepCtrl}`
-    : `${text}${keepAi}${keepCtrl}` // 根行无树符
+    ? `${m[1]} ${text}${keepAi}${keepCtrl}${keepTodo}`
+    : `${text}${keepAi}${keepCtrl}${keepTodo}` // 根行无树符
   return out
 }
 
@@ -122,9 +156,25 @@ export function toggleControllable(lines: string[], pr: ParseResult, nodeId: str
   const out = lines.slice()
   const i = node.lineIndex
   if (node.flags.controllable) {
-    out[i] = out[i].replace(/\s*✓可控\s*$/, '')
+    out[i] = out[i].replace(/\s*✓可控/, '')
   } else {
-    out[i] = out[i].replace(/\s*$/, '') + ' ✓可控'
+    // 依序：✦ → ✓可控 → ★待续；可控标记插在 ★待续 之前
+    out[i] = out[i].includes('★待续')
+      ? out[i].replace(/\s*★待续\s*$/, ' ✓可控 ★待续')
+      : out[i].replace(/\s*$/, '') + ' ✓可控'
+  }
+  return out
+}
+
+/** ★待续 标记：中断标记，续思入口用 */
+export function toggleTodo(lines: string[], pr: ParseResult, nodeId: string): string[] {
+  const node = nodeOf(pr, nodeId)
+  const out = lines.slice()
+  const i = node.lineIndex
+  if (node.flags.todo) {
+    out[i] = out[i].replace(/\s*★待续/, '')
+  } else {
+    out[i] = out[i].replace(/\s*$/, '') + ' ★待续'
   }
   return out
 }

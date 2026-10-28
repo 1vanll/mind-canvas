@@ -5,7 +5,7 @@ import { useState } from 'react'
 import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
 import { useAppStore } from '../store'
-import { insertChild, updateNodeText, deleteSubtree, toggleControllable } from '../lib/lineOps'
+import { updateNodeText, deleteSubtree, toggleControllable } from '../lib/lineOps'
 import PlusMenu from './PlusMenu'
 import InlineAdd from './InlineAdd'
 import ConfirmDialog from './ConfirmDialog'
@@ -23,11 +23,11 @@ export default function Card({
   descendantCount: number
   onToggle: () => void
 }) {
-  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, setSelectedId } = useAppStore()
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, setSelectedId, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode } = useAppStore()
   const [menuOpen, setMenuOpen] = useState(false)
-  const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
+  const isAdding = addingTo?.anchorId === node.id
 
   const f = node.flags
   const cls = [
@@ -38,11 +38,18 @@ export default function Card({
     f.warn ? 'card-warn' : '',
     selectedId === node.id ? 'card-selected' : '',
   ].filter(Boolean).join(' ')
-  const display = node.text.replace(/^❓\s*/, '')
+  // 展示文本：去掉行内标记（标记以角标呈现，避免重复）
+  const display = node.text
+    .replace(/^❓\s*/, '')
+    .replace(/\s*✦\s*/g, ' ')
+    .replace(/\s*✓可控\s*/g, ' ')
+    .replace(/\s*★待续\s*/g, ' ')
+    .trim()
 
   return (
     <div className={cls} style={{ left: pos.x, top: pos.y, width: pos.w, minHeight: pos.h }} data-node-id={node.id}>
       <div className="card-tools">
+        <button className="tool-btn todo" title="标记/取消 待续" onClick={() => toggleTodoNode(node.id)}>★</button>
         <button className="tool-btn toggle-ctrl" title="标记/取消 可控环节" onClick={() => applyLines((l, pr) => toggleControllable(l, pr, node.id), { autosave: true })}>✓</button>
         <button className="tool-btn del" title="删除整棵子树" onClick={() => setConfirmDel(true)}>✕</button>
       </div>
@@ -51,6 +58,7 @@ export default function Card({
         {f.pending && <span className="chip chip-ai">AI候选</span>}
         {f.aiOrigin && <span className="chip chip-origin">✦</span>}
         {f.backref && <span className="chip chip-backref">↩</span>}
+        {f.todo && <span className="chip chip-todo">★待续</span>}
         {editing ? (
           <CardEditor node={node} onDone={() => setEditing(false)} />
         ) : (
@@ -66,25 +74,18 @@ export default function Card({
       {f.controllable && !editing && <div className="controllable-tag">✓ 可控环节</div>}
 
       <button className="plus-btn" aria-label="+" onClick={() => setMenuOpen((v) => !v)}>+</button>
-      {menuOpen && !adding && (
+      {menuOpen && !isAdding && (
         <PlusMenu
-          onManual={() => setAdding(true)}
+          onManual={() => { setMenuOpen(false); beginAdd('child') }}
           onReason={() => { setMenuOpen(false); void aiReason(node.id) }}
           onCheck={() => { setMenuOpen(false); void aiCheck(node.id) }}
           aiBusy={aiBusy}
         />
       )}
-      {adding && (
+      {isAdding && (
         <InlineAdd
-          onSubmit={(text, fork) => {
-            applyLines((l, pr) => insertChild(l, pr, node.id, text, fork), { autosave: true })
-            setAdding(false)
-            setMenuOpen(false)
-          }}
-          onCancel={() => {
-            setAdding(false)
-            setMenuOpen(false)
-          }}
+          onSubmit={(text, fork) => submitAdd(text, fork)}
+          onCancel={() => cancelAdd()}
         />
       )}
 
@@ -113,8 +114,12 @@ function previewRemovalCount(nodeId: string): number {
 // 就地编辑器：初始值=去标记文本；Enter 保存（补回标记），Esc 取消
 function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
   const { applyLines } = useAppStore()
-  const display = node.text.replace(/^❓\s*/, '')
-  const initial = display.replace(/\s*✦\s*$/, '').replace(/\s*✓可控\s*$/, '')
+  const initial = node.text
+    .replace(/^❓\s*/, '')
+    .replace(/\s*✦\s*/g, ' ')
+    .replace(/\s*✓可控\s*/g, ' ')
+    .replace(/\s*★待续\s*/g, ' ')
+    .trim()
   const [text, setText] = useState(initial)
   return (
     <textarea

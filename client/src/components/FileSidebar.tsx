@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { useAppStore } from '../store'
 
 export default function FileSidebar() {
-  const { files, filePath, loadFiles, openFile } = useAppStore()
+  const { files, filePath, loadFiles, openFile, lastFile } = useAppStore()
   useEffect(() => { void loadFiles() }, [loadFiles])
 
   return (
@@ -17,6 +17,7 @@ export default function FileSidebar() {
           onClick={() => void openFile(f)}
         >
           {f.replace(/\.md$/, '')}
+          {f === lastFile && f !== filePath && <span className="last-tag">上次</span>}
         </button>
       ))}
     </div>

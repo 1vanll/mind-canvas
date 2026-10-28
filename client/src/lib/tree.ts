@@ -12,6 +12,7 @@ export interface TreeNodeFlags {
   aiOrigin?: boolean
   backref?: boolean
   warn?: boolean
+  todo?: boolean
 }
 
 export interface TreeNode {
@@ -54,10 +55,12 @@ const CONTINUATION_STARTERS = ['→', '↩', '⚠', '❓', '*', '（', '(']
 function parseFlags(text: string): TreeNodeFlags {
   const flags: TreeNodeFlags = {}
   if (text.startsWith('❓') || text.startsWith('❓ ')) flags.pending = true
-  if (/✓可控\s*$/.test(text)) flags.controllable = true
+  // 标记可共存，不要求位于行尾（✦ → ✓可控 → ★待续 依序排列）
+  if (text.includes('✓可控')) flags.controllable = true
   if (text.includes('✦')) flags.aiOrigin = true
   if (text.includes('↩')) flags.backref = true
   if (text.startsWith('⚠')) flags.warn = true
+  if (text.includes('★待续')) flags.todo = true
   return flags
 }
 
