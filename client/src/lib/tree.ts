@@ -13,6 +13,8 @@ export interface TreeNodeFlags {
   backref?: boolean
   warn?: boolean
   todo?: boolean
+  red?: boolean
+  blue?: boolean
 }
 
 export interface TreeNode {
@@ -62,6 +64,8 @@ function parseFlags(text: string): TreeNodeFlags {
   if (text.includes('↩')) flags.backref = true
   if (text.startsWith('⚠')) flags.warn = true
   if (text.includes('★待续')) flags.todo = true
+  if (text.includes('🔴')) flags.red = true
+  if (text.includes('🔵')) flags.blue = true
   return flags
 }
 

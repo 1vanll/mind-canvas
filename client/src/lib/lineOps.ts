@@ -140,11 +140,13 @@ export function updateNodeContent(lines: string[], pr: ParseResult, nodeId: stri
   const keepCtrl = node.flags.controllable ? ' ✓可控' : ''
   const keepTodo = node.flags.todo ? ' ★待续' : ''
   const keepPending = node.flags.pending ? '❓ ' : ''
+  const keepRed = node.flags.red ? ' 🔴' : ''
+  const keepBlue = node.flags.blue ? ' 🔵' : ''
   const old = out[node.lineIndex]
   const m = /^([\s│　]*[├└][─—━]+)(\s?)(.*)$/.exec(old)
   out[node.lineIndex] = m
-    ? `${m[1]} ${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}`
-    : `${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}`
+    ? `${m[1]} ${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}`
+    : `${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}`
 
   // 删掉旧续行（从后往前），再在主行后插入新续行
   for (const i of [...node.contLines].sort((a, b) => b - a)) out.splice(i, 1)
@@ -209,6 +211,21 @@ export function toggleControllable(lines: string[], pr: ParseResult, nodeId: str
       ? out[i].replace(/\s*★待续\s*$/, ' ✓可控 ★待续')
       : out[i].replace(/\s*$/, '') + ' ✓可控'
   }
+  return out
+}
+
+export type CardColor = 'none' | 'red' | 'blue'
+
+/** 设置卡片边框颜色：none 清除，red/blue 加标记 */
+export function setCardColor(lines: string[], pr: ParseResult, nodeId: string, color: CardColor): string[] {
+  const node = nodeOf(pr, nodeId)
+  const out = lines.slice()
+  let line = out[node.lineIndex]
+  // 先清掉已有颜色标记
+  line = line.replace(/\s*(?:🔴|🔵)/g, '')
+  if (color === 'red') line = line.replace(/\s*$/, '') + ' 🔴'
+  else if (color === 'blue') line = line.replace(/\s*$/, '') + ' 🔵'
+  out[node.lineIndex] = line
   return out
 }
 

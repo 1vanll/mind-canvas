@@ -4,7 +4,7 @@
 import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
-import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, type MoveSide, type MergeMode } from './lib/lineOps'
+import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, type MoveSide, type MergeMode, type CardColor } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -102,6 +102,7 @@ interface AppState {
   adoptCheck(): void
   editAnnotation(nodeId: string, lineIndex: number, text: string): void
   removeAnnotation(nodeId: string, lineIndex: number): void
+  setColor(nodeId: string, color: CardColor): void
   rejectCheck(): void
   startArchive(nodeId: string): Promise<boolean>
   submitArchive(): Promise<boolean>
@@ -605,6 +606,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   removeAnnotation(nodeId, lineIndex) {
     get().applyLines((l, p) => deleteAnnotation(l, p, nodeId, lineIndex), { autosave: true })
+  },
+
+  setColor(nodeId, color) {
+    get().applyLines((l, p) => setCardColor(l, p, nodeId, color), { autosave: true })
   },
   rejectCheck() { set({ checkDraft: null }) },
 

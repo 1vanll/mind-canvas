@@ -139,6 +139,8 @@ button.primary {
 }
 @keyframes glow-pulse { 50% { box-shadow: 0 0 26px rgba(155, 89, 182, 0.5); } }
 .card-warn { border-color: rgba(255, 159, 28, 0.6); }
+.card-red { border-color: #e74c3c !important; box-shadow: 0 0 14px rgba(231, 76, 60, 0.3); }
+.card-blue { border-color: #3498db !important; box-shadow: 0 0 14px rgba(52, 152, 219, 0.3); }
 .card .card-text { white-space: pre-line; word-break: break-word; }
 .card .card-text strong { color: #fff; font-weight: 650; }
 .card .card-text em { color: #e8d5ff; }
@@ -195,6 +197,10 @@ button.primary {
   font: inherit; line-height: 1.6; resize: vertical; outline: none; margin-bottom: 14px;
 }
 .tool-btn.todo { color: var(--amber); border-color: rgba(255, 159, 28, 0.45); }
+.tool-btn.color-red { border: none; background: none; padding: 0 4px; font-size: 11px; opacity: 0.5; }
+.tool-btn.color-blue { border: none; background: none; padding: 0 4px; font-size: 11px; opacity: 0.5; }
+.tool-btn.color-red.active { opacity: 1; }
+.tool-btn.color-blue.active { opacity: 1; }
 .last-tag {
   float: right; font-size: 10px; color: var(--dim); border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px; padding: 0 6px; margin-left: 6px;

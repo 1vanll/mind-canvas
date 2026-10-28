@@ -8,6 +8,7 @@ import type { PositionedNode } from '../lib/layout'
 import { useAppStore, focusCanvas } from '../store'
 import { getNode } from '../lib/tree'
 import { updateNodeContent, deleteSubtree, deleteNodes, toggleControllable } from '../lib/lineOps'
+import type { CardColor } from '../lib/lineOps'
 import PlusMenu from './PlusMenu'
 import InlineAdd from './InlineAdd'
 import ConfirmDialog from './ConfirmDialog'
@@ -32,7 +33,7 @@ export default function Card({
   descendantCount: number
   onToggle: () => void
 }) {
-  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree } = useAppStore()
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor } = useAppStore()
   const [menuOpen, setMenuOpen] = useState(false)
   const editing = editingId === node.id
   const [confirmDel, setConfirmDel] = useState(false)
@@ -60,11 +61,14 @@ export default function Card({
     f.pending ? 'card-pending' : '',
     f.controllable ? 'card-controllable' : '',
     f.warn ? 'card-warn' : '',
+    f.red ? 'card-red' : '',
+    f.blue ? 'card-blue' : '',
     selectedId === node.id || selectedIds.includes(node.id) ? 'card-selected' : '',
   ].filter(Boolean).join(' ')
-  // 展示文本：去掉行内标记；箭头/手势前自动换行（AI 输出常见）
+  // 展示文本：去掉行内标记；箭头/手势前自动换行
   const display = breakArrows(node.text
     .replace(/^❓\s*/, '')
+    .replace(/\s*(?:🔴|🔵)/g, '')
     .replace(/\s*✦\s*/g, ' ')
     .replace(/\s*✓可控\s*/g, ' ')
     .replace(/\s*★待续\s*/g, ' ')
@@ -89,6 +93,8 @@ export default function Card({
       }}
     >
       <div className="card-tools">
+        <button className={`tool-btn color-red${f.red ? ' active' : ''}`} title="红色边框" onClick={() => setColor(node.id, f.red ? 'none' : 'red')}>🔴</button>
+        <button className={`tool-btn color-blue${f.blue ? ' active' : ''}`} title="蓝色边框" onClick={() => setColor(node.id, f.blue ? 'none' : 'blue')}>🔵</button>
         <button className="tool-btn todo" title="标记/取消 待续" onClick={() => toggleTodoNode(node.id)}>★</button>
         <button className="tool-btn toggle-ctrl" title="标记/取消 可控环节" onClick={() => applyLines((l, pr) => toggleControllable(l, pr, node.id), { autosave: true })}>✓</button>
         <button className="tool-btn del" title="删除整棵子树" onClick={() => setConfirmDel(true)}>✕</button>
@@ -280,6 +286,7 @@ function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: nu
   const { applyLines, lines } = useAppStore()
   const main = node.text
     .replace(/^❓\s*/, '')
+    .replace(/\s*(?:🔴|🔵)/g, '')
     .replace(/\s*✦\s*/g, ' ')
     .replace(/\s*✓可控\s*/g, ' ')
     .replace(/\s*★待续\s*/g, ' ')
