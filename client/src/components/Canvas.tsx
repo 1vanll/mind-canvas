@@ -9,7 +9,7 @@ import Card from './Card'
 import Edges, { type EdgeSpec } from './Edges'
 
 export default function Canvas() {
-  const { pr, dir, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling } = useAppStore()
+  const { pr, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling } = useAppStore()
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const dragRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null)
@@ -61,7 +61,7 @@ export default function Canvas() {
           edges.push({ from: n.id, to: c, label: child?.edgeLabel, dashed: child?.flags.pending, labelFrom: n.id })
         }
       }
-      const positions = layoutGraph(items, edges, dir)
+      const positions = layoutGraph(items, edges, dir, align)
       const posMap = Object.fromEntries(positions.map((p) => [p.id, p]))
 
       // 块标题：块围栏上方最近的标题
@@ -70,7 +70,7 @@ export default function Canvas() {
       const h = Math.max(...positions.map((p) => p.y + p.h), 100)
       return { block, visible, posMap, edges, positions, heading: heading?.text, w, h }
     })
-  }, [pr, dir, collapsed])
+  }, [pr, dir, align, collapsed])
 
   if (!pr) return null
   const totalH = blocksLayout.reduce((acc, b) => acc + b.h + 80, 40)

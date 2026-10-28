@@ -8,13 +8,19 @@ import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCan
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
+export type AlignMode = 'leaf' | 'level'
 export type AddMode = 'child' | 'sibling'
+
+const ALIGN_KEY = 'td:align'
 
 const LAST_FILE_KEY = 'td:lastFile'
 const lastCardKey = (path: string) => `td:lastCard:${path}`
 
 function readLastFile(): string | null {
   try { return localStorage.getItem(LAST_FILE_KEY) } catch { return null }
+}
+function readAlign(): AlignMode {
+  try { return localStorage.getItem(ALIGN_KEY) === 'level' ? 'level' : 'leaf' } catch { return 'leaf' }
 }
 function readLastCard(path: string): { text: string; lineIndex: number } | null {
   try {
@@ -41,6 +47,7 @@ interface AppState {
   dirty: boolean
   view: ViewMode
   dir: LayoutDir
+  align: AlignMode
   collapsed: Set<string>
   saving: boolean
   aiBusy: boolean
@@ -63,6 +70,7 @@ interface AppState {
   setMarkdownAll(text: string): void
   setView(v: ViewMode): void
   setDir(d: LayoutDir): void
+  setAlign(a: AlignMode): void
   toggleCollapse(id: string): void
   clearError(): void
   setSelectedId(id: string | null): void
@@ -110,6 +118,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   dirty: false,
   view: 'canvas',
   dir: 'TB',
+  align: readAlign(),
   collapsed: new Set<string>(),
   saving: false,
   aiBusy: false,
@@ -203,6 +212,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setView(view) { set({ view }) },
   setDir(dir) { set({ dir }) },
+  setAlign(align) {
+    set({ align })
+    try { localStorage.setItem(ALIGN_KEY, align) } catch { /* 忽略 */ }
+  },
   toggleCollapse(id) {
     const collapsed = new Set(get().collapsed)
     collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id)

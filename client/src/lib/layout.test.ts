@@ -66,4 +66,45 @@ describe('layoutGraph（dagre 封装）', () => {
       }
     }
   })
+
+  it('层次对齐：同一深度顶部对齐，层间按最高卡片留间距', () => {
+    const nodes = [
+      { id: 'root', w: 230, h: 100 },
+      { id: 'a', w: 230, h: 60 },
+      { id: 'b', w: 230, h: 120 },
+      { id: 'a1', w: 230, h: 80 },
+    ]
+    const es = [{ from: 'root', to: 'a' }, { from: 'root', to: 'b' }, { from: 'a', to: 'a1' }]
+    const pos = layoutGraph(nodes, es, 'TB', 'level')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    expect(by.a.y).toBe(by.b.y) // 同层顶部对齐
+    expect(by.a1.y).toBeGreaterThanOrEqual(by.a.y + Math.max(by.a.h, by.b.h) + 69.5)
+  })
+
+  it('层次对齐：浅层叶子与深层结点同层（不被叶子拉齐）', () => {
+    // root -> a -> a1；root -> b（b 是浅层叶子，不应被拉到 a1 的深度）
+    const nodes = [
+      { id: 'root', w: 230, h: 100 },
+      { id: 'a', w: 230, h: 60 },
+      { id: 'b', w: 230, h: 120 },
+      { id: 'a1', w: 230, h: 80 },
+    ]
+    const es = [{ from: 'root', to: 'a' }, { from: 'root', to: 'b' }, { from: 'a', to: 'a1' }]
+    const pos = layoutGraph(nodes, es, 'TB', 'level')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    expect(by.a.y).toBe(by.b.y) // 深度 1 同层
+    expect(by.a1.y).toBeGreaterThan(by.a.y) // 深度 2 在下一层
+  })
+
+  it('层次对齐（LR）：同一深度左侧对齐', () => {
+    const nodes = [
+      { id: 'root', w: 230, h: 60 },
+      { id: 'a', w: 230, h: 60 },
+      { id: 'b', w: 300, h: 60 },
+    ]
+    const es = [{ from: 'root', to: 'a' }, { from: 'root', to: 'b' }]
+    const pos = layoutGraph(nodes, es, 'LR', 'level')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    expect(by.a.x).toBe(by.b.x)
+  })
 })

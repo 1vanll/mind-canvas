@@ -135,6 +135,16 @@ describe('保存竞态', () => {
   })
 })
 
+describe('布局偏好', () => {
+  it('setAlign 切换并持久化到 localStorage', () => {
+    useAppStore.getState().setAlign('level')
+    expect(useAppStore.getState().align).toBe('level')
+    expect(localStorage.getItem('td:align')).toBe('level')
+    useAppStore.getState().setAlign('leaf')
+    expect(localStorage.getItem('td:align')).toBe('leaf')
+  })
+})
+
 describe('续思：★待续 与最后位置', () => {
   it('toggleTodoNode 写入标记；nextTodo 循环选中', () => {
     const a = nodeOf('「有明确的判断」')
