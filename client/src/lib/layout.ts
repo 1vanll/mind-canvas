@@ -9,7 +9,9 @@ export interface PositionedNode { id: string; x: number; y: number; w: number; h
 
 export function layoutGraph(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'): PositionedNode[] {
   const g = new dagre.graphlib.Graph({ multigraph: false })
-  g.setGraph({ rankdir: dir, nodesep: 48, ranksep: 70, marginx: 24, marginy: 24 })
+  // longest-path：父结点会居中于其子结点；network-simplex 在「长链 + 旁支」形状下
+  // 会把父结点对齐到链上，导致 3 个叶子结点的父卡看起来偏左。
+  g.setGraph({ rankdir: dir, nodesep: 48, ranksep: 70, marginx: 24, marginy: 24, ranker: 'longest-path' })
   g.setDefaultEdgeLabel(() => ({}))
   for (const it of items) g.setNode(it.id, { width: it.w, height: it.h })
   for (const e of edges) {

@@ -37,4 +37,33 @@ describe('layoutGraph（dagre 封装）', () => {
     const pos = layoutGraph([...items, { id: 'r2', w: 230, h: 60 }], [...edges, { from: 'r2', to: 'a1' }], 'TB')
     expect(pos.map((p) => p.id)).toContain('r2')
   })
+
+  it('长链 + 旁支：父结点居中于其 3 个子结点', () => {
+    // A -> B -> D -> E -> F -> G；G -> H/I/J；A -> C -> K/L/M
+    const ids = ['A', 'B', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'C', 'K', 'L', 'M']
+    const nodes = ids.map((id) => ({ id, w: 230, h: 60 }))
+    const es = [
+      ['A', 'B'], ['B', 'D'], ['D', 'E'], ['E', 'F'], ['F', 'G'],
+      ['G', 'H'], ['G', 'I'], ['G', 'J'],
+      ['A', 'C'], ['C', 'K'], ['C', 'L'], ['C', 'M'],
+    ].map(([from, to]) => ({ from, to }))
+    const pos = layoutGraph(nodes, es, 'TB')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    const center = (id: string) => by[id].x + by[id].w / 2
+    const childAvg = (center('H') + center('I') + center('J')) / 3
+    expect(Math.abs(center('G') - childAvg)).toBeLessThanOrEqual(1)
+    // 同级不重叠
+    const byRank = new Map<number, typeof pos>()
+    for (const p of pos) {
+      const k = Math.round(p.y)
+      if (!byRank.has(k)) byRank.set(k, [])
+      byRank.get(k)!.push(p)
+    }
+    for (const arr of byRank.values()) {
+      arr.sort((a, b) => a.x - b.x)
+      for (let i = 1; i < arr.length; i++) {
+        expect(arr[i - 1].x + arr[i - 1].w).toBeLessThanOrEqual(arr[i].x + 0.5)
+      }
+    }
+  })
 })
