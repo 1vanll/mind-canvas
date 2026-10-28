@@ -1,0 +1,124 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, sep } from 'node:path'
+import { createApp } from '../index'
+import type { AppConfig } from '../config'
+
+// 临时 vault：覆盖中文路径/隐藏目录跳过/冲突保护/穿越守卫/新建模板
+let vault = ''
+let server: import('http').Server
+let port = 0
+const base = 'http://127.0.0.1'
+
+beforeAll(async () => {
+  vault = mkdtempSync(join(tmpdir(), 'td-vault-'))
+  mkdirSync(join(vault, 'notes/assets'), { recursive: true })
+  mkdirSync(join(vault, 'notes'), { recursive: true })
+  mkdirSync(join(vault, '.superpowers'), { recursive: true })
+  writeFileSync(join(vault, 'notes/assets/示例计划.md'), '# 示例计划\n\n```shell\n「新功能上线计划」\n└─ 测试\n```\n', 'utf8')
+  writeFileSync(join(vault, 'notes/GTD.md'), '# GTD\n', 'utf8')
+  writeFileSync(join(vault, '.superpowers/hidden.md'), '# hidden\n', 'utf8')
+  writeFileSync(join(vault, '外部.md'), 'outside\n', 'utf8')
+
+  const config: AppConfig = { vaultRoot: vault, aiTimeoutSec: 5, claudeModel: '' }
+  server = createApp(config).listen(0)
+  port = (server.address() as { port: number }).port
+})
+
+afterAll(() => new Promise<void>((r) => server?.close(() => r())))
+
+describe('GET /api/tree', () => {
+  it('列出 .md 相对路径；跳过隐藏/开发目录；含中文路径', async () => {
+    const res = await fetch(`${base}:${port}/api/tree`)
+    const { files } = (await res.json()) as { files: string[] }
+    expect(files).toContain('notes/assets/示例计划.md')
+    expect(files).toContain('notes/GTD.md')
+    expect(files.some((f) => f.includes('.superpowers'))).toBe(false)
+    // 相对路径用 / 分隔
+    expect(files.every((f) => !f.includes(sep))).toBe(true)
+  })
+})
+
+describe('GET /api/file', () => {
+  it('中文路径可读，返回内容与哈希', async () => {
+    const path = encodeURIComponent('notes/assets/示例计划.md')
+    const res = await fetch(`${base}:${port}/api/file?path=${path}`)
+    expect(res.status).toBe(200)
+    const { content, hash } = await res.json()
+    expect(content).toContain('「新功能上线计划」')
+    expect(hash).toMatch(/^[a-f0-9]{64}$/)
+  })
+
+  it('路径穿越被拒绝', async () => {
+    const path = encodeURIComponent('../../../外部.md')
+    const res = await fetch(`${base}:${port}/api/file?path=${path}`)
+    expect(res.status).toBe(400)
+  })
+})
+
+describe('PUT /api/file', () => {
+  const rel = 'notes/GTD.md'
+  const abs = () => join(vault, rel)
+
+  it('哈希匹配则写入', async () => {
+    const g = await fetch(`${base}:${port}/api/file?path=${encodeURIComponent(rel)}`).then((r) => r.json())
+    const next = '# GTD\n- 新增\n'
+    const res = await fetch(`${base}:${port}/api/file`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: rel, content: next, baseHash: g.hash }),
+    })
+    expect(res.status).toBe(200)
+    expect(readFileSync(abs(), 'utf8')).toBe(next)
+  })
+
+  it('哈希不符返回 409 且磁盘不动', async () => {
+    const disk = readFileSync(abs(), 'utf8')
+    const res = await fetch(`${base}:${port}/api/file`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: rel, content: '# 篡改\n', baseHash: '0'.repeat(64) }),
+    })
+    expect(res.status).toBe(409)
+    expect(readFileSync(abs(), 'utf8')).toBe(disk) // 未落盘
+  })
+})
+
+describe('POST /api/file/new', () => {
+  it('按模板建新树文档（frontmatter+H1+空shell块+根行）；重复创建 409', async () => {
+    const rel = 'notes/新思考.md'
+    const res = await fetch(`${base}:${port}/api/file/new`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: rel, title: '新思考' }),
+    })
+    expect(res.status).toBe(200)
+    const content = readFileSync(join(vault, rel), 'utf8')
+    expect(content).toContain('# 新思考')
+    expect(content).toContain('```shell')
+    expect(content).toContain('「新思考」') // 根结点行
+
+    const again = await fetch(`${base}:${port}/api/file/new`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: rel, title: '新思考' }),
+    })
+    expect(again.status).toBe(409)
+  })
+
+  it('非 .md 路径拒绝', async () => {
+    const res = await fetch(`${base}:${port}/api/file/new`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: 'notes/x.txt', title: 'x' }),
+    })
+    expect(res.status).toBe(400)
+  })
+})
+
+describe('路径守卫兜底', () => {
+  it('PUT 穿越路径拒绝且不产生文件', async () => {
+    const res = await fetch(`${base}:${port}/api/file`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: '../x.md', content: 'x', baseHash: '0'.repeat(64) }),
+    })
+    expect(res.status).toBe(400)
+    expect(existsSync(join(vault, '../x.md'))).toBe(false)
+  })
+})
