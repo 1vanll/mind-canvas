@@ -10,12 +10,22 @@ function jsonRes(obj: unknown, status = 200) {
   return { status, ok: status < 400, json: async () => obj } as Response
 }
 
+const frame = (event: string, obj: unknown) => `event: ${event}\ndata: ${JSON.stringify(obj)}\n\n`
+function sse(frames: string[]): Response {
+  const enc = new TextEncoder()
+  const body = new ReadableStream<Uint8Array>({
+    start(c) { frames.forEach((f) => c.enqueue(enc.encode(f))); c.close() },
+  })
+  return { status: 200, ok: true, body } as Response
+}
+
 beforeEach(() => {
   const pr = parseMd(raw)
   useAppStore.setState({
     pr, lines: pr.lines, filePath: 'fixture.md', hash: 'h1', dirty: false,
     view: 'canvas', dir: 'TB', collapsed: new Set<string>(), error: null,
     aiBusy: false, selectedId: null, checkDraft: null, archiveDraft: null,
+    streamText: null, streamAction: null,
   })
 })
 
@@ -33,7 +43,11 @@ function nodeOf(part: string) {
 describe('aiReason 流', () => {
   it('返回候选→插入为 ❓ 子行→采纳一条(✦)→拒绝一条(消失)', async () => {
     const target = nodeOf('2）意识到，没有认识到要做的事')
-    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: true, candidates: ['候选甲', '候选乙'] })))
+    vi.stubGlobal('fetch', vi.fn(async () => sse([
+      frame('token', { text: '<CANDIDATES>' }),
+      frame('token', { text: '候选甲\n候选乙' }),
+      frame('done', { ok: true, candidates: ['候选甲', '候选乙'] }),
+    ])))
 
     await useAppStore.getState().aiReason(target.id)
     let s = useAppStore.getState()
@@ -55,7 +69,7 @@ describe('aiReason 流', () => {
 
   it('cli-missing → error=ai:cli-missing，树不变', async () => {
     const before = useAppStore.getState().lines
-    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: false, error: 'cli-missing' })))
+    vi.stubGlobal('fetch', vi.fn(async () => sse([frame('error', { ok: false, error: 'cli-missing' })])))
     const target = nodeOf('「新功能上线计划」')
     await useAppStore.getState().aiReason(target.id)
     const s = useAppStore.getState()
@@ -67,7 +81,9 @@ describe('aiReason 流', () => {
 describe('aiCheck 流', () => {
   it('返回审查→checkDraft 暂存→采纳=目标下 ⚠ 注记行', async () => {
     const target = nodeOf('检查清单')
-    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: true, check: '审查：分类维度是假设，建议附证伪条件。' })))
+    vi.stubGlobal('fetch', vi.fn(async () => sse([
+      frame('done', { ok: true, check: '审查：分类维度是假设，建议附证伪条件。' }),
+    ])))
 
     await useAppStore.getState().aiCheck(target.id)
     let s = useAppStore.getState()
@@ -85,7 +101,9 @@ describe('aiCheck 流', () => {
     const target = nodeOf('检查清单')
     const rootsBefore = useAppStore.getState().pr!.blocks[0].roots.length
     const nodesBefore = useAppStore.getState().pr!.blocks[0].nodes.length
-    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: true, check: '第一行结论\n第二行理由\n→ 第三行证据' })))
+    vi.stubGlobal('fetch', vi.fn(async () => sse([
+      frame('done', { ok: true, check: '第一行结论\n第二行理由\n→ 第三行证据' }),
+    ])))
     await useAppStore.getState().aiCheck(target.id)
     useAppStore.getState().adoptCheck()
 
@@ -114,7 +132,7 @@ describe('aiCheck 流', () => {
     const pending = useAppStore.getState().aiReason(target.id)
     await useAppStore.getState().openFile('B.md') // 等待期间切文件
 
-    resolveAi(jsonRes({ ok: true, candidates: ['跨文件候选'] }))
+    resolveAi(sse([frame('done', { ok: true, candidates: ['跨文件候选'] })]))
     await pending
 
     const s = useAppStore.getState()

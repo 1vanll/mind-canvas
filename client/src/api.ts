@@ -47,22 +47,22 @@ export const api = {  tree: () => req('/api/tree') as Promise<{ files: string[] 
     }),
 }
 
-/** 流式提炼树结构：token 实时回调，结束时返回解析好的 tree（SSE over fetch） */
-export async function streamAiStructure(
-  text: string,
+/** 流式 AI：token 实时回调，结束时返回解析结果（SSE over fetch） */
+export async function streamAi(
+  body: { action: 'structure' | 'reason' | 'check'; blockMarkdown: string; targetText: string },
   onToken: (chunk: string) => void,
-): Promise<{ ok: boolean; tree?: TreeSpec; error?: string }> {
+): Promise<{ ok: boolean; tree?: TreeSpec; candidates?: string[]; check?: string; error?: string }> {
   const res = await fetch('/api/ai/stream', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ action: 'structure', blockMarkdown: text, targetText: text }),
+    body: JSON.stringify(body),
   })
   if (!res.ok || !res.body) return { ok: false, error: `http-${res.status}` }
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buf = ''
-  let result: { ok: boolean; tree?: TreeSpec; error?: string } = { ok: false, error: 'bad-output' }
+  let result: { ok: boolean; tree?: TreeSpec; candidates?: string[]; check?: string; error?: string } = { ok: false, error: 'bad-output' }
 
   for (;;) {
     const { done, value } = await reader.read()
@@ -82,7 +82,7 @@ export async function streamAiStructure(
       try {
         const obj = JSON.parse(data)
         if (event === 'token' && typeof obj.text === 'string') onToken(obj.text)
-        else if (event === 'done') result = { ok: true, tree: obj.tree }
+        else if (event === 'done') result = { ok: true, tree: obj.tree, candidates: obj.candidates, check: obj.check }
         else if (event === 'error') result = { ok: false, error: obj.error }
       } catch {
         // 半帧/坏帧：忽略，等待下一帧
@@ -90,4 +90,12 @@ export async function streamAiStructure(
     }
   }
   return result
+}
+
+/** 兼容旧调用：只提炼树结构 */
+export async function streamAiStructure(
+  text: string,
+  onToken: (chunk: string) => void,
+): Promise<{ ok: boolean; tree?: TreeSpec; error?: string }> {
+  return streamAi({ action: 'structure', blockMarkdown: text, targetText: text }, onToken)
 }

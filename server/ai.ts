@@ -297,10 +297,12 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
 
   router.post('/api/ai/stream', async (req, res) => {
     const { action, blockMarkdown, targetText } = req.body as { action?: string; blockMarkdown?: string; targetText?: string }
-    if (action !== 'structure' || typeof blockMarkdown !== 'string' || blockMarkdown.trim() === '') {
-      res.status(400).json({ ok: false, error: '仅支持 structure 且需要 blockMarkdown' })
+    const allowed = action === 'structure' || action === 'reason' || action === 'check'
+    if (!allowed || typeof blockMarkdown !== 'string' || blockMarkdown.trim() === '') {
+      res.status(400).json({ ok: false, error: '仅支持 structure/reason/check 且需要 blockMarkdown' })
       return
     }
+    const act = action as AiAction
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
     res.setHeader('Cache-Control', 'no-cache, no-transform')
     res.setHeader('Connection', 'keep-alive')
@@ -316,11 +318,13 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
       )
       const prompt = buildPrompt(
         { methodology: method + '\n' + meta, style: std + '\n' + tpl },
-        'structure',
+        act,
         { blockMarkdown, targetText: targetText ?? blockMarkdown },
       )
       const raw = await streamRunner(prompt, config, (text) => send('token', { text }))
-      send('done', { ok: true, tree: parseTreeSpec(raw) })
+      if (act === 'structure') send('done', { ok: true, tree: parseTreeSpec(raw) })
+      else if (act === 'reason') send('done', { ok: true, candidates: parseCandidates(raw) })
+      else send('done', { ok: true, check: parseCheck(raw) })
     } catch (e) {
       const msg = (e as Error).message
       send('error', { ok: false, error: msg === 'timeout' || msg === 'cli-missing' || msg === 'bad-output' ? msg : 'internal' })

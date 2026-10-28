@@ -2,7 +2,7 @@
 // 数据唯一事实是 lines（文件行数组）；pr 是它的解析视图，任何行变更后重建
 
 import { create } from 'zustand'
-import { api, ApiError, streamAiStructure } from './api'
+import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult } from './lib/tree'
 import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, type MoveSide } from './lib/lineOps'
 
@@ -60,6 +60,7 @@ interface AppState {
   checkDraft: { filePath: string; targetText: string; text: string } | null
   treeDraft: string | null
   streamText: string | null
+  streamAction: 'structure' | 'reason' | 'check' | null
   archiveDraft: string | null
   dialog: 'archive' | 'new' | 'tree' | null
   showCandidates: boolean
@@ -131,6 +132,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   checkDraft: null,
   treeDraft: null,
   streamText: null,
+  streamAction: null,
   archiveDraft: null,
   dialog: null,
   showCandidates: false,
@@ -151,7 +153,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         filePath: path, pr, lines: pr.lines, hash, dirty: false, collapsed: new Set<string>(),
         error: null, addingTo: null, lastFile: path, selectedId: null, saving: false,
-        aiBusy: false, checkDraft: null, docVersion: get().docVersion + 1, streamText: null, treeDraft: null,
+        aiBusy: false, checkDraft: null, docVersion: get().docVersion + 1, streamText: null, streamAction: null, treeDraft: null,
       })
       try { localStorage.setItem(LAST_FILE_KEY, path) } catch { /* 忽略 */ }
       // 续思：恢复上次选中的卡片（文本优先；重复文本取行号最近者，行号仅作兜底）
@@ -374,22 +376,22 @@ export const useAppStore = create<AppState>((set, get) => ({
   async aiStructureSelection(text) {
     const { filePath } = get()
     if (!text.trim() || !filePath) return
-    set({ aiBusy: true, streamText: '', error: null })
+    set({ aiBusy: true, streamText: '', streamAction: 'structure', error: null })
     try {
       const res = await streamAiStructure(text, (chunk) => {
         set((s) => ({ streamText: (s.streamText ?? '') + chunk }))
       })
       if (!res.ok || !res.tree) {
-        set({ aiBusy: false, streamText: null, error: `ai:${res.error ?? 'bad-output'}` })
+        set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
         return
       }
       if (get().filePath !== filePath) {
-        set({ aiBusy: false, streamText: null, error: 'ai:file-changed' })
+        set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:file-changed' })
         return
       }
-      set({ aiBusy: false, streamText: null, treeDraft: treeSpecToLines(res.tree).join('\n'), dialog: 'tree' })
+      set({ aiBusy: false, streamText: null, streamAction: null, treeDraft: treeSpecToLines(res.tree).join('\n'), dialog: 'tree' })
     } catch (e) {
-      set({ aiBusy: false, streamText: null, error: 'ai:internal' })
+      set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
     }
   },
 
@@ -420,32 +422,29 @@ export const useAppStore = create<AppState>((set, get) => ({
     const node = pr && getNode(pr, nodeId)
     if (!node || !filePath) return
     const targetText = node.text
-    set({ aiBusy: true })
+    set({ aiBusy: true, streamText: '', streamAction: 'reason', error: null })
     try {
-      const res = await api.ai({
-        action: 'reason',
-        blockMarkdown: get().blockMarkdownOf(nodeId),
-        targetText: targetText.replace(/^❓\s*/, ''),
-      })
+      const res = await streamAi(
+        { action: 'reason', blockMarkdown: get().blockMarkdownOf(nodeId), targetText: targetText.replace(/^❓\s*/, '') },
+        (chunk) => set((s) => ({ streamText: (s.streamText ?? '') + chunk })),
+      )
       if (!res.ok || !res.candidates) {
-        set({ aiBusy: false, error: `ai:${res.error ?? 'bad-output'}` })
+        set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
         return
       }
-      // 等待期间切换了文件：丢弃结果，绝不写入另一个文件
       if (get().filePath !== filePath) {
-        set({ aiBusy: false, error: 'ai:file-changed' })
+        set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:file-changed' })
         return
       }
-      // 同一文件内可能已编辑导致行号变化：按文本重新定位目标卡片
       const current = get().pr?.blocks.flatMap((b) => b.nodes).find((n) => n.text === targetText)
       if (!current) {
-        set({ aiBusy: false, error: 'ai:stale' })
+        set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:stale' })
         return
       }
       get().applyLines((l, p) => insertCandidates(l, p, current.id, res.candidates!), { autosave: true })
-      set({ aiBusy: false, showCandidates: true })
+      set({ aiBusy: false, streamText: null, streamAction: null, showCandidates: true })
     } catch (e) {
-      set({ aiBusy: false, error: 'ai:internal' })
+      set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
     }
   },
 
@@ -454,24 +453,23 @@ export const useAppStore = create<AppState>((set, get) => ({
     const node = pr && getNode(pr, nodeId)
     if (!node || !filePath) return
     const targetText = node.text
-    set({ aiBusy: true })
+    set({ aiBusy: true, streamText: '', streamAction: 'check', error: null })
     try {
-      const res = await api.ai({
-        action: 'check',
-        blockMarkdown: get().blockMarkdownOf(nodeId),
-        targetText: targetText.replace(/^❓\s*/, ''),
-      })
+      const res = await streamAi(
+        { action: 'check', blockMarkdown: get().blockMarkdownOf(nodeId), targetText: targetText.replace(/^❓\s*/, '') },
+        (chunk) => set((s) => ({ streamText: (s.streamText ?? '') + chunk })),
+      )
       if (!res.ok || !res.check) {
-        set({ aiBusy: false, error: `ai:${res.error ?? 'bad-output'}` })
+        set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
         return
       }
       if (get().filePath !== filePath) {
-        set({ aiBusy: false, error: 'ai:file-changed' })
+        set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:file-changed' })
         return
       }
-      set({ aiBusy: false, checkDraft: { filePath, targetText, text: res.check } })
+      set({ aiBusy: false, streamText: null, streamAction: null, checkDraft: { filePath, targetText, text: res.check } })
     } catch (e) {
-      set({ aiBusy: false, error: 'ai:internal' })
+      set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
     }
   },
 

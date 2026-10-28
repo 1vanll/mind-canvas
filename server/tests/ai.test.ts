@@ -163,6 +163,25 @@ describe('POST /api/ai（注入 fake runner）', () => {
     await new Promise<void>((r) => s2.close(() => r()))
   })
 
+  it('POST /api/ai/stream：reason / check 也走流式并返回解析结果', async () => {
+    const cfg: AppConfig = { vaultRoot: vault, aiTimeoutSec: 1, claudeModel: '' }
+    const s2 = createApp(cfg, {
+      runClaudeStream: async (_p, _c, onToken) => {
+        onToken('x')
+        return '<CANDIDATES>\n甲\n乙\n</CANDIDATES>'
+      },
+    }).listen(0)
+    const p2 = (s2.address() as { port: number }).port
+    const res = await fetch(`${base}:${p2}/api/ai/stream`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'reason', blockMarkdown: '文本', targetText: '文本' }),
+    })
+    const text = await res.text()
+    expect(text).toContain('event: done')
+    expect(text).toContain('"candidates":["甲","乙"]')
+    await new Promise<void>((r) => s2.close(() => r()))
+  })
+
   it('POST /api/ai/stream：token 逐段推送，最后给 done 树 JSON', async () => {
     const cfg: AppConfig = { vaultRoot: vault, aiTimeoutSec: 1, claudeModel: '' }
     const s2 = createApp(cfg, {
