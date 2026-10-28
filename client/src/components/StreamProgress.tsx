@@ -6,6 +6,7 @@ export default function StreamProgress() {
   const { streamText, streamAction } = useAppStore()
   const preRef = useRef<HTMLPreElement>(null)
   const [sec, setSec] = useState(0)
+  const [collapsed, setCollapsed] = useState(false)
   const active = streamText !== null
   const title =
     streamAction === 'reason' ? 'AI 正在进一步推理…' :
@@ -13,7 +14,7 @@ export default function StreamProgress() {
     'AI 正在提炼树结构…'
 
   useEffect(() => {
-    if (!active) { setSec(0); return }
+    if (!active) { setSec(0); setCollapsed(false); return }
     const timer = setInterval(() => setSec((s) => s + 1), 1000)
     return () => clearInterval(timer)
   }, [active])
@@ -23,10 +24,28 @@ export default function StreamProgress() {
   }, [streamText])
 
   if (!active) return null
+
+  // 收起态：右上角状态按钮，不阻挡仪表盘其他点击
+  if (collapsed) {
+    return (
+      <button
+        className="stream-mini"
+        onClick={() => setCollapsed(false)}
+        title="展开 AI 思考框"
+      >
+        <span className="stream-mini-dot" />
+        AI 思考中 · {sec}s · {streamText.length} 字
+      </button>
+    )
+  }
+
   return (
     <div className="modal-overlay">
       <div className="modal stream-modal">
-        <h4>{title}</h4>
+        <div className="stream-head">
+          <h4>{title}</h4>
+          <button onClick={() => setCollapsed(true)} title="收起后不阻挡画布操作">收起</button>
+        </div>
         <p>
           已等待 {sec}s · 已接收 {streamText.length} 字符
           {streamText.length === 0 ? ' · 模型思考中，首个 token 到达后会实时显示' : ' · token 实时输出'}

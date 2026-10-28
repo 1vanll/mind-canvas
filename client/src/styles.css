@@ -292,6 +292,21 @@ button.no { border-color: rgba(255, 120, 120, 0.4); background: rgba(255, 120, 1
   margin-bottom: 14px;
 }
 .stream-modal { width: 620px; }
+.stream-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.stream-head h4 { margin: 0; }
+.stream-mini {
+  position: fixed; top: 58px; right: 14px; z-index: 90;
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 13px; border-radius: 20px;
+  background: rgba(30, 26, 38, 0.96); border: 1px solid rgba(155, 89, 182, 0.55);
+  color: #cfa8e3; font-size: 12px; cursor: pointer;
+  box-shadow: 0 0 18px rgba(155, 89, 182, 0.35);
+}
+.stream-mini:hover { border-color: rgba(155, 89, 182, 0.9); }
+.stream-mini-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--purple);
+  box-shadow: 0 0 8px var(--purple); animation: breath 1.6s ease-in-out infinite;
+}
 .stream-pre {
   height: 300px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
   background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(155, 89, 182, 0.35); border-radius: 8px;
