@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../index'
 import type { AppConfig } from '../config'
-import { buildPrompt, parseCandidates, parseCheck, parseCase, parseTreeSpec, runClaude } from '../ai'
+import { buildPrompt, parseCandidates, parseCheck, parseCase, parseTreeSpec, runClaude, runClaudeStreamJson } from '../ai'
 
 // 临时 vault：四层 context 文件 + 案例库
 let vault = ''
@@ -97,6 +97,30 @@ describe('runClaude（注入 fakeSpawn）', () => {
   })
 })
 
+describe('runClaudeStreamJson（stream-json 增量）', () => {
+  it('逐段回调 text_delta，忽略非 JSON 行，最终用 result 文本', async () => {
+    const fakeSpawn = (() => {
+      const ee = new EventEmitter() as any
+      ee.stdout = new EventEmitter()
+      ee.stderr = new EventEmitter()
+      ee.stdin = { write() {}, end() {}, on() {} }
+      setTimeout(() => {
+        ee.stdout.emit('data', Buffer.from('[claude-code:unrecognized_model] x\n'))
+        ee.stdout.emit('data', Buffer.from('{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"你"}}}\n'))
+        ee.stdout.emit('data', Buffer.from('{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"好"}}}\n'))
+        ee.stdout.emit('data', Buffer.from('{"type":"result","result":"你好"}\n'))
+        ee.emit('close', 0)
+      }, 1)
+      return () => ee
+    })() as unknown as () => any
+
+    const tokens: string[] = []
+    const out = await runClaudeStreamJson('p', { vaultRoot: '', aiTimeoutSec: 1, claudeModel: '' }, (t) => tokens.push(t), fakeSpawn)
+    expect(tokens.join('')).toBe('你好')
+    expect(out).toBe('你好')
+  })
+})
+
 describe('POST /api/ai（注入 fake runner）', () => {
   it('reason 动作返回候选数组', async () => {
     const res = await fetch(`${base}:${port}/api/ai`, {
@@ -136,6 +160,30 @@ describe('POST /api/ai（注入 fake runner）', () => {
     expect(json.ok).toBe(true)
     expect(json.tree.root).toBe('根问题')
     expect(json.tree.children.length).toBe(2)
+    await new Promise<void>((r) => s2.close(() => r()))
+  })
+
+  it('POST /api/ai/stream：token 逐段推送，最后给 done 树 JSON', async () => {
+    const cfg: AppConfig = { vaultRoot: vault, aiTimeoutSec: 1, claudeModel: '' }
+    const s2 = createApp(cfg, {
+      runClaudeStream: async (_p, _c, onToken) => {
+        onToken('<TREE>')
+        onToken('{"root":"流式根","children":[]}')
+        onToken('</TREE>')
+        return '<TREE>{"root":"流式根","children":[]}</TREE>'
+      },
+    }).listen(0)
+    const p2 = (s2.address() as { port: number }).port
+    const res = await fetch(`${base}:${p2}/api/ai/stream`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'structure', blockMarkdown: '文本', targetText: '文本' }),
+    })
+    expect(res.headers.get('content-type')).toContain('text/event-stream')
+    const text = await res.text()
+    expect(text).toContain('event: token')
+    expect(text).toContain('流式根')
+    expect(text).toContain('event: done')
+    expect(text).toContain('"root":"流式根"')
     await new Promise<void>((r) => s2.close(() => r()))
   })
 })

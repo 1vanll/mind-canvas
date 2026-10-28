@@ -79,17 +79,47 @@ async function main() {
   record('#3 AI链路（真实claude CLI）', aiJson.ok === true && Array.isArray(aiJson.candidates) && aiJson.candidates.length > 0,
     `${Math.round((Date.now() - t0) / 1000)}s，候选数=${aiJson.candidates?.length ?? 0}`)
 
-  // 7b) 选区 → AI 提炼树结构（真实 CLI；非标准文本）
+  // 7b) 选区 → AI 提炼树结构（流式 + 真实 CLI；非标准文本）
   const sample = '今天跟老张聊了下，结论是先把备份一体机这条线做深，因为客户已经有需求；' +
     '另外 AI 浪潮也要跟，但人手不够；招聘的事可以放到下季度再说。'
   const st0 = Date.now()
-  const stRes = await fetch(`${BASE}/api/ai`, {
+  const stRes = await fetch(`${BASE}/api/ai/stream`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ action: 'structure', blockMarkdown: sample, targetText: sample }),
   })
-  const st = await stRes.json()
-  record('#AI结构 选区提炼树（真实claude CLI）', st.ok === true && typeof st.tree?.root === 'string' && Array.isArray(st.tree?.children),
-    `${Math.round((Date.now() - st0) / 1000)}s，root=${st.tree?.root?.slice(0, 20) ?? '-'}`)
+  let stTree: any = null
+  let gotToken = false
+  let firstTokenMs = 0
+  if (stRes.body) {
+    const reader = stRes.body.getReader()
+    const dec = new TextDecoder()
+    let buf = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buf += dec.decode(value, { stream: true })
+      let idx: number
+      while ((idx = buf.indexOf('\n\n')) >= 0) {
+        const frame = buf.slice(0, idx)
+        buf = buf.slice(idx + 2)
+        let event = ''
+        let data = ''
+        for (const line of frame.split('\n')) {
+          if (line.startsWith('event:')) event = line.slice(6).trim()
+          else if (line.startsWith('data:')) data += line.slice(5).trim()
+        }
+        if (!data) continue
+        try {
+          const obj = JSON.parse(data)
+          if (event === 'token' && !gotToken) { gotToken = true; firstTokenMs = Date.now() - st0 }
+          if (event === 'done') stTree = obj.tree
+        } catch { /* 坏帧忽略 */ }
+      }
+    }
+  }
+  record('#AI结构-流式 选区提炼树（真实claude CLI）',
+    stRes.ok && gotToken && stTree && typeof stTree.root === 'string',
+    `${Math.round((Date.now() - st0) / 1000)}s，首个token=${Math.round(firstTokenMs / 100) / 10}s，root=${stTree?.root?.slice(0, 20) ?? '-'}`)
 
   // 清理
   unlinkSync(`${VAULT}/${tmpRel}`)

@@ -2,7 +2,7 @@
 // 数据唯一事实是 lines（文件行数组）；pr 是它的解析视图，任何行变更后重建
 
 import { create } from 'zustand'
-import { api, ApiError } from './api'
+import { api, ApiError, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult } from './lib/tree'
 import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock } from './lib/lineOps'
 
@@ -52,6 +52,7 @@ interface AppState {
   docVersion: number
   checkDraft: { filePath: string; targetText: string; text: string } | null
   treeDraft: string | null
+  streamText: string | null
   archiveDraft: string | null
   dialog: 'archive' | 'new' | 'tree' | null
   showCandidates: boolean
@@ -116,6 +117,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   docVersion: 0,
   checkDraft: null,
   treeDraft: null,
+  streamText: null,
   archiveDraft: null,
   dialog: null,
   showCandidates: false,
@@ -136,7 +138,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         filePath: path, pr, lines: pr.lines, hash, dirty: false, collapsed: new Set<string>(),
         error: null, addingTo: null, lastFile: path, selectedId: null, saving: false,
-        aiBusy: false, checkDraft: null, docVersion: get().docVersion + 1,
+        aiBusy: false, checkDraft: null, docVersion: get().docVersion + 1, streamText: null, treeDraft: null,
       })
       try { localStorage.setItem(LAST_FILE_KEY, path) } catch { /* 忽略 */ }
       // 续思：恢复上次选中的卡片（文本优先；重复文本取行号最近者，行号仅作兜底）
@@ -286,24 +288,26 @@ export const useAppStore = create<AppState>((set, get) => ({
     void get().save()
   },
 
-  /** Markdown 选区 → AI 提炼为树：产出草稿，用户确认后才追加（保留原文） */
+  /** Markdown 选区 → AI 提炼为树（流式）：token 实时显示，完成后弹草稿，确认才追加 */
   async aiStructureSelection(text) {
     const { filePath } = get()
     if (!text.trim() || !filePath) return
-    set({ aiBusy: true })
+    set({ aiBusy: true, streamText: '', error: null })
     try {
-      const res = await api.ai({ action: 'structure', blockMarkdown: text, targetText: text })
+      const res = await streamAiStructure(text, (chunk) => {
+        set((s) => ({ streamText: (s.streamText ?? '') + chunk }))
+      })
       if (!res.ok || !res.tree) {
-        set({ aiBusy: false, error: `ai:${res.error ?? 'bad-output'}` })
+        set({ aiBusy: false, streamText: null, error: `ai:${res.error ?? 'bad-output'}` })
         return
       }
       if (get().filePath !== filePath) {
-        set({ aiBusy: false, error: 'ai:file-changed' })
+        set({ aiBusy: false, streamText: null, error: 'ai:file-changed' })
         return
       }
-      set({ aiBusy: false, treeDraft: treeSpecToLines(res.tree).join('\n'), dialog: 'tree' })
+      set({ aiBusy: false, streamText: null, treeDraft: treeSpecToLines(res.tree).join('\n'), dialog: 'tree' })
     } catch (e) {
-      set({ aiBusy: false, error: 'ai:internal' })
+      set({ aiBusy: false, streamText: null, error: 'ai:internal' })
     }
   },
 

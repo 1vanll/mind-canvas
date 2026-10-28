@@ -11,6 +11,7 @@ import CheckDraftModal from './components/CheckDraftModal'
 import ArchiveDialog from './components/ArchiveDialog'
 import NewFileDialog from './components/NewFileDialog'
 import TreeDraftDialog from './components/TreeDraftDialog'
+import StreamProgress from './components/StreamProgress'
 
 const ERROR_TEXT: Record<string, string> = {
   conflict: '⚠ 文件已被外部修改（同步盘/其他编辑器/另一台机）——已阻止写入。请复制你的修改，点「重开文件」加载最新版后合并。',
@@ -66,6 +67,7 @@ export default function App() {
           )}
         </div>
         {showCandidates && <CandidatePanel />}
+        <StreamProgress />
         {checkDraft && <CheckDraftModal />}
         {dialog === 'archive' && <ArchiveDialog />}
         {dialog === 'new' && <NewFileDialog />}

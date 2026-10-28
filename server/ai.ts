@@ -117,7 +117,12 @@ export function parseTreeSpec(text: string): TreeSpec {
 type SpawnFn = (cmd: string, args: string[], opts: { shell: boolean }) => any
 const defaultSpawn: SpawnFn = (cmd, args, opts) => spawn(cmd, args, opts)
 
-export async function runClaude(prompt: string, config: AppConfig, spawnImpl: SpawnFn = defaultSpawn): Promise<string> {
+export async function runClaude(
+  prompt: string,
+  config: AppConfig,
+  spawnImpl: SpawnFn = defaultSpawn,
+  onToken?: (chunk: string) => void,
+): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     let child: any
     try {
@@ -158,12 +163,107 @@ export async function runClaude(prompt: string, config: AppConfig, spawnImpl: Sp
     const timer = setTimeout(() => { killTree(); fail('timeout') }, config.aiTimeoutSec * 1000)
 
     child.on?.('error', (err: NodeJS.ErrnoException) => fail(err?.code === 'ENOENT' ? 'cli-missing' : 'cli-missing'))
-    child.stdout?.on('data', (d: Buffer) => { out += d.toString('utf8') })
+    child.stdout?.on('data', (d: Buffer) => {
+      const s = d.toString('utf8')
+      out += s
+      onToken?.(s)
+    })
     child.stderr?.on('data', (d: Buffer) => { errOut += d.toString('utf8') })
     // stdin 的 error 必须监听：CLI 提前退出时写大 prompt 会触发未捕获异常，拖垮整个服务
     child.stdin?.on?.('error', () => { /* 忽略，由 close/error 分支归类 */ })
     child.on?.('close', (code?: number) => {
       if (!out.trim() && code !== 0 && /not found|不是内部或外部命令|no such file|command not found/i.test(errOut)) {
+        fail('cli-missing')
+        return
+      }
+      done()
+    })
+
+    child.stdin?.write(prompt, 'utf8')
+    child.stdin?.end()
+  })
+}
+
+/** 流式调用：解析 claude --output-format stream-json 的 text_delta，实现真正的 token 流 */
+export function runClaudeStreamJson(
+  prompt: string,
+  config: AppConfig,
+  onToken: (chunk: string) => void,
+  spawnImpl: SpawnFn = defaultSpawn,
+): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    let child: any
+    try {
+      const args = [
+        '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+        ...(config.claudeModel ? ['--model', config.claudeModel] : []),
+      ]
+      child = spawnImpl('claude', args, { shell: process.platform === 'win32' })
+    } catch {
+      reject(new Error('cli-missing'))
+      return
+    }
+
+    let lineBuf = ''
+    let deltaText = ''
+    let finalText = ''
+    let errOut = ''
+    let settled = false
+
+    const fail = (code: string) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      reject(new Error(code))
+    }
+    const done = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(finalText || deltaText)
+    }
+    const killTree = () => {
+      try {
+        if (process.platform === 'win32' && child?.pid) {
+          spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { shell: false })
+        } else {
+          child?.kill()
+        }
+      } catch { /* 忽略 */ }
+    }
+    const timer = setTimeout(() => { killTree(); fail('timeout') }, config.aiTimeoutSec * 1000)
+
+    const handleLine = (line: string) => {
+      const t = line.trim()
+      if (!t.startsWith('{')) return // 忽略 [claude-code:...] 等非 JSON 行
+      let obj: any
+      try { obj = JSON.parse(t) } catch { return }
+      if (obj.type === 'stream_event' && obj.event?.type === 'content_block_delta') {
+        const d = obj.event.delta
+        if (d?.type === 'text_delta' && typeof d.text === 'string') {
+          deltaText += d.text
+          onToken(d.text)
+        }
+      } else if (obj.type === 'result' && typeof obj.result === 'string') {
+        finalText = obj.result
+      }
+    }
+
+    child.on?.('error', () => fail('cli-missing'))
+    child.stdout?.on('data', (d: Buffer) => {
+      lineBuf += d.toString('utf8')
+      let idx: number
+      while ((idx = lineBuf.indexOf('\n')) >= 0) {
+        const line = lineBuf.slice(0, idx)
+        lineBuf = lineBuf.slice(idx + 1)
+        handleLine(line)
+      }
+    })
+    child.stderr?.on('data', (d: Buffer) => { errOut += d.toString('utf8') })
+    child.stdin?.on?.('error', () => { /* 忽略 */ })
+    child.on?.('close', (code?: number) => {
+      if (lineBuf.trim()) handleLine(lineBuf)
+      if (!deltaText && !finalText && code !== 0 && /not found|不是内部或外部命令|no such file|command not found/i.test(errOut)) {
         fail('cli-missing')
         return
       }
@@ -186,12 +286,47 @@ function renumberCase(caseMd: string, existing: string): string {
 
 export interface AiDeps {
   runClaude?: (prompt: string, config: AppConfig) => Promise<string>
+  runClaudeStream?: (prompt: string, config: AppConfig, onToken: (chunk: string) => void) => Promise<string>
 }
 
 export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
   const router = Router()
   const runner = deps.runClaude ?? ((p: string, c: AppConfig) => runClaude(p, c))
+  const streamRunner = deps.runClaudeStream ?? ((p: string, c: AppConfig, onToken: (t: string) => void) => runClaudeStreamJson(p, c, onToken))
   const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex')
+
+  router.post('/api/ai/stream', async (req, res) => {
+    const { action, blockMarkdown, targetText } = req.body as { action?: string; blockMarkdown?: string; targetText?: string }
+    if (action !== 'structure' || typeof blockMarkdown !== 'string' || blockMarkdown.trim() === '') {
+      res.status(400).json({ ok: false, error: '仅支持 structure 且需要 blockMarkdown' })
+      return
+    }
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-cache, no-transform')
+    res.setHeader('Connection', 'keep-alive')
+    res.flushHeaders?.()
+
+    const send = (event: string, data: unknown) => {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    }
+
+    try {
+      const [method, meta, std, tpl] = await Promise.all(
+        CONTEXT_FILES.map((f) => readFile(join(config.vaultRoot, f), 'utf8')),
+      )
+      const prompt = buildPrompt(
+        { methodology: method + '\n' + meta, style: std + '\n' + tpl },
+        'structure',
+        { blockMarkdown, targetText: targetText ?? blockMarkdown },
+      )
+      const raw = await streamRunner(prompt, config, (text) => send('token', { text }))
+      send('done', { ok: true, tree: parseTreeSpec(raw) })
+    } catch (e) {
+      const msg = (e as Error).message
+      send('error', { ok: false, error: msg === 'timeout' || msg === 'cli-missing' || msg === 'bad-output' ? msg : 'internal' })
+    }
+    res.end()
+  })
 
   router.post('/api/ai', async (req, res) => {
     try {

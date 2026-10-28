@@ -14,11 +14,20 @@ function jsonRes(obj: unknown) {
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    if (url.includes('/api/ai')) {
-      return jsonRes({
-        ok: true,
-        tree: { root: '第一行结论', children: [{ root: '第二行理由' }, { root: '第三行证据' }] },
+    if (url.includes('/api/ai/stream')) {
+      const enc = new TextEncoder()
+      const spec = { root: '第一行结论', children: [{ root: '第二行理由' }, { root: '第三行证据' }] }
+      const frame = (event: string, obj: unknown) => `event: ${event}\ndata: ${JSON.stringify(obj)}\n\n`
+      const frames = [
+        frame('token', { text: '<TREE>' }),
+        frame('token', { text: JSON.stringify(spec) }),
+        frame('token', { text: '</TREE>' }),
+        frame('done', { ok: true, tree: spec }),
+      ]
+      const body = new ReadableStream<Uint8Array>({
+        start(c) { frames.forEach((f) => c.enqueue(enc.encode(f))); c.close() },
       })
+      return { ok: true, status: 200, body } as Response
     }
     return jsonRes({ ok: true, hash: 'h2' })
   }))
@@ -27,7 +36,7 @@ beforeEach(() => {
     pr, lines: pr.lines, filePath: 'fixture.md', hash: 'h1', dirty: false,
     view: 'markdown', dir: 'TB', collapsed: new Set<string>(), error: null,
     selectedId: null, addingTo: null, focusRequest: 0, lastFile: null,
-    aiBusy: false, treeDraft: null, dialog: null,
+    aiBusy: false, treeDraft: null, dialog: null, streamText: null,
   })
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })

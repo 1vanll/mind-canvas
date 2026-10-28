@@ -269,6 +269,12 @@ button.no { border-color: rgba(255, 120, 120, 0.4); background: rgba(255, 120, 1
   font-family: Consolas, monospace; font-size: 12.5px; line-height: 1.8; resize: vertical; outline: none;
   margin-bottom: 14px;
 }
+.stream-modal { width: 620px; }
+.stream-pre {
+  height: 300px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+  background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(155, 89, 182, 0.35); border-radius: 8px;
+  padding: 12px; font-family: Consolas, monospace; font-size: 12px; line-height: 1.7; color: #cfa8e3;
+}
 
 /* 空白文档 → 创建根结点 */
 .new-root-box {

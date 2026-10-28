@@ -19,8 +19,7 @@ async function req(path: string, init?: RequestInit): Promise<any> {
   return json
 }
 
-export const api = {
-  tree: () => req('/api/tree') as Promise<{ files: string[] }>,
+export const api = {  tree: () => req('/api/tree') as Promise<{ files: string[] }>,
   file: (path: string) => req(`/api/file?path=${encodeURIComponent(path)}`) as Promise<{ content: string; hash: string }>,
   putFile: (path: string, content: string, baseHash: string) =>
     req('/api/file', {
@@ -46,4 +45,49 @@ export const api = {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ caseMd, baseHash }),
     }),
+}
+
+/** 流式提炼树结构：token 实时回调，结束时返回解析好的 tree（SSE over fetch） */
+export async function streamAiStructure(
+  text: string,
+  onToken: (chunk: string) => void,
+): Promise<{ ok: boolean; tree?: TreeSpec; error?: string }> {
+  const res = await fetch('/api/ai/stream', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'structure', blockMarkdown: text, targetText: text }),
+  })
+  if (!res.ok || !res.body) return { ok: false, error: `http-${res.status}` }
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buf = ''
+  let result: { ok: boolean; tree?: TreeSpec; error?: string } = { ok: false, error: 'bad-output' }
+
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buf += decoder.decode(value, { stream: true })
+    let idx: number
+    while ((idx = buf.indexOf('\n\n')) >= 0) {
+      const frame = buf.slice(0, idx)
+      buf = buf.slice(idx + 2)
+      let event = ''
+      let data = ''
+      for (const line of frame.split('\n')) {
+        if (line.startsWith('event:')) event = line.slice(6).trim()
+        else if (line.startsWith('data:')) data += line.slice(5).trim()
+      }
+      if (!data) continue
+      try {
+        const obj = JSON.parse(data)
+        if (event === 'token' && typeof obj.text === 'string') onToken(obj.text)
+        else if (event === 'done') result = { ok: true, tree: obj.tree }
+        else if (event === 'error') result = { ok: false, error: obj.error }
+      } catch {
+        // 半帧/坏帧：忽略，等待下一帧
+      }
+    }
+  }
+  return result
 }
