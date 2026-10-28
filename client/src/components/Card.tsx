@@ -31,9 +31,9 @@ export default function Card({
   descendantCount: number
   onToggle: () => void
 }) {
-  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree } = useAppStore()
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree } = useAppStore()
   const [menuOpen, setMenuOpen] = useState(false)
-  const [editing, setEditing] = useState(false)
+  const editing = editingId === node.id
   const [confirmDel, setConfirmDel] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
@@ -100,7 +100,7 @@ export default function Card({
             return
           }
           setSelectedId(node.id)
-          setEditing(true)
+          startEditing(node.id)
         }}
       >
         {f.pending && <span className="chip chip-ai">AI候选</span>}
@@ -108,7 +108,11 @@ export default function Card({
         {f.backref && <span className="chip chip-backref">↩</span>}
         {f.todo && <span className="chip chip-todo">★待续</span>}
         {editing ? (
-          <CardEditor node={node} onDone={() => { setEditing(false); focusCanvas() }} />
+          <CardEditor
+            node={node}
+            minHeight={Math.max(54, pos.h - 40)}
+            onDone={() => { stopEditing(); focusCanvas() }}
+          />
         ) : (
           <MarkdownText text={display} />
         )}
@@ -249,7 +253,7 @@ function previewMultiRemovalCount(ids: string[]): number {
 }
 
 // 就地编辑器：初始值=去标记文本；Enter 保存（补回标记），Esc 取消
-function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
+function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: number; onDone: () => void }) {
   const { applyLines } = useAppStore()
   const initial = node.text
     .replace(/^❓\s*/, '')
@@ -258,24 +262,31 @@ function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
     .replace(/\s*★待续\s*/g, ' ')
     .trim()
   const [text, setText] = useState(initial)
+  const commit = () => {
+    if (text.trim() && text.trim() !== initial) {
+      applyLines((l, pr) => updateNodeText(l, pr, node.id, text.trim()), { autosave: true })
+    }
+  }
   return (
     <textarea
       className="card-edit"
       autoFocus
+      style={{ minHeight }}
       value={text}
       onChange={(e) => setText(e.target.value)}
+      onDoubleClick={() => { commit(); onDone() }} // 再次双击退出编辑
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault()
-          if (text.trim()) applyLines((l, pr) => updateNodeText(l, pr, node.id, text.trim()), { autosave: true })
+          commit()
           onDone()
         }
-        if (e.key === 'Escape') onDone()
+        if (e.key === 'Escape') {
+          onDone()
+        }
       }}
       onBlur={() => {
-        if (text.trim() && text.trim() !== initial) {
-          applyLines((l, pr) => updateNodeText(l, pr, node.id, text.trim()), { autosave: true })
-        }
+        commit()
         onDone()
       }}
     />

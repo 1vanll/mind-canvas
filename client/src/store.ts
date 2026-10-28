@@ -54,6 +54,7 @@ interface AppState {
   error: string | null // 'conflict' | 'save-failed' | 'ai:xxx' | 'archive-gate'
   selectedId: string | null
   selectedIds: string[]
+  editingId: string | null
   addingTo: { anchorId: string; mode: AddMode } | null
   focusRequest: number
   lastFile: string | null
@@ -78,6 +79,8 @@ interface AppState {
   setSelectedId(id: string | null): void
   toggleSelected(id: string): void
   clearSelectedIds(): void
+  startEditing(id: string): void
+  stopEditing(): void
   selectParent(): void
   selectSibling(delta: number): void
   beginAdd(mode: AddMode, anchorId?: string): void
@@ -176,6 +179,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   error: null,
   selectedId: null,
   selectedIds: [],
+  editingId: null,
   addingTo: null,
   focusRequest: 0,
   lastFile: readLastFile(),
@@ -203,7 +207,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const pr = parseMd(content)
       set({
         filePath: path, pr, lines: pr.lines, hash, dirty: false, collapsed: new Set<string>(),
-        error: null, addingTo: null, lastFile: path, selectedId: null, selectedIds: [], saving: false,
+        error: null, addingTo: null, lastFile: path, selectedId: null, selectedIds: [], editingId: null, saving: false,
         aiBusy: false, checkDraft: null, docVersion: get().docVersion + 1, streamText: null, streamAction: null, treeDraft: null,
       })
       try { localStorage.setItem(LAST_FILE_KEY, path) } catch { /* 忽略 */ }
@@ -264,10 +268,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     // 行号 id 会随编辑移动：同一棵树内按文本重定位；被删结点自动消失
     const nextSelectedIds = relocateSelections(pr, nextPr, selectedIds)
     const nextSelected = selectedId ? relocateSelection(pr, nextPr, selectedId) : null
+    const nextEditing = get().editingId ? relocateSelection(pr, nextPr, get().editingId) : null
     set({
       lines: next, pr: nextPr, dirty: true, docVersion: get().docVersion + 1,
       selectedIds: nextSelectedIds,
       selectedId: nextSelected,
+      editingId: nextEditing,
     })
     if (opts?.autosave) void get().save()
   },
@@ -279,6 +285,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       lines: nextPr.lines, pr: nextPr, dirty: true, docVersion: get().docVersion + 1,
       selectedIds: pr ? relocateSelections(pr, nextPr, selectedIds) : [],
       selectedId: pr ? relocateSelection(pr, nextPr, selectedId) : null,
+      editingId: null,
     })
   },
 
@@ -311,6 +318,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   clearSelectedIds() { set({ selectedIds: [], selectedId: null }) },
+  startEditing(id) {
+    const { pr } = get()
+    if (pr && getNode(pr, id)) set({ editingId: id, selectedId: id, selectedIds: [id] })
+  },
+  stopEditing() { set({ editingId: null }) },
 
   selectParent() {
     const { pr, selectedId } = get()

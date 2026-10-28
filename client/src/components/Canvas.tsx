@@ -9,7 +9,7 @@ import Card from './Card'
 import Edges, { type EdgeSpec } from './Edges'
 
 export default function Canvas() {
-  const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling } = useAppStore()
+  const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing } = useAppStore()
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   // 每棵树（shell 块）独立偏移；按文件持久化到 localStorage，不写进 .md
@@ -156,6 +156,12 @@ export default function Canvas() {
         // 输入/按钮/链接/弹窗内不启动拖动
         if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu')) return
         const card = target.closest('.card') as HTMLElement | null
+        if (!card) {
+          // 点空白画布：先让编辑框失焦保存，再退出编辑
+          const ae = document.activeElement as HTMLElement | null
+          if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT')) ae.blur()
+          stopEditing()
+        }
         if (card) {
           const bi = Number((card.getAttribute('data-node-id') ?? '').split(':')[0])
           dragBlockRef.current = Number.isFinite(bi) ? bi : null
