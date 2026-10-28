@@ -1,0 +1,94 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { parseMd, serializeMd, detectEol, type ParseResult, type TreeNode } from './tree'
+
+const raw = readFileSync(new URL('./fixtures/sample.md', import.meta.url), 'utf8')
+
+// 测试辅助：按文本找结点
+function byText(pr: ParseResult, block: number, part: string): TreeNode {
+  const n = pr.blocks[block].nodes.find((n) => n.text.includes(part))
+  if (!n) throw new Error(`fixture 中找不到结点：${part}`)
+  return n
+}
+
+describe('parseMd 无损 round-trip', () => {
+  it('LF 原文逐字节还原', () => {
+    expect(detectEol(raw)).toBe('\n')
+    expect(serializeMd(parseMd(raw))).toBe(raw)
+  })
+
+  it('CRLF 文件逐字节还原', () => {
+    const crlf = raw.replace(/\n/g, '\r\n')
+    const pr = parseMd(crlf)
+    expect(pr.eol).toBe('\r\n')
+    expect(serializeMd(pr)).toBe(crlf)
+  })
+})
+
+describe('parseMd 块结构', () => {
+  const pr = parseMd(raw)
+
+  it('含树符的 shell 块才成为 TreeBlock（第 3 块无 ├─/└─ 不算）', () => {
+    expect(pr.blocks.length).toBe(2)
+  })
+
+  it('收集标题（含层级与行号）', () => {
+    expect(pr.headings.map((h) => h.text)).toContain('示例计划（树图版）')
+    expect(pr.headings.map((h) => h.text)).toContain('第 1 页：示例计划树')
+    expect(pr.headings.map((h) => h.text)).toContain('落地（无树符块，不应成为树）')
+  })
+})
+
+describe('parseMd 树结构', () => {
+  const pr = parseMd(raw)
+
+  it('根结点、深度、父子、edgeLabel（↓ 注释行）', () => {
+    const root = byText(pr, 0, '「新功能上线计划」')
+    expect(pr.blocks[0].roots).toEqual([root.id])
+    expect(root.parent).toBeNull()
+
+    const a = byText(pr, 0, '「方案 A」')
+    expect(a.depth).toBe(0)
+    expect(a.parent).toBe(root.id)
+    expect(a.edgeLabel).toBe('分类')
+    expect(a.children.length).toBe(2)
+
+    const b = byText(pr, 0, '「方案 B」')
+    expect(b.depth).toBe(0)
+    expect(b.parent).toBe(root.id)
+    expect(b.edgeLabel).toBeUndefined() // ↓ 分类 只归属下一个结点
+
+    const d2 = byText(pr, 0, '2）意识到，没有认识到要做的事')
+    expect(d2.depth).toBe(2)
+  })
+
+  it('续行归属：→/↩/⚠ 无树符行挂到上一个结点', () => {
+    const n = byText(pr, 0, '1）没有意识到的事')
+    expect(n.contLines.length).toBe(2)
+
+    const m = byText(pr, 0, '2）认识到了，没控制住')
+    expect(m.contLines.length).toBe(1) // → 建立机制 ✦
+
+    const w = byText(pr, 0, '「能做的事情，没做好」')
+    expect(w.contLines.length).toBe(2) // → 【命中 Fail】 + → ⚠ 审查
+  })
+
+  it('行内标记 → flags（❓/✓可控/✦/↩/⚠）', () => {
+    expect(byText(pr, 0, '❓ 候选').flags.pending).toBe(true)
+    expect(byText(pr, 0, '检查清单').flags.controllable).toBe(true)
+    expect(byText(pr, 0, '2）认识到了').flags.aiOrigin).toBe(true)
+    expect(byText(pr, 0, '1）没有「完全认识到」').flags.backref).toBe(true)
+    expect(byText(pr, 0, '「能做的事情，没做好」').flags.warn).toBe(true)
+  })
+
+  it('多根、裸│行、全角空格缩进、块内 # 注释', () => {
+    const b1 = pr.blocks[1]
+    expect(b1.roots.length).toBe(2) // 「目标状态」FAIL + 「另一棵根」
+    // 2根 + 6子 = 8；#注释行不产生结点
+    expect(b1.nodes.length).toBe(8)
+    expect(b1.nodes.some((n) => n.text.includes('演示'))).toBe(false)
+    const fw = byText(pr, 1, '全角空格缩进')
+    expect(fw.depth).toBe(1)
+    expect(fw.parent).toBe(byText(pr, 1, '独立子结点').id)
+  })
+})
