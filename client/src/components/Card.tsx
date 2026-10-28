@@ -99,9 +99,9 @@ export default function Card({
             toggleSelected(node.id)
             return
           }
-          setSelectedId(node.id)
-          startEditing(node.id)
+          setSelectedId(node.id) // 单击只选中，不进入编辑
         }}
+        onDoubleClick={() => startEditing(node.id)} // 双击才进入编辑
       >
         {f.pending && <span className="chip chip-ai">AI候选</span>}
         {f.aiOrigin && <span className="chip chip-origin">✦</span>}
@@ -274,7 +274,7 @@ function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: nu
       style={{ minHeight }}
       value={text}
       onChange={(e) => setText(e.target.value)}
-      onDoubleClick={() => { commit(); onDone() }} // 再次双击退出编辑
+      onDoubleClick={(e) => { e.stopPropagation(); commit(); onDone() }} // 再次双击退出编辑
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault()

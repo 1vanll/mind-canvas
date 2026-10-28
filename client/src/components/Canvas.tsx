@@ -46,6 +46,9 @@ export default function Canvas() {
     const el = viewportRef.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
+      const target = e.target as HTMLElement
+      // 编辑框/滚动容器内：让内容自己滚动，不劫持为画布平移
+      if (target.closest('textarea, input, .card-edit, .stream-pre, .move-popover, .modal, .annotation-edit')) return
       e.preventDefault()
       if (e.ctrlKey || e.metaKey) {
         setZoom((z) => Math.min(2.5, Math.max(0.4, z - e.deltaY * 0.0012)))

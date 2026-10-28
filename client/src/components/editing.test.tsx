@@ -28,7 +28,7 @@ describe('卡片编辑交互', () => {
   it('点击进入编辑；再次双击退出；编辑框高度不小于卡片可用高度', () => {
     render(<Canvas />)
     const text = document.querySelector('.card-text') as HTMLElement
-    fireEvent.click(text)
+    fireEvent.doubleClick(text)
     const ta = editor()!
     expect(ta).toBeTruthy()
     expect(parseFloat(ta.style.minHeight)).toBeGreaterThanOrEqual(54)
@@ -40,10 +40,20 @@ describe('卡片编辑交互', () => {
 
   it('点击旁边空白画布退出编辑', () => {
     render(<Canvas />)
-    fireEvent.click(document.querySelector('.card-text') as HTMLElement)
+    fireEvent.doubleClick(document.querySelector('.card-text') as HTMLElement)
     expect(editor()).toBeTruthy()
     fireEvent.mouseDown(document.querySelector('.canvas-viewport')!, { clientX: 900, clientY: 700 })
     expect(editor()).toBeNull()
     expect(useAppStore.getState().editingId).toBeNull()
+  })
+
+  it('编辑时滚轮滚动卡片内容，不平移画布', () => {
+    render(<Canvas />)
+    fireEvent.doubleClick(document.querySelector('.card-text') as HTMLElement)
+    const ta = editor()!
+    const inner = document.querySelector('.canvas-inner') as HTMLElement
+    const before = inner.style.transform
+    fireEvent.wheel(ta, { deltaY: 120 })
+    expect(inner.style.transform).toBe(before) // 画布没有平移
   })
 })

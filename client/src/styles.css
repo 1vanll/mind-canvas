@@ -12,6 +12,16 @@
   --line: #3a4150;
 }
 * { margin: 0; padding: 0; box-sizing: border-box; }
+/* 暗色细滚动条：与仪表盘风格一致 */
+* { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16); border-radius: 8px;
+  border: 2px solid transparent; background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.28); background-clip: content-box; }
+::-webkit-scrollbar-corner { background: transparent; }
 html, body, #root { height: 100%; }
 body {
   background: radial-gradient(1200px 600px at 30% -5%, rgba(52, 152, 219, 0.06), transparent 60%),

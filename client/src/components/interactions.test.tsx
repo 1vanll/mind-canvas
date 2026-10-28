@@ -107,7 +107,7 @@ describe('点击编辑', () => {
   it('改文本保留 ✓可控 标记', () => {
     const node = findNodeByText('检查清单')
     render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
-    fireEvent.click(screen.getByText(/检查清单：评审 & 排期/))
+    fireEvent.doubleClick(screen.getByText(/检查清单：评审 & 排期/))
     const ta = screen.getByDisplayValue(/检查清单/) as HTMLTextAreaElement
     fireEvent.change(ta, { target: { value: '新检查清单' } })
     fireEvent.keyDown(ta, { key: 'Enter' })
