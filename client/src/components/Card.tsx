@@ -83,7 +83,6 @@ export default function Card({
       </div>
 
       <div className="card-text" onClick={() => { setSelectedId(node.id); setEditing(true) }}>
-        {label && <span className="chip chip-label">{label}</span>}
         {f.pending && <span className="chip chip-ai">AI候选</span>}
         {f.aiOrigin && <span className="chip chip-origin">✦</span>}
         {f.backref && <span className="chip chip-backref">↩</span>}
@@ -104,6 +103,7 @@ export default function Card({
         </button>
       )}
       {f.controllable && !editing && <div className="controllable-tag">✓ 可控环节</div>}
+      {label && <div className="card-label">{label}</div>}
 
       <button className="plus-btn" aria-label="+" onClick={() => setMenuOpen((v) => !v)}>+</button>
       {menuOpen && !isAdding && (

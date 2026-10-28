@@ -23,8 +23,8 @@ describe('Canvas 渲染', () => {
     expect(screen.getByText(/「新功能上线计划」/)).toBeTruthy()
     expect(screen.getByText(/检查清单：评审 & 排期/)).toBeTruthy()
     expect(screen.getByText(/「目标状态」FAIL/)).toBeTruthy()
-    // 每张卡片显示编号
-    expect(screen.getAllByText('L1-a').length).toBeGreaterThan(0)
+    // 每张卡片显示编号（底部居中）
+    expect(screen.getAllByText('L1-a')[0].className).toBe('card-label')
     expect(screen.getAllByText('L0').length).toBeGreaterThan(0)
     // 候选卡标记
     expect(screen.getByText(/候选：被更高优先级事项挤出/).closest('.card')?.className).toContain('card-pending')
