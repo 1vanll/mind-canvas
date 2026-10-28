@@ -305,6 +305,11 @@ button.no { border-color: rgba(255, 120, 120, 0.4); background: rgba(255, 120, 1
 .move-item span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .move-item.selected { border-color: rgba(46, 196, 113, 0.6); background: rgba(46, 196, 113, 0.1); }
 .move-empty { color: var(--dim); font-size: 12px; padding: 10px 2px; }
+.side-toggle { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--dim); font-size: 12px; }
+.side-toggle button.on {
+  border-color: rgba(52, 152, 219, 0.6); background: rgba(52, 152, 219, 0.14); color: #9fd0f0;
+}
+.tree-list { max-height: 160px; }
 
 /* 空白文档 → 创建根结点 */
 .new-root-box {

@@ -10,6 +10,7 @@ import PlusMenu from './PlusMenu'
 import InlineAdd from './InlineAdd'
 import ConfirmDialog from './ConfirmDialog'
 import MoveNodeDialog from './MoveNodeDialog'
+import MergeNodeDialog from './MergeNodeDialog'
 
 export default function Card({
   node,
@@ -24,11 +25,13 @@ export default function Card({
   descendantCount: number
   onToggle: () => void
 }) {
-  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, setSelectedId, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines } = useAppStore()
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, setSelectedId, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree } = useAppStore()
   const [menuOpen, setMenuOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
+  const [mergeOpen, setMergeOpen] = useState(false)
+  const [splitConfirm, setSplitConfirm] = useState(false)
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null)
   const isAdding = addingTo?.anchorId === node.id
 
@@ -131,9 +134,30 @@ export default function Card({
           onMouseDown={(e) => e.stopPropagation()}
         >
           <button onClick={() => { setCtx(null); setMoveOpen(true) }}>↕ 调整位置…</button>
+          <button
+            disabled={node.depth < 0}
+            onClick={() => { setCtx(null); setSplitConfirm(true) }}
+            title={node.depth < 0 ? '根结点不能分离' : '脱离当前树，成为新树的根'}
+          >
+            ⤴ 分离为新树
+          </button>
+          <button onClick={() => { setCtx(null); setMergeOpen(true) }}>⇄ 合并到其他树…</button>
         </div>
       )}
       {moveOpen && <MoveNodeDialog nodeId={node.id} onClose={() => setMoveOpen(false)} />}
+      {mergeOpen && <MergeNodeDialog nodeId={node.id} onClose={() => setMergeOpen(false)} />}
+      {splitConfirm && (
+        <ConfirmDialog
+          title="分离为新树"
+          message={`将把「${display.slice(0, 24)}」及其子树从当前树移出，作为文末新树，确认？`}
+          confirmText="确认分离"
+          onConfirm={() => {
+            splitNodeToNewTree(node.id)
+            setSplitConfirm(false)
+          }}
+          onCancel={() => setSplitConfirm(false)}
+        />
+      )}
     </div>
   )
 }

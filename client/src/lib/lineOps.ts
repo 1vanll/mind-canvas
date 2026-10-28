@@ -316,11 +316,19 @@ export function isDescendantOf(pr: ParseResult, ancestorId: string, id: string):
   return isDescendant(pr, ancestorId, id)
 }
 
+export type MoveSide = 'left' | 'right'
+
 /**
- * 移动结点：targetId 为空 → 作为根追加到块末；否则插入到 target 左边（target 的父 = 新父）。
+ * 移动结点：targetId 为空 → 作为根追加到块末；否则插入到 target 左边/右边。
  * 上一层/同层/下一层只是 target 的选择范围，最终都由 target 的层级决定新深度。
  */
-export function moveNode(lines: string[], pr: ParseResult, nodeId: string, targetId: string | null): string[] {
+export function moveNode(
+  lines: string[],
+  pr: ParseResult,
+  nodeId: string,
+  targetId: string | null,
+  side: MoveSide = 'left',
+): string[] {
   const node = nodeOf(pr, nodeId)
   const target = targetId ? nodeOf(pr, targetId) : null
   if (target && (target.id === node.id || isDescendant(pr, node.id, target.id))) {
@@ -335,8 +343,12 @@ export function moveNode(lines: string[], pr: ParseResult, nodeId: string, targe
   let insertAt: number
   let isRoot: boolean
   if (target) {
-    const targetLabel = labelLineOf(pr, target)
-    insertAt = targetLabel >= 0 ? targetLabel : target.lineIndex
+    if (side === 'left') {
+      const targetLabel = labelLineOf(pr, target)
+      insertAt = targetLabel >= 0 ? targetLabel : target.lineIndex
+    } else {
+      insertAt = Math.max(...subtreeLineIndexes(pr, target)) + 1
+    }
     isRoot = target.depth < 0
   } else {
     insertAt = block.endLine
@@ -353,6 +365,95 @@ export function moveNode(lines: string[], pr: ParseResult, nodeId: string, targe
   const prefix = isRoot
     ? ''
     : target?.parent
+      ? childPrefix(pr, nodeOf(pr, target.parent))
+      : ''
+  const rendered: string[] = []
+  renderSubtree(sub, prefix, false, isRoot, rendered)
+  out.splice(insertAt, 0, ...rendered)
+  return normalizeGlyphs(out, pr.eol)
+}
+
+/** 增加一层：X 留在原父结点下，把原兄弟全部收为 X 的子结点（X 原有子结点保留在前） */
+export function absorbSiblings(lines: string[], pr: ParseResult, nodeId: string): string[] {
+  const node = nodeOf(pr, nodeId)
+  if (!node.parent) return lines
+  const parent = nodeOf(pr, node.parent)
+  const siblingIds = parent.children.filter((id) => id !== node.id)
+  if (siblingIds.length === 0) return lines
+
+  const nodeSub = extractSubtree(pr, node)
+  const siblingSubs = siblingIds.map((id) => extractSubtree(pr, nodeOf(pr, id)))
+  nodeSub.children = [...nodeSub.children, ...siblingSubs]
+
+  // 移除父结点下所有子结点（含 X），再把 X 作为唯一子结点写回
+  const ranges = parent.children.map((id) => {
+    const n = nodeOf(pr, id)
+    const s = labelLineOf(pr, n) >= 0 ? labelLineOf(pr, n) : n.lineIndex
+    const e = Math.max(...subtreeLineIndexes(pr, n))
+    return { s, e }
+  })
+  const first = Math.min(...ranges.map((r) => r.s))
+  const removeSet = new Set<number>()
+  for (const r of ranges) for (let i = r.s; i <= r.e; i++) removeSet.add(i)
+
+  const out = lines.filter((_, i) => !removeSet.has(i))
+  const prefix = childPrefix(pr, parent)
+  const rendered: string[] = []
+  renderSubtree(nodeSub, prefix, true, false, rendered)
+  out.splice(first, 0, ...rendered)
+  return normalizeGlyphs(out, pr.eol)
+}
+
+/** 分离：非根结点从当前树脱离，成为文末新树块的根（子树跟随） */
+export function splitNodeToNewBlock(lines: string[], pr: ParseResult, nodeId: string): string[] {
+  const node = nodeOf(pr, nodeId)
+  if (node.depth < 0) throw new Error('根结点不能分离')
+  const sub = extractSubtree(pr, node)
+  const start = labelLineOf(pr, node) >= 0 ? labelLineOf(pr, node) : node.lineIndex
+  const end = Math.max(...subtreeLineIndexes(pr, node))
+  const out = lines.slice()
+  out.splice(start, end - start + 1)
+
+  const rendered: string[] = []
+  renderSubtree(sub, '', true, true, rendered)
+  if (out.length > 0 && out[out.length - 1].trim() !== '') out.push('')
+  out.push('```shell', ...rendered, '```', '')
+  return normalizeGlyphs(out, pr.eol)
+}
+
+/** 合并：把结点子树移到另一个树块的目标结点左边/右边（跨块） */
+export function mergeNodeToBlock(
+  lines: string[],
+  pr: ParseResult,
+  nodeId: string,
+  targetId: string,
+  side: MoveSide = 'left',
+): string[] {
+  const node = nodeOf(pr, nodeId)
+  const target = nodeOf(pr, targetId)
+  if (node.blockIndex === target.blockIndex) return moveNode(lines, pr, nodeId, targetId, side)
+  if (isDescendant(pr, node.id, target.id)) throw new Error('不能移动到自身子树')
+
+  const sub = extractSubtree(pr, node)
+  const start = labelLineOf(pr, node) >= 0 ? labelLineOf(pr, node) : node.lineIndex
+  const end = Math.max(...subtreeLineIndexes(pr, node))
+  const removed = end - start + 1
+
+  let insertAt =
+    side === 'left'
+      ? (labelLineOf(pr, target) >= 0 ? labelLineOf(pr, target) : target.lineIndex)
+      : Math.max(...subtreeLineIndexes(pr, target)) + 1
+
+  // 源块在目标块之前：删除行会让目标行号前移
+  if (node.blockIndex < target.blockIndex) insertAt -= removed
+
+  const out = lines.slice()
+  out.splice(start, removed)
+
+  const isRoot = target.depth < 0
+  const prefix = isRoot
+    ? ''
+    : target.parent
       ? childPrefix(pr, nodeOf(pr, target.parent))
       : ''
   const rendered: string[] = []

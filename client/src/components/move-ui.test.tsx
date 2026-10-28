@@ -67,4 +67,45 @@ describe('右键调整位置', () => {
     expect(lastRoot.text).toContain('2）意识到')
     expect(lastRoot.depth).toBe(-1)
   })
+
+  it('增加一层：X 吸收原兄弟', () => {
+    const node = nodeOf('2）意识到，没有认识到要做的事')
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+
+    fireEvent.contextMenu(document.querySelector(`[data-node-id="${node.id}"]`)!, { clientX: 80, clientY: 80 })
+    fireEvent.click(screen.getByText('↕ 调整位置…'))
+    fireEvent.click(screen.getByText('增加一层'))
+    fireEvent.click(screen.getAllByText('增加一层').at(-1)!) // 确认按钮
+
+    const pr2 = useAppStore.getState().pr!
+    const parent = pr2.blocks[0].nodes.find((n) => n.text.includes('对这件事'))!
+    const x = pr2.blocks[0].nodes.find((n) => n.text.includes('2）意识到'))!
+    expect(parent.children).toEqual([x.id])
+    expect(x.children.length).toBeGreaterThan(2)
+  })
+
+  it('分离为新树：非根结点成为文末新树根', () => {
+    const node = nodeOf('2）意识到，没有认识到要做的事')
+    const before = useAppStore.getState().pr!.blocks.length
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+
+    fireEvent.contextMenu(document.querySelector(`[data-node-id="${node.id}"]`)!, { clientX: 80, clientY: 80 })
+    fireEvent.click(screen.getByText('⤴ 分离为新树'))
+    fireEvent.click(screen.getByText('确认分离'))
+
+    const pr2 = useAppStore.getState().pr!
+    expect(pr2.blocks.length).toBe(before + 1)
+    const last = pr2.blocks[pr2.blocks.length - 1]
+    expect(last.nodes.find((n) => n.id === last.roots[0])!.text).toContain('2）意识到')
+  })
+
+  it('合并到其他树：弹窗列出其他树与目标结点', () => {
+    const node = nodeOf('「有明确的判断」做不做')
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+
+    fireEvent.contextMenu(document.querySelector(`[data-node-id="${node.id}"]`)!, { clientX: 80, clientY: 80 })
+    fireEvent.click(screen.getByText('⇄ 合并到其他树…'))
+    expect(screen.getByText('合并到其他树')).toBeTruthy()
+    expect(screen.getByText(/树2/)).toBeTruthy() // 第二棵树
+  })
 })

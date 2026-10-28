@@ -4,7 +4,7 @@
 import { create } from 'zustand'
 import { api, ApiError, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult } from './lib/tree'
-import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode } from './lib/lineOps'
+import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, type MoveSide } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -72,7 +72,10 @@ interface AppState {
   cancelAdd(): void
   submitAdd(text: string, fork?: import('./lib/lineOps').ForkType): void
   toggleTodoNode(id: string): void
-  moveNodeTo(nodeId: string, targetId: string | null): void
+  moveNodeTo(nodeId: string, targetId: string | null, side?: MoveSide): void
+  absorbSiblingsOf(nodeId: string): void
+  splitNodeToNewTree(nodeId: string): void
+  mergeNodeTo(nodeId: string, targetId: string, side?: MoveSide): void
   nextTodo(): void
   addRoot(text: string): void
   aiStructureSelection(text: string): Promise<void>
@@ -263,14 +266,63 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().applyLines((l, p) => toggleTodo(l, p, id), { autosave: true })
   },
 
-  /** 移动结点：targetId=null → 作为根追加；否则移到 target 左边 */
-  moveNodeTo(nodeId, targetId) {
+  /** 移动结点：targetId=null → 作为根追加；否则移到 target 左边/右边 */
+  moveNodeTo(nodeId, targetId, side = 'left') {
     const { pr } = get()
     const node = pr && getNode(pr, nodeId)
     if (!node) return
     const text = node.text
     try {
-      get().applyLines((l, p) => moveNode(l, p, nodeId, targetId), { autosave: true })
+      get().applyLines((l, p) => moveNode(l, p, nodeId, targetId, side), { autosave: true })
+    } catch (e) {
+      set({ error: `move:${(e as Error).message}` })
+      return
+    }
+    const moved = get().pr?.blocks.flatMap((b) => b.nodes).find((n) => n.text === text)
+    if (moved) set({ selectedId: moved.id, focusRequest: get().focusRequest + 1 })
+  },
+
+  /** 增加一层：X 吸收原兄弟为子结点 */
+  absorbSiblingsOf(nodeId) {
+    const { pr } = get()
+    const node = pr && getNode(pr, nodeId)
+    if (!node) return
+    const text = node.text
+    try {
+      get().applyLines((l, p) => absorbSiblings(l, p, nodeId), { autosave: true })
+    } catch (e) {
+      set({ error: `move:${(e as Error).message}` })
+      return
+    }
+    const moved = get().pr?.blocks.flatMap((b) => b.nodes).find((n) => n.text === text)
+    if (moved) set({ selectedId: moved.id, focusRequest: get().focusRequest + 1 })
+  },
+
+  /** 分离：结点成为文末新树的根 */
+  splitNodeToNewTree(nodeId) {
+    const { pr } = get()
+    const node = pr && getNode(pr, nodeId)
+    if (!node) return
+    try {
+      get().applyLines((l, p) => splitNodeToNewBlock(l, p, nodeId), { autosave: true })
+    } catch (e) {
+      set({ error: `move:${(e as Error).message}` })
+      return
+    }
+    const next = get().pr!
+    const last = next.blocks[next.blocks.length - 1]
+    const root = last?.nodes.find((n) => n.id === last.roots[0])
+    if (root) set({ selectedId: root.id, focusRequest: get().focusRequest + 1 })
+  },
+
+  /** 合并：跨树挂到目标结点左边/右边 */
+  mergeNodeTo(nodeId, targetId, side = 'left') {
+    const { pr } = get()
+    const node = pr && getNode(pr, nodeId)
+    if (!node) return
+    const text = node.text
+    try {
+      get().applyLines((l, p) => mergeNodeToBlock(l, p, nodeId, targetId, side), { autosave: true })
     } catch (e) {
       set({ error: `move:${(e as Error).message}` })
       return
