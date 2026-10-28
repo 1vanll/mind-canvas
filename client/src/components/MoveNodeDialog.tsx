@@ -7,7 +7,7 @@ import { nodeLabels, isDescendantOf, type MoveSide } from '../lib/lineOps'
 
 type Mode = 'same' | 'up' | 'down' | 'absorb'
 
-export default function MoveNodeDialog({ nodeId, onClose }: { nodeId: string; onClose: () => void }) {
+export default function MoveNodeDialog({ nodeId, anchor, onClose }: { nodeId: string; anchor?: { x: number; y: number }; onClose: () => void }) {
   const { pr, moveNodeTo, absorbSiblingsOf } = useAppStore()
   const node = pr ? getNode(pr, nodeId) : undefined
   if (!pr || !node) return null
@@ -31,8 +31,18 @@ export default function MoveNodeDialog({ nodeId, onClose }: { nodeId: string; on
   const canMove = mode === 'absorb' ? absorbable : target !== null
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal move-modal" onClick={(e) => e.stopPropagation()}>
+    <div className={anchor ? 'move-layer' : 'modal-overlay'} onClick={onClose}>
+      <div
+        className={`modal move-modal${anchor ? ' move-popover' : ''}`}
+        style={anchor ? {
+          position: 'fixed',
+          left: Math.max(8, Math.min(anchor.x, window.innerWidth - 540)),
+          top: Math.max(8, Math.min(anchor.y, window.innerHeight - 120)),
+          maxHeight: 'calc(100vh - 24px)',
+          overflowY: 'auto',
+        } : undefined}
+        onClick={(e) => e.stopPropagation()}
+      >
         <h4>调整位置</h4>
         <p className="move-current">
           <b>{labels.get(node.id)}</b> {node.text.replace(/^❓\s*/, '').slice(0, 40)}

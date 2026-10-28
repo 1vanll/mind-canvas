@@ -41,6 +41,7 @@ describe('右键调整位置', () => {
     fireEvent.click(screen.getByText('↕ 调整位置…'))
 
     expect(screen.getByText('调整位置')).toBeTruthy()
+    expect(document.querySelector('.move-popover')).toBeTruthy() // 浮层贴在结点旁
     expect(screen.getByText('L1-a')).toBeTruthy() // 方案 A
     fireEvent.click(screen.getByText('L1-a'))
     fireEvent.click(screen.getByText('移动'))

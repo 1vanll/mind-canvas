@@ -1,7 +1,7 @@
 // 卡片：一个推理步骤。
 // 交互：hover 显示「+」（加分叉）与「✕」（删除整子树，需确认）；点文本就地编辑（保留行尾标记）；
 // 角标 ✓ 切换可控环节；折叠钮收起/展开子树。
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
 import { useAppStore, focusCanvas } from '../store'
@@ -30,6 +30,8 @@ export default function Card({
   const [editing, setEditing] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
+  const [moveAnchor, setMoveAnchor] = useState<{ x: number; y: number } | null>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
   const [mergeOpen, setMergeOpen] = useState(false)
   const [splitConfirm, setSplitConfirm] = useState(false)
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null)
@@ -61,6 +63,7 @@ export default function Card({
 
   return (
     <div
+      ref={cardRef}
       className={cls}
       style={{ left: pos.x, top: pos.y, width: pos.w, minHeight: pos.h }}
       data-node-id={node.id}
@@ -133,7 +136,14 @@ export default function Card({
           style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: Math.min(ctx.y, window.innerHeight - 120) }}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <button onClick={() => { setCtx(null); setMoveOpen(true) }}>↕ 调整位置…</button>
+          <button onClick={() => {
+            setCtx(null)
+            const r = cardRef.current?.getBoundingClientRect()
+            // 浮层贴在结点右侧；右侧空间不足时放到左侧
+            const x = r ? (r.right + 14 + 540 < window.innerWidth ? r.right + 14 : Math.max(8, r.left - 540)) : 40
+            setMoveAnchor({ x, y: r ? Math.max(8, r.top) : 40 })
+            setMoveOpen(true)
+          }}>↕ 调整位置…</button>
           <button
             disabled={node.depth < 0}
             onClick={() => { setCtx(null); setSplitConfirm(true) }}
@@ -144,7 +154,7 @@ export default function Card({
           <button onClick={() => { setCtx(null); setMergeOpen(true) }}>⇄ 合并到其他树…</button>
         </div>
       )}
-      {moveOpen && <MoveNodeDialog nodeId={node.id} onClose={() => setMoveOpen(false)} />}
+      {moveOpen && <MoveNodeDialog nodeId={node.id} anchor={moveAnchor ?? undefined} onClose={() => setMoveOpen(false)} />}
       {mergeOpen && <MergeNodeDialog nodeId={node.id} onClose={() => setMergeOpen(false)} />}
       {splitConfirm && (
         <ConfirmDialog

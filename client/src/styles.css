@@ -310,6 +310,14 @@ button.no { border-color: rgba(255, 120, 120, 0.4); background: rgba(255, 120, 1
   border-color: rgba(52, 152, 219, 0.6); background: rgba(52, 152, 219, 0.14); color: #9fd0f0;
 }
 .tree-list { max-height: 160px; }
+.move-layer { position: fixed; inset: 0; z-index: 100; background: transparent; }
+.move-popover {
+  width: 520px; background: rgba(26, 29, 33, 0.98);
+  border: 1px solid rgba(255, 159, 28, 0.35);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6), 0 0 20px rgba(255, 159, 28, 0.12);
+  animation: pop-in 0.12s ease-out;
+}
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px); } }
 
 /* 空白文档 → 创建根结点 */
 .new-root-box {
