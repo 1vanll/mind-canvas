@@ -32,7 +32,7 @@ export const api = {  tree: () => req('/api/tree') as Promise<{ files: string[] 
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ path, title }),
-    }),
+    }) as Promise<{ ok: boolean; path?: string; hash?: string }>,
   ai: (body: { action: 'reason' | 'check' | 'archive' | 'structure'; blockMarkdown: string; targetText: string }) =>
     req('/api/ai', {
       method: 'POST',

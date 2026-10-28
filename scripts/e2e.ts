@@ -57,11 +57,11 @@ async function main() {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ path: tmpRel, title: '临时验收' }),
   })
-  record('#7 新建模板（frontmatter+H1+shell+根行）+ 重复409',
-    nf.status === 200 && tmpContent.includes('```shell') && tmpContent.includes('「临时验收」') && dup.status === 409)
+  record('#7 新建模板（frontmatter+H1，无自动根结点）+ 重复409',
+    nf.status === 200 && tmpContent.includes('# 临时验收') && !tmpContent.includes('```shell') && !tmpContent.includes('「临时验收」') && dup.status === 409)
 
-  // 6) 编辑临时文件再写回（行级编辑语义模拟：追加一行子结点）
-  const edited = tmpContent.replace('「临时验收」', '「临时验收」\n└─ 新增子结点（E2E）')
+  // 6) 编辑临时文件再写回（行级编辑语义模拟：追加一棵树）
+  const edited = tmpContent + '\n```shell\n「临时验收」\n└─ 新增子结点（E2E）\n```\n'
   const put2 = await fetch(`${BASE}/api/file`, {
     method: 'PUT', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ path: tmpRel, content: edited, baseHash: nfJson.hash }),

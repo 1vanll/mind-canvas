@@ -84,7 +84,7 @@ describe('PUT /api/file', () => {
 })
 
 describe('POST /api/file/new', () => {
-  it('按模板建新树文档（frontmatter+H1+空shell块+根行）；重复创建 409', async () => {
+  it('按模板建新文档（frontmatter+H1，不再自动建根结点）；重复创建 409', async () => {
     const rel = 'notes/新思考.md'
     const res = await fetch(`${base}:${port}/api/file/new`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -93,14 +93,35 @@ describe('POST /api/file/new', () => {
     expect(res.status).toBe(200)
     const content = readFileSync(join(vault, rel), 'utf8')
     expect(content).toContain('# 新思考')
-    expect(content).toContain('```shell')
-    expect(content).toContain('「新思考」') // 根结点行
+    expect(content).not.toContain('```shell') // 根结点由用户打开后创建
+    expect(content).not.toContain('「新思考」')
 
     const again = await fetch(`${base}:${port}/api/file/new`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ path: rel, title: '新思考' }),
     })
     expect(again.status).toBe(409)
+  })
+
+  it('只给文件名：自动补 .md 并放到默认 workspace 目录', async () => {
+    const res = await fetch(`${base}:${port}/api/file/new`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: '只给文件名' }),
+    })
+    expect(res.status).toBe(200)
+    const json = await res.json()
+    expect(json.path).toBe('MindCanvas/workspace/只给文件名.md')
+    const content = readFileSync(join(vault, 'MindCanvas/workspace/只给文件名.md'), 'utf8')
+    expect(content).toContain('# 只给文件名')
+  })
+
+  it('无扩展名但指定目录：自动补 .md', async () => {
+    const res = await fetch(`${base}:${port}/api/file/new`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: 'notes/无扩展' }),
+    })
+    expect(res.status).toBe(200)
+    expect(existsSync(join(vault, 'notes/无扩展.md'))).toBe(true)
   })
 
   it('非 .md 路径拒绝', async () => {

@@ -1,23 +1,28 @@
-// 新建树文档：标题 + vault 内相对路径 → 模板 → 打开
+// 新建树文档：默认存到 MindCanvas/workspace/；只填文件名（自动 .md），不自动建根结点
 import { useState } from 'react'
 import { useAppStore } from '../store'
 import { api } from '../api'
 
+const DEFAULT_DIR = 'MindCanvas/workspace'
+
 export default function NewFileDialog() {
   const { setDialog, openFile, loadFiles } = useAppStore()
-  const [title, setTitle] = useState('')
-  const [path, setPath] = useState('')
+  const [name, setName] = useState('')
+  const [dir, setDir] = useState(DEFAULT_DIR)
   const [err, setErr] = useState('')
 
   const submit = async () => {
-    if (!title.trim() || !path.trim().endsWith('.md')) {
-      setErr('需要标题与 .md 结尾的相对路径')
+    const clean = name.trim().replace(/\.md$/i, '')
+    if (!clean) {
+      setErr('请填写文件名')
       return
     }
+    const folder = dir.trim().replace(/\/+$/, '')
+    const path = `${folder}/${clean}.md`
     try {
-      await api.newFile(path.trim(), title.trim())
+      const res = await api.newFile(path, clean)
       await loadFiles()
-      await openFile(path.trim())
+      await openFile(res.path ?? path)
       setDialog(null)
     } catch (e: any) {
       setErr(e?.status === 409 ? '文件已存在' : `创建失败：${e?.code ?? e?.message}`)
@@ -29,10 +34,10 @@ export default function NewFileDialog() {
       <div className="modal">
         <h4>🌱 新建树文档</h4>
         <div className="newf-form">
-          <label>标题（H1 与根结点）</label>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="如：要不要跳槽" />
-          <label>相对路径（vault 内，.md 结尾）</label>
-          <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="如：notes/要不要跳槽.md" />
+          <label>文件名（自动补 .md）</label>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：要不要跳槽" autoFocus />
+          <label>存放目录（默认 MindCanvas/workspace）</label>
+          <input value={dir} onChange={(e) => setDir(e.target.value)} placeholder={DEFAULT_DIR} />
           {err && <div className="newf-err">{err}</div>}
         </div>
         <div className="modal-actions">

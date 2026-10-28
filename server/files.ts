@@ -36,6 +36,8 @@ async function listMdFiles(root: string, base = ''): Promise<string[]> {
   return out.sort()
 }
 
+const DEFAULT_NEW_DIR = 'MindCanvas/workspace'
+
 function newFileTemplate(title: string): string {
   // 本地日期（UTC 会在凌晨写成前一天）
   const d = new Date()
@@ -48,10 +50,6 @@ function newFileTemplate(title: string): string {
     `# ${title}`,
     '',
     `> MindCanvas · 新建于 ${date}`,
-    '',
-    '```shell',
-    `「${title}」`,
-    '```',
     '',
   ].join('\n')
 }
@@ -116,10 +114,21 @@ export function createFilesRouter(config: AppConfig): Router {
 
   router.post('/api/file/new', async (req, res, next) => {
     try {
-      const { path: rel, title } = req.body as { path?: string; title?: string }
-      if (!rel || !title || !rel.endsWith('.md')) {
-        res.status(400).json({ error: '需要 path(.md) 与 title' })
+      const { path: rawPath, title: rawTitle } = req.body as { path?: string; title?: string }
+      if (!rawPath || !rawPath.trim()) {
+        res.status(400).json({ error: '需要文件名' })
         return
+      }
+      // 只给文件名：补 .md 并放到默认 workspace 目录
+      let rel = rawPath.trim().replace(/\\/g, '/')
+      if (!rel.includes('/')) rel = `${DEFAULT_NEW_DIR}/${rel}`
+      if (/\.[a-zA-Z0-9]+$/.test(rel)) {
+        if (!rel.toLowerCase().endsWith('.md')) {
+          res.status(400).json({ error: '仅支持 .md 文件' })
+          return
+        }
+      } else {
+        rel += '.md'
       }
       const abs = safePath(vaultRoot, rel)
       if (!abs) {
@@ -135,9 +144,10 @@ export function createFilesRouter(config: AppConfig): Router {
         return
       }
       await mkdir(dirname(abs), { recursive: true })
-      const content = newFileTemplate(title)
+      const stem = rel.split('/').pop()!.replace(/\.md$/, '')
+      const content = newFileTemplate((rawTitle ?? '').trim() || stem)
       await writeFile(abs, content, 'utf8')
-      res.json({ ok: true, hash: sha256(content) })
+      res.json({ ok: true, path: rel, hash: sha256(content) })
     } catch (e) {
       next(e)
     }
