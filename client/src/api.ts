@@ -1,4 +1,6 @@
 // API 封装：中文路径 encodeURIComponent；统一错误为 {status, code}
+import type { TreeSpec } from './lib/lineOps'
+
 export class ApiError extends Error {
   status: number
   code: string
@@ -32,12 +34,12 @@ export const api = {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ path, title }),
     }),
-  ai: (body: { action: 'reason' | 'check' | 'archive'; blockMarkdown: string; targetText: string }) =>
+  ai: (body: { action: 'reason' | 'check' | 'archive' | 'structure'; blockMarkdown: string; targetText: string }) =>
     req('/api/ai', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
-    }) as Promise<{ ok: boolean; candidates?: string[]; check?: string; caseMd?: string; error?: string }>,
+    }) as Promise<{ ok: boolean; candidates?: string[]; check?: string; caseMd?: string; tree?: TreeSpec; error?: string }>,
   archive: (caseMd: string, baseHash?: string) =>
     req('/api/archive', {
       method: 'POST',

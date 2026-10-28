@@ -18,11 +18,16 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('FileSidebar 目录分级', () => {
-  it('一级目录默认展开、二级折叠；点击展开后出现文件', () => {
+  it('目录默认全部收起；点击一级目录出现文件，再点二级目录出现深层文件', () => {
     render(<FileSidebar />)
     expect(screen.getByText('Invest')).toBeTruthy()
-    expect(screen.getByText('b')).toBeTruthy() // 一级目录默认展开
-    expect(screen.queryByText('c')).toBeNull() // 二级折叠
+    expect(screen.queryByText('b')).toBeNull() // 默认收起
+    expect(screen.queryByText('量化价投')).toBeNull()
+
+    fireEvent.click(screen.getByText('Invest'))
+    expect(screen.getByText('b')).toBeTruthy()
+    expect(screen.getByText('量化价投')).toBeTruthy()
+    expect(screen.queryByText('c')).toBeNull() // 二级仍收起
 
     fireEvent.click(screen.getByText('量化价投'))
     expect(screen.getByText('c')).toBeTruthy()

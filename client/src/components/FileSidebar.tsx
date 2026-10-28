@@ -91,8 +91,8 @@ function DirBranch({
   lastFile: string | null
   onOpen: (path: string) => void
 }) {
-  // 一级目录默认展开，其余折叠；目录越大越值得默认收起
-  const [open, setOpen] = useState(depth === 0)
+  // 默认全部收起：vault 文件多，先看目录再逐步展开
+  const [open, setOpen] = useState(false)
   const count = countFiles(dir)
   return (
     <>

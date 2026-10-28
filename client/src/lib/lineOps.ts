@@ -217,26 +217,34 @@ export function toggleTodo(lines: string[], pr: ParseResult, nodeId: string): st
   return out
 }
 
-/** 把一段选中文本追加为「另一棵树」：首行成根，其余行转 → 续行；原文行不动 */
-export function appendTreeBlock(lines: string[], eol: '\n' | '\r\n', text: string): string[] {
-  const parts = text.split(/\r?\n/).map((s) => s.replace(/\s+$/, ''))
-  while (parts.length > 0 && parts[0].trim() === '') parts.shift()
-  while (parts.length > 0 && parts[parts.length - 1].trim() === '') parts.pop()
-  if (parts.length === 0) return lines
+/** AI 提炼出的树结构（JSON 形状，服务端已校验） */
+export interface TreeSpec {
+  root: string
+  children?: TreeSpec[]
+}
 
-  const root = parts[0].trim()
-  const cont = parts
-    .slice(1)
-    .filter((l) => l.trim() !== '')
-    .map((l) => {
-      const t = l.trim()
-      return t.startsWith('→') ? t : `→ ${t}`
-    })
+/** TreeSpec → 体例树行：根在列 0，子结点用 ├─/└─ 与 │ 缩进 */
+export function treeSpecToLines(spec: TreeSpec): string[] {
+  const out: string[] = []
+  const emit = (n: TreeSpec, prefix: string, isLast: boolean, isRoot: boolean) => {
+    const text = n.root.trim()
+    if (!text) return
+    out.push(isRoot ? text : `${prefix}${isLast ? '└─' : '├─'} ${text}`)
+    const kids = n.children ?? []
+    const childPrefix = isRoot ? '' : prefix + (isLast ? '   ' : '│  ')
+    kids.forEach((c, i) => emit(c, childPrefix, i === kids.length - 1, false))
+  }
+  emit(spec, '', true, true)
+  return out
+}
 
+/** 把一段已成形的树行追加为文末新 shell 块（AI 提炼结果 / 用户编辑后都走这里） */
+export function appendTreeSpecBlock(lines: string[], body: string[]): string[] {
+  const clean = body.map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim() !== '')
+  if (clean.length === 0) return lines
   const out = lines.slice()
   if (out.length > 0 && out[out.length - 1].trim() !== '') out.push('')
-  out.push('```shell', root, ...cont, '```', '')
-  void eol
+  out.push('```shell', ...clean, '```', '')
   return out
 }
 

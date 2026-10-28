@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { AppConfig } from './config'
 
-export type AiAction = 'reason' | 'check' | 'archive'
+export type AiAction = 'reason' | 'check' | 'archive' | 'structure'
 
 // vault 内的四层 context 文件（方法论×2 + 体例×2）与案例库
 const CONTEXT_FILES = [
@@ -41,6 +41,16 @@ const INSTRUCTIONS: Record<AiAction, string> = {
 <CASE>
 ### #案例N：…（完整案例 markdown）
 </CASE>`,
+  structure: `你的任务：把用户选中的一段文本（可能格式不标准：散文、列表、会议记录、零散句子）整理成一棵问题树。
+要求：
+1）找出这段话真正要回答的「根问题/主题」作为 root；
+2）按文本里的论证、分类、因果、并列关系拆父子；每个结点一句话，尽量保留原文措辞；
+3）不编造原文没有的信息；不确定的归到父结点下作为并列子结点，不要硬造层级；
+4）深度一般不超过 4 层，宽度不超过 8。
+只输出如下标记段（TREE 内必须是合法 JSON，不要 markdown 代码块）：
+<TREE>
+{"root":"根问题/主题","children":[{"root":"子结点","children":[]}]}
+</TREE>`,
 }
 
 export interface PromptCtx {
@@ -79,6 +89,28 @@ export function parseCheck(text: string): string {
 }
 export function parseCase(text: string): string {
   return extract(text, 'CASE')
+}
+
+export interface TreeSpec {
+  root: string
+  children?: TreeSpec[]
+}
+
+export function parseTreeSpec(text: string): TreeSpec {
+  const raw = extract(text, 'TREE')
+  let obj: unknown
+  try {
+    obj = JSON.parse(raw)
+  } catch {
+    throw new Error('bad-output')
+  }
+  const validate = (n: any): n is TreeSpec => {
+    if (!n || typeof n.root !== 'string' || n.root.trim() === '') return false
+    if (n.children !== undefined && (!Array.isArray(n.children) || !n.children.every(validate))) return false
+    return true
+  }
+  if (!validate(obj)) throw new Error('bad-output')
+  return obj
 }
 
 /** 子进程注入点：默认 node:child_process.spawn，测试注入 fake */
@@ -183,6 +215,7 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
 
       if (action === 'reason') res.json({ ok: true, candidates: parseCandidates(raw) })
       else if (action === 'check') res.json({ ok: true, check: parseCheck(raw) })
+      else if (action === 'structure') res.json({ ok: true, tree: parseTreeSpec(raw) })
       else res.json({ ok: true, caseMd: parseCase(raw) })
     } catch (e) {
       const msg = (e as Error).message

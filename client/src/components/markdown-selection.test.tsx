@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-// Markdown 视图：右键选中 → 转化为另一棵树（保留原文）
+// Markdown 视图：右键选中 → AI 提炼为树 → 草稿确认 → 追加新树（保留原文）
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
 import MarkdownView from './MarkdownView'
+import TreeDraftDialog from './TreeDraftDialog'
 import { useAppStore } from '../store'
 import { parseMd } from '../lib/tree'
 import raw from '../lib/fixtures/sample.md?raw'
@@ -12,34 +13,47 @@ function jsonRes(obj: unknown) {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: true, hash: 'h2' })))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('/api/ai')) {
+      return jsonRes({
+        ok: true,
+        tree: { root: '第一行结论', children: [{ root: '第二行理由' }, { root: '第三行证据' }] },
+      })
+    }
+    return jsonRes({ ok: true, hash: 'h2' })
+  }))
   const pr = parseMd(raw)
   useAppStore.setState({
     pr, lines: pr.lines, filePath: 'fixture.md', hash: 'h1', dirty: false,
     view: 'markdown', dir: 'TB', collapsed: new Set<string>(), error: null,
     selectedId: null, addingTo: null, focusRequest: 0, lastFile: null,
+    aiBusy: false, treeDraft: null, dialog: null,
   })
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
-describe('Markdown 视图右键转树', () => {
-  it('选中内容 → 右键菜单 → 转为新的树块，原文保留', () => {
-    vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => '第一行结论\n第二行理由' } as any)
+describe('Markdown 选区 AI 转树', () => {
+  it('选中 → 右键 → AI 转化为树 → 草稿确认 → 追加新树，原文保留', async () => {
+    vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => '一段不标准的记录：结论A，因为B和C' } as any)
     render(<MarkdownView />)
     const editor = screen.getByRole('textbox')
 
     fireEvent.contextMenu(editor, { clientX: 120, clientY: 80 })
-    expect(screen.getByText('转化为树（作为另一棵树，保留原文）')).toBeTruthy()
+    fireEvent.click(screen.getByText('AI 转化为树（作为另一棵树，保留原文）'))
 
-    fireEvent.click(screen.getByText('转化为树（作为另一棵树，保留原文）'))
+    // AI 草稿对话框（应用层通常同时挂载，这里单独挂载验证交互）
+    await waitFor(() => expect(useAppStore.getState().treeDraft).toContain('第一行结论'))
+    render(<TreeDraftDialog />)
+    expect(screen.getByText('AI 提炼结果（可编辑后追加）')).toBeTruthy()
+    fireEvent.click(screen.getByText('采纳并追加'))
+
     const s = useAppStore.getState()
     const newBlock = s.pr!.blocks[s.pr!.blocks.length - 1]
     const root = newBlock.nodes.find((n) => n.id === newBlock.roots[0])!
     expect(root.text).toBe('第一行结论')
-    expect(root.contLines.length).toBe(1)
-    expect(s.view).toBe('canvas') // 转换后回画布看结果
+    expect(root.children.length).toBe(2)
+    expect(s.view).toBe('canvas')
     expect(s.selectedId).toBe(root.id)
-    // 原文仍在（文件行数增加但原前缀未变）
     expect(s.lines.slice(0, parseMd(raw).lines.length)).toEqual(parseMd(raw).lines)
   })
 
@@ -47,6 +61,6 @@ describe('Markdown 视图右键转树', () => {
     vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => '' } as any)
     render(<MarkdownView />)
     fireEvent.contextMenu(screen.getByRole('textbox'), { clientX: 10, clientY: 10 })
-    expect(screen.queryByText('转化为树（作为另一棵树，保留原文）')).toBeNull()
+    expect(screen.queryByText('AI 转化为树（作为另一棵树，保留原文）')).toBeNull()
   })
 })

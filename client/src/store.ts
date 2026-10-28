@@ -4,7 +4,7 @@
 import { create } from 'zustand'
 import { api, ApiError } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult } from './lib/tree'
-import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, appendTreeBlock } from './lib/lineOps'
+import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -51,8 +51,9 @@ interface AppState {
   lastFile: string | null
   docVersion: number
   checkDraft: { filePath: string; targetText: string; text: string } | null
+  treeDraft: string | null
   archiveDraft: string | null
-  dialog: 'archive' | 'new' | null
+  dialog: 'archive' | 'new' | 'tree' | null
   showCandidates: boolean
   loadFiles(): Promise<void>
   openFile(path: string): Promise<void>
@@ -72,7 +73,9 @@ interface AppState {
   toggleTodoNode(id: string): void
   nextTodo(): void
   addRoot(text: string): void
-  convertSelectionToTree(text: string): void
+  aiStructureSelection(text: string): Promise<void>
+  submitTreeDraft(): Promise<boolean>
+  setTreeDraft(text: string): void
   blockMarkdownOf(nodeId: string): string
   aiReason(nodeId: string): Promise<void>
   aiCheck(nodeId: string): Promise<void>
@@ -82,7 +85,7 @@ interface AppState {
   submitArchive(): Promise<boolean>
   adoptCandidateNode(id: string): void
   rejectCandidateNode(id: string): void
-  setDialog(d: 'archive' | 'new' | null): void
+  setDialog(d: 'archive' | 'new' | 'tree' | null): void
   setShowCandidates(v: boolean): void
 }
 
@@ -112,6 +115,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   lastFile: readLastFile(),
   docVersion: 0,
   checkDraft: null,
+  treeDraft: null,
   archiveDraft: null,
   dialog: null,
   showCandidates: false,
@@ -282,18 +286,42 @@ export const useAppStore = create<AppState>((set, get) => ({
     void get().save()
   },
 
-  /** Markdown 选区 → 另一棵树（追加到文末，保留原文）；转换后回画布并选中新根 */
-  convertSelectionToTree(text) {
-    const { pr } = get()
-    if (!pr || !text.trim()) return
-    const lines = appendTreeBlock(pr.lines, pr.eol, text)
-    if (lines.length === pr.lines.length) return
+  /** Markdown 选区 → AI 提炼为树：产出草稿，用户确认后才追加（保留原文） */
+  async aiStructureSelection(text) {
+    const { filePath } = get()
+    if (!text.trim() || !filePath) return
+    set({ aiBusy: true })
+    try {
+      const res = await api.ai({ action: 'structure', blockMarkdown: text, targetText: text })
+      if (!res.ok || !res.tree) {
+        set({ aiBusy: false, error: `ai:${res.error ?? 'bad-output'}` })
+        return
+      }
+      if (get().filePath !== filePath) {
+        set({ aiBusy: false, error: 'ai:file-changed' })
+        return
+      }
+      set({ aiBusy: false, treeDraft: treeSpecToLines(res.tree).join('\n'), dialog: 'tree' })
+    } catch (e) {
+      set({ aiBusy: false, error: 'ai:internal' })
+    }
+  },
+
+  setTreeDraft(text) { set({ treeDraft: text }) },
+
+  async submitTreeDraft() {
+    const { treeDraft, pr } = get()
+    if (!treeDraft || !pr || !treeDraft.trim()) return false
+    const body = treeDraft.split(/\r?\n/)
+    const lines = appendTreeSpecBlock(pr.lines, body)
+    if (lines.length === pr.lines.length) return false
     const nextPr = parseMd(serializeMd(pr, lines))
-    set({ lines: nextPr.lines, pr: nextPr, dirty: true, docVersion: get().docVersion + 1, view: 'canvas', error: null })
+    set({ lines: nextPr.lines, pr: nextPr, dirty: true, docVersion: get().docVersion + 1, view: 'canvas', dialog: null, treeDraft: null, error: null })
     const lastBlock = nextPr.blocks[nextPr.blocks.length - 1]
     const rootId = lastBlock?.roots[0]
     if (rootId) set({ selectedId: rootId, focusRequest: get().focusRequest + 1 })
-    void get().save()
+    await get().save()
+    return true
   },
 
   blockMarkdownOf(nodeId) {

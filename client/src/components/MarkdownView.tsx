@@ -5,7 +5,7 @@ import { useAppStore } from '../store'
 import { serializeMd } from '../lib/tree'
 
 export default function MarkdownView() {
-  const { pr, lines, filePath, setMarkdownAll, save, convertSelectionToTree } = useAppStore()
+  const { pr, lines, filePath, setMarkdownAll, save, aiStructureSelection, aiBusy } = useAppStore()
   const [text, setText] = useState('')
   const [menu, setMenu] = useState<{ x: number; y: number; text: string } | null>(null)
 
@@ -49,12 +49,13 @@ export default function MarkdownView() {
         >
           <div className="sel-menu-title">选中内容</div>
           <button
+            disabled={aiBusy}
             onClick={() => {
-              convertSelectionToTree(menu.text)
+              void aiStructureSelection(menu.text)
               setMenu(null)
             }}
           >
-            转化为树（作为另一棵树，保留原文）
+            {aiBusy ? 'AI 提炼中…' : 'AI 转化为树（作为另一棵树，保留原文）'}
           </button>
         </div>
       )}

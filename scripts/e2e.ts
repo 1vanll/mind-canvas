@@ -79,6 +79,18 @@ async function main() {
   record('#3 AI链路（真实claude CLI）', aiJson.ok === true && Array.isArray(aiJson.candidates) && aiJson.candidates.length > 0,
     `${Math.round((Date.now() - t0) / 1000)}s，候选数=${aiJson.candidates?.length ?? 0}`)
 
+  // 7b) 选区 → AI 提炼树结构（真实 CLI；非标准文本）
+  const sample = '今天跟老张聊了下，结论是先把备份一体机这条线做深，因为客户已经有需求；' +
+    '另外 AI 浪潮也要跟，但人手不够；招聘的事可以放到下季度再说。'
+  const st0 = Date.now()
+  const stRes = await fetch(`${BASE}/api/ai`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'structure', blockMarkdown: sample, targetText: sample }),
+  })
+  const st = await stRes.json()
+  record('#AI结构 选区提炼树（真实claude CLI）', st.ok === true && typeof st.tree?.root === 'string' && Array.isArray(st.tree?.children),
+    `${Math.round((Date.now() - st0) / 1000)}s，root=${st.tree?.root?.slice(0, 20) ?? '-'}`)
+
   // 清理
   unlinkSync(`${VAULT}/${tmpRel}`)
   record('清理临时文件', !existsSync(`${VAULT}/${tmpRel}`))

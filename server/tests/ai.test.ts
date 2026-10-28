@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../index'
 import type { AppConfig } from '../config'
-import { buildPrompt, parseCandidates, parseCheck, parseCase, runClaude } from '../ai'
+import { buildPrompt, parseCandidates, parseCheck, parseCase, parseTreeSpec, runClaude } from '../ai'
 
 // 临时 vault：四层 context 文件 + 案例库
 let vault = ''
@@ -62,6 +62,14 @@ describe('输出解析', () => {
     expect(parseCase('<CASE>\n### 案例正文\n</CASE>')).toContain('案例正文')
     expect(() => parseCheck('没有标记')).toThrow('bad-output')
   })
+  it('parseTreeSpec：合法 JSON 树通过；缺 root/非法 JSON → bad-output', () => {
+    const spec = parseTreeSpec('<TREE>{"root":"根","children":[{"root":"子"}]}</TREE>')
+    expect(spec.root).toBe('根')
+    expect(spec.children?.[0].root).toBe('子')
+    expect(() => parseTreeSpec('<TREE>不是JSON</TREE>')).toThrow('bad-output')
+    expect(() => parseTreeSpec('<TREE>{"children":[]}</TREE>')).toThrow('bad-output')
+    expect(() => parseTreeSpec('无标记')).toThrow('bad-output')
+  })
 })
 
 describe('runClaude（注入 fakeSpawn）', () => {
@@ -111,6 +119,23 @@ describe('POST /api/ai（注入 fake runner）', () => {
     const json = await res.json()
     expect(res.status).toBe(200)
     expect(json).toEqual({ ok: false, error: 'cli-missing' })
+    await new Promise<void>((r) => s2.close(() => r()))
+  })
+
+  it('structure 动作返回树 JSON（选区 → 树结构）', async () => {
+    const cfg: AppConfig = { vaultRoot: vault, aiTimeoutSec: 1, claudeModel: '' }
+    const s2 = createApp(cfg, {
+      runClaude: async () => '<TREE>{"root":"根问题","children":[{"root":"子1"},{"root":"子2"}]}</TREE>',
+    }).listen(0)
+    const p2 = (s2.address() as { port: number }).port
+    const res = await fetch(`${base}:${p2}/api/ai`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'structure', blockMarkdown: '非标准笔记', targetText: '非标准笔记' }),
+    })
+    const json = await res.json()
+    expect(json.ok).toBe(true)
+    expect(json.tree.root).toBe('根问题')
+    expect(json.tree.children.length).toBe(2)
     await new Promise<void>((r) => s2.close(() => r()))
   })
 })

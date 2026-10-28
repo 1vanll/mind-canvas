@@ -259,6 +259,16 @@ button.no { border-color: rgba(255, 120, 120, 0.4); background: rgba(255, 120, 1
   color: var(--txt); padding: 7px 9px; border-radius: 7px; font-size: 12.5px; cursor: pointer;
 }
 .sel-menu button:hover { background: rgba(155, 89, 182, 0.18); color: #cfa8e3; }
+.sel-menu button:disabled { opacity: 0.5; cursor: wait; }
+
+/* AI 树草稿 */
+.tree-modal { width: 560px; }
+.tree-edit {
+  width: 100%; height: 260px; background: rgba(0, 0, 0, 0.3); color: var(--txt);
+  border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; padding: 10px 12px;
+  font-family: Consolas, monospace; font-size: 12.5px; line-height: 1.8; resize: vertical; outline: none;
+  margin-bottom: 14px;
+}
 
 /* 空白文档 → 创建根结点 */
 .new-root-box {
