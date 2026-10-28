@@ -317,6 +317,7 @@ export function isDescendantOf(pr: ParseResult, ancestorId: string, id: string):
 }
 
 export type MoveSide = 'left' | 'right'
+export type MergeMode = MoveSide | 'child'
 
 /**
  * 移动结点：targetId 为空 → 作为根追加到块末；否则插入到 target 左边/右边。
@@ -421,17 +422,19 @@ export function splitNodeToNewBlock(lines: string[], pr: ParseResult, nodeId: st
   return normalizeGlyphs(out, pr.eol)
 }
 
-/** 合并：把结点子树移到另一个树块的目标结点左边/右边（跨块） */
+/** 合并：把结点子树移到另一个树块的目标结点左边/右边；mode=child 时追加为目标的子结点 */
 export function mergeNodeToBlock(
   lines: string[],
   pr: ParseResult,
   nodeId: string,
   targetId: string,
-  side: MoveSide = 'left',
+  mode: MergeMode = 'left',
 ): string[] {
   const node = nodeOf(pr, nodeId)
   const target = nodeOf(pr, targetId)
-  if (node.blockIndex === target.blockIndex) return moveNode(lines, pr, nodeId, targetId, side)
+  if (node.blockIndex === target.blockIndex && mode !== 'child') {
+    return moveNode(lines, pr, nodeId, targetId, mode)
+  }
   if (isDescendant(pr, node.id, target.id)) throw new Error('不能移动到自身子树')
 
   const sub = extractSubtree(pr, node)
@@ -439,25 +442,30 @@ export function mergeNodeToBlock(
   const end = Math.max(...subtreeLineIndexes(pr, node))
   const removed = end - start + 1
 
+  const targetEnd = Math.max(...subtreeLineIndexes(pr, target))
   let insertAt =
-    side === 'left'
+    mode === 'left'
       ? (labelLineOf(pr, target) >= 0 ? labelLineOf(pr, target) : target.lineIndex)
-      : Math.max(...subtreeLineIndexes(pr, target)) + 1
+      : targetEnd + 1
 
-  // 源块在目标块之前：删除行会让目标行号前移
-  if (node.blockIndex < target.blockIndex) insertAt -= removed
+  // 删除行会让目标行号前移（同块或源块在目标块之前）
+  if (node.blockIndex < target.blockIndex || (node.blockIndex === target.blockIndex && insertAt > start)) {
+    insertAt -= removed
+  }
 
   const out = lines.slice()
   out.splice(start, removed)
 
-  const isRoot = target.depth < 0
-  const prefix = isRoot
-    ? ''
-    : target.parent
-      ? childPrefix(pr, nodeOf(pr, target.parent))
-      : ''
+  const isRoot = mode === 'child' ? false : target.depth < 0
+  const prefix = mode === 'child'
+    ? childPrefix(pr, target)
+    : isRoot
+      ? ''
+      : target.parent
+        ? childPrefix(pr, nodeOf(pr, target.parent))
+        : ''
   const rendered: string[] = []
-  renderSubtree(sub, prefix, false, isRoot, rendered)
+  renderSubtree(sub, prefix, mode === 'child', isRoot, rendered)
   out.splice(insertAt, 0, ...rendered)
   return normalizeGlyphs(out, pr.eol)
 }

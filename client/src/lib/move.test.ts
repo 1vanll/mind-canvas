@@ -170,4 +170,19 @@ describe('mergeNodeToBlock 合并', () => {
     expect(merged.blockIndex).toBe(target.blockIndex)
     expect(merged.parent).toBe(byText(pr2, '做了不符合预期的事').parent)
   })
+
+  it('目标树只有根结点：直接作为根的子结点（无需左右）', () => {
+    const md = '```shell\n「源树」\n├─ A\n└─ B\n```\n\n```shell\n「目标根」\n```\n'
+    const pr = parseMd(md)
+    const a = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    const root = pr.blocks[1].nodes.find((n) => n.id === pr.blocks[1].roots[0])!
+    const lines = mergeNodeToBlock(pr.lines, pr, a.id, root.id, 'child')
+    const pr2 = parseMd(serializeMd(pr, lines))
+
+    expect(pr2.blocks[0].nodes.some((n) => n.text === 'A')).toBe(false)
+    const root2 = pr2.blocks[1].nodes.find((n) => n.id === pr2.blocks[1].roots[0])!
+    const child = pr2.blocks[1].nodes.find((n) => n.text === 'A')!
+    expect(root2.children).toEqual([child.id])
+    expect(child.depth).toBe(0)
+  })
 })

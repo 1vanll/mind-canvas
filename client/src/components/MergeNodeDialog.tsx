@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { useAppStore } from '../store'
 import { getNode } from '../lib/tree'
-import { nodeLabels, type MoveSide } from '../lib/lineOps'
+import { nodeLabels, type MergeMode } from '../lib/lineOps'
 
 export default function MergeNodeDialog({ nodeId, onClose }: { nodeId: string; onClose: () => void }) {
   const { pr, mergeNodeTo } = useAppStore()
@@ -10,13 +10,25 @@ export default function MergeNodeDialog({ nodeId, onClose }: { nodeId: string; o
   if (!pr || !node) return null
 
   const otherBlocks = pr.blocks.filter((b) => b.blockIndex !== node.blockIndex)
-  const [blockIdx, setBlockIdx] = useState<number>(otherBlocks[0]?.blockIndex ?? -1)
-  const [targetId, setTargetId] = useState<string | null>(null)
-  const [side, setSide] = useState<MoveSide>('left')
+  const firstBlock = otherBlocks[0]
+  const firstOnlyRoot = !!firstBlock && firstBlock.nodes.length === 1
+  const firstRootId = firstBlock ? firstBlock.roots[0] : null
+
+  const [blockIdx, setBlockIdx] = useState<number>(firstBlock?.blockIndex ?? -1)
+  const [targetId, setTargetId] = useState<string | null>(firstOnlyRoot ? firstRootId : null)
+  const [side, setSide] = useState<MergeMode>(firstOnlyRoot ? 'child' : 'left')
 
   const labels = nodeLabels(pr)
   const block = pr.blocks.find((b) => b.blockIndex === blockIdx)
   const root = block ? block.nodes.find((n) => n.id === block.roots[0]) : undefined
+  const onlyRoot = !!block && block.nodes.length === 1
+
+  const selectBlock = (b: (typeof otherBlocks)[number]) => {
+    const only = b.nodes.length === 1
+    setBlockIdx(b.blockIndex)
+    setTargetId(only ? b.roots[0] : null)
+    setSide(only ? 'child' : 'left')
+  }
 
   if (otherBlocks.length === 0) {
     return (
@@ -46,7 +58,7 @@ export default function MergeNodeDialog({ nodeId, onClose }: { nodeId: string; o
               <button
                 key={b.blockIndex}
                 className={`move-item${blockIdx === b.blockIndex ? ' selected' : ''}`}
-                onClick={() => { setBlockIdx(b.blockIndex); setTargetId(null) }}
+                onClick={() => selectBlock(b)}
               >
                 <b>树{i + 1}</b>
                 <span>{r?.text.replace(/^❓\s*/, '').slice(0, 40) ?? '（空）'}</span>
@@ -55,7 +67,13 @@ export default function MergeNodeDialog({ nodeId, onClose }: { nodeId: string; o
           })}
         </div>
 
-        {block && (
+        {block && onlyRoot && (
+          <div className="move-hint">
+            目标树只有根结点「{root?.text.replace(/^❓\s*/, '').slice(0, 24)}」，将直接作为它的子结点（无左右选择）。
+          </div>
+        )}
+
+        {block && !onlyRoot && (
           <>
             <div className="move-hint">选择挂载点（{root ? root.text.slice(0, 24) : ''}）：</div>
             <div className="side-toggle">
@@ -85,7 +103,7 @@ export default function MergeNodeDialog({ nodeId, onClose }: { nodeId: string; o
             disabled={!targetId}
             onClick={() => {
               if (!targetId) return
-              mergeNodeTo(node.id, targetId, side)
+              mergeNodeTo(node.id, targetId, onlyRoot ? 'child' : side)
               onClose()
             }}
           >

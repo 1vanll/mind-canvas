@@ -4,7 +4,7 @@
 import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult } from './lib/tree'
-import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, type MoveSide } from './lib/lineOps'
+import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, type MoveSide, type MergeMode } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -84,7 +84,7 @@ interface AppState {
   moveNodeTo(nodeId: string, targetId: string | null, side?: MoveSide): void
   absorbSiblingsOf(nodeId: string): void
   splitNodeToNewTree(nodeId: string): void
-  mergeNodeTo(nodeId: string, targetId: string, side?: MoveSide): void
+  mergeNodeTo(nodeId: string, targetId: string, mode?: MergeMode): void
   nextTodo(): void
   addRoot(text: string): void
   aiStructureSelection(text: string): Promise<void>
@@ -331,13 +331,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   /** 合并：跨树挂到目标结点左边/右边 */
-  mergeNodeTo(nodeId, targetId, side = 'left') {
+  mergeNodeTo(nodeId, targetId, mode = 'left') {
     const { pr } = get()
     const node = pr && getNode(pr, nodeId)
     if (!node) return
     const text = node.text
     try {
-      get().applyLines((l, p) => mergeNodeToBlock(l, p, nodeId, targetId, side), { autosave: true })
+      get().applyLines((l, p) => mergeNodeToBlock(l, p, nodeId, targetId, mode), { autosave: true })
     } catch (e) {
       set({ error: `move:${(e as Error).message}` })
       return
