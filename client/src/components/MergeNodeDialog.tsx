@@ -3,8 +3,17 @@ import { useState } from 'react'
 import { useAppStore } from '../store'
 import { getNode } from '../lib/tree'
 import { nodeLabels, type MergeMode } from '../lib/lineOps'
+import DialogShell from './DialogShell'
 
-export default function MergeNodeDialog({ nodeId, onClose }: { nodeId: string; onClose: () => void }) {
+export default function MergeNodeDialog({
+  nodeId,
+  anchor,
+  onClose,
+}: {
+  nodeId: string
+  anchor?: { x: number; y: number }
+  onClose: () => void
+}) {
   const { pr, mergeNodeTo } = useAppStore()
   const node = pr ? getNode(pr, nodeId) : undefined
   if (!pr || !node) return null
@@ -32,19 +41,16 @@ export default function MergeNodeDialog({ nodeId, onClose }: { nodeId: string; o
 
   if (otherBlocks.length === 0) {
     return (
-      <div className="modal-overlay" onClick={onClose}>
-        <div className="modal move-modal" onClick={(e) => e.stopPropagation()}>
-          <h4>合并到其他树</h4>
-          <p className="move-hint">当前文件只有这一棵树，没有可合并的目标。</p>
-          <div className="modal-actions"><button onClick={onClose}>关闭</button></div>
-        </div>
-      </div>
+      <DialogShell anchor={anchor} onClose={onClose} className="move-modal" width={520}>
+        <h4>合并到其他树</h4>
+        <p className="move-hint">当前文件只有这一棵树，没有可合并的目标。</p>
+        <div className="modal-actions"><button onClick={onClose}>关闭</button></div>
+      </DialogShell>
     )
   }
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal move-modal" onClick={(e) => e.stopPropagation()}>
+    <DialogShell anchor={anchor} onClose={onClose} className="move-modal" width={520}>
         <h4>合并到其他树</h4>
         <p className="move-current">
           当前：<b>{labels.get(node.id)}</b> {node.text.replace(/^❓\s*/, '').slice(0, 36)}
@@ -110,7 +116,6 @@ export default function MergeNodeDialog({ nodeId, onClose }: { nodeId: string; o
             合并
           </button>
         </div>
-      </div>
-    </div>
+    </DialogShell>
   )
 }

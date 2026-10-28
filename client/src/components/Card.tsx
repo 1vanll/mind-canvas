@@ -34,7 +34,7 @@ export default function Card({
   const [editing, setEditing] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
-  const [moveAnchor, setMoveAnchor] = useState<{ x: number; y: number } | null>(null)
+  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
   const cardRef = useRef<HTMLDivElement>(null)
   const [mergeOpen, setMergeOpen] = useState(false)
   const [splitConfirm, setSplitConfirm] = useState(false)
@@ -76,6 +76,10 @@ export default function Card({
         e.stopPropagation()
         setSelectedId(node.id)
         setCtx({ x: e.clientX, y: e.clientY })
+        // 所有节点级弹窗统一贴结点：标准锚点（右侧优先，空间不足放左侧）
+        const r = cardRef.current?.getBoundingClientRect()
+        const x = r ? (r.right + 14 + 540 < window.innerWidth ? r.right + 14 : Math.max(8, r.left - 540)) : 40
+        setAnchor({ x, y: r ? Math.max(8, r.top) : 40 })
       }}
     >
       <div className="card-tools">
@@ -129,6 +133,7 @@ export default function Card({
         <ConfirmDialog
           title="删除整棵子树"
           message={`将删除「${display.slice(0, 24)}」及其全部后代，共 N 行（含续行/标签），确认？`.replace('N', String(previewRemovalCount(node.id)))}
+          anchor={anchor ?? undefined}
           onConfirm={() => {
             applyLines((l, pr) => deleteSubtree(l, pr, node.id).lines, { autosave: true })
             setConfirmDel(false)
@@ -143,14 +148,7 @@ export default function Card({
           style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: Math.min(ctx.y, window.innerHeight - 120) }}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <button onClick={() => {
-            setCtx(null)
-            const r = cardRef.current?.getBoundingClientRect()
-            // 浮层贴在结点右侧；右侧空间不足时放到左侧
-            const x = r ? (r.right + 14 + 540 < window.innerWidth ? r.right + 14 : Math.max(8, r.left - 540)) : 40
-            setMoveAnchor({ x, y: r ? Math.max(8, r.top) : 40 })
-            setMoveOpen(true)
-          }}>↕ 调整位置…</button>
+          <button onClick={() => { setCtx(null); setMoveOpen(true) }}>↕ 调整位置…</button>
           <button
             disabled={node.depth < 0}
             onClick={() => { setCtx(null); setSplitConfirm(true) }}
@@ -162,13 +160,14 @@ export default function Card({
         </div>,
         document.body,
       )}
-      {moveOpen && <MoveNodeDialog nodeId={node.id} anchor={moveAnchor ?? undefined} onClose={() => setMoveOpen(false)} />}
-      {mergeOpen && <MergeNodeDialog nodeId={node.id} onClose={() => setMergeOpen(false)} />}
+      {moveOpen && <MoveNodeDialog nodeId={node.id} anchor={anchor ?? undefined} onClose={() => setMoveOpen(false)} />}
+      {mergeOpen && <MergeNodeDialog nodeId={node.id} anchor={anchor ?? undefined} onClose={() => setMergeOpen(false)} />}
       {splitConfirm && (
         <ConfirmDialog
           title="分离为新树"
           message={`将把「${display.slice(0, 24)}」及其子树从当前树移出，作为文末新树，确认？`}
           confirmText="确认分离"
+          anchor={anchor ?? undefined}
           onConfirm={() => {
             splitNodeToNewTree(node.id)
             setSplitConfirm(false)

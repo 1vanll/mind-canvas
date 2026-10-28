@@ -93,6 +93,7 @@ describe('右键调整位置', () => {
 
     fireEvent.contextMenu(document.querySelector(`[data-node-id="${node.id}"]`)!, { clientX: 80, clientY: 80 })
     fireEvent.click(screen.getByText('⤴ 分离为新树'))
+    expect(document.querySelector('.move-popover')?.closest('.move-layer')?.parentElement).toBe(document.body)
     fireEvent.click(screen.getByText('确认分离'))
 
     const pr2 = useAppStore.getState().pr!

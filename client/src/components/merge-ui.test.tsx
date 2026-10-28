@@ -32,6 +32,7 @@ describe('合并到只有根结点的树', () => {
     fireEvent.contextMenu(document.querySelector(`[data-node-id="${a.id}"]`)!, { clientX: 60, clientY: 60 })
     fireEvent.click(screen.getByText('⇄ 合并到其他树…'))
 
+    expect(document.querySelector('.move-popover')!.closest('.move-layer')!.parentElement).toBe(document.body) // 贴结点标准
     expect(screen.getByText(/将直接作为它的子结点/)).toBeTruthy()
     expect(screen.queryByText('挂在目标')).toBeNull()
     fireEvent.click(screen.getByText('合并'))

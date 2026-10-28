@@ -1,10 +1,10 @@
 // 调整结点位置：同层排序 / 移到上一层 / 移到下一层 / 增加一层（吸收原兄弟）
 // 目标结点显示编号（L0、L1-a…），可选择挂到它左边或右边；上一层还可作为根追加。
 import { useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useAppStore } from '../store'
 import { getNode, type TreeNode } from '../lib/tree'
 import { nodeLabels, isDescendantOf, type MoveSide } from '../lib/lineOps'
+import DialogShell from './DialogShell'
 
 type Mode = 'same' | 'up' | 'down' | 'absorb'
 
@@ -31,19 +31,8 @@ export default function MoveNodeDialog({ nodeId, anchor, onClose }: { nodeId: st
   const list: TreeNode[] = mode === 'same' ? same : mode === 'up' ? up : mode === 'down' ? down : []
   const canMove = mode === 'absorb' ? absorbable : target !== null
 
-  return createPortal(
-    <div className={anchor ? 'move-layer' : 'modal-overlay'} onClick={onClose}>
-      <div
-        className={`modal move-modal${anchor ? ' move-popover' : ''}`}
-        style={anchor ? {
-          position: 'fixed',
-          left: Math.max(8, Math.min(anchor.x, window.innerWidth - 540)),
-          top: Math.max(8, Math.min(anchor.y, window.innerHeight - 420)),
-          maxHeight: 'calc(100vh - 24px)',
-          overflowY: 'auto',
-        } : undefined}
-        onClick={(e) => e.stopPropagation()}
-      >
+  return (
+    <DialogShell anchor={anchor} onClose={onClose} className="move-modal" width={520}>
         <h4>调整位置</h4>
         <p className="move-current">
           <b>{labels.get(node.id)}</b> {node.text.replace(/^❓\s*/, '').slice(0, 40)}
@@ -119,8 +108,6 @@ export default function MoveNodeDialog({ nodeId, anchor, onClose }: { nodeId: st
             {mode === 'absorb' ? '增加一层' : '移动'}
           </button>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </DialogShell>
   )
 }
