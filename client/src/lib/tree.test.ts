@@ -28,8 +28,20 @@ describe('parseMd 无损 round-trip', () => {
 describe('parseMd 块结构', () => {
   const pr = parseMd(raw)
 
-  it('含树符的 shell 块才成为 TreeBlock（第 3 块无 ├─/└─ 不算）', () => {
-    expect(pr.blocks.length).toBe(2)
+  it('每个非空 shell 块成为 TreeBlock（单根的新建树也算）', () => {
+    expect(pr.blocks.length).toBe(3)
+    // 第三个块（原「落地」块）：首行成为根结点，→ 行为其续行
+    const b2 = pr.blocks[2]
+    expect(b2.nodes.length).toBe(1)
+    expect(b2.nodes[0].contLines.length).toBe(1)
+  })
+
+  it('只有一行根结点的块也能解析（新建树场景）', () => {
+    const single = '```shell\n「新树的根」\n```\n'
+    const p = parseMd(single)
+    expect(p.blocks.length).toBe(1)
+    expect(p.blocks[0].nodes.length).toBe(1)
+    expect(p.blocks[0].nodes[0].text).toBe('「新树的根」')
   })
 
   it('收集标题（含层级与行号）', () => {

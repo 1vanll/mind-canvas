@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import Canvas from './Canvas'
+import NewRootPrompt from './NewRootPrompt'
 import { useAppStore } from '../store'
 import { parseMd } from '../lib/tree'
 import raw from '../lib/fixtures/sample.md?raw'
@@ -90,8 +91,23 @@ describe('Canvas 键盘流', () => {
   })
 })
 
-describe('★待续 卡片按钮', () => {
-  it('点击 ★ 工具写入标记并渲染角标', () => {
+describe('空白文档空态', () => {
+  it('输入根结点 → 创建 shell 块并可继续编辑', () => {
+    const empty = parseMd('# 空白\n\n')
+    useAppStore.setState({ pr: empty, lines: empty.lines, filePath: '空白.md', hash: 'h0' })
+    render(<NewRootPrompt />)
+    expect(screen.getByText('这个文档还没有树')).toBeTruthy()
+    const input = screen.getByPlaceholderText(/要不要跳槽/)
+    fireEvent.change(input, { target: { value: '要不要跳槽' } })
+    fireEvent.click(screen.getByText('创建根结点'))
+
+    const s = useAppStore.getState()
+    expect(s.pr!.blocks.length).toBe(1)
+    expect(s.pr!.blocks[0].nodes[0].text).toBe('要不要跳槽')
+  })
+})
+
+describe('★待续 卡片按钮', () => {  it('点击 ★ 工具写入标记并渲染角标', () => {
     const node = nodeOf('检查清单')
     useAppStore.getState().setSelectedId(node.id)
     render(<Canvas />)

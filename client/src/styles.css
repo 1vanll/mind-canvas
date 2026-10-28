@@ -227,3 +227,16 @@ button.no { border-color: rgba(255, 120, 120, 0.4); background: rgba(255, 120, 1
   color: var(--txt); padding: 7px 10px; font-size: 13px; outline: none;
 }
 .newf-err { color: #e8909a; font-size: 12px; }
+
+/* 空白文档 → 创建根结点 */
+.new-root-box {
+  width: 520px; background: rgba(26, 29, 33, 0.9); border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px; padding: 26px 28px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+}
+.new-root-title { font-size: 16px; font-weight: 600; margin-bottom: 8px; }
+.new-root-desc { color: var(--dim); line-height: 1.7; margin-bottom: 16px; font-size: 12.5px; }
+.new-root-form { display: flex; gap: 10px; }
+.new-root-form input {
+  flex: 1; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px; color: var(--txt); padding: 8px 12px; font-size: 13px; outline: none;
+}

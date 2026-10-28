@@ -4,6 +4,7 @@ import FileSidebar from './components/FileSidebar'
 import TopBar from './components/TopBar'
 import MarkdownView from './components/MarkdownView'
 import Canvas from './components/Canvas'
+import NewRootPrompt from './components/NewRootPrompt'
 import CandidatePanel from './components/CandidatePanel'
 import CheckDraftModal from './components/CheckDraftModal'
 import ArchiveDialog from './components/ArchiveDialog'
@@ -42,6 +43,8 @@ export default function App() {
             <div className="empty-hint">从左侧选择一个含树块的 .md 开始思考</div>
           ) : view === 'markdown' ? (
             <MarkdownView />
+          ) : pr.blocks.length === 0 ? (
+            <NewRootPrompt />
           ) : (
             <Canvas />
           )}

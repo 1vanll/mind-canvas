@@ -85,6 +85,26 @@ describe('键盘新建（Tab 子 / Enter 兄弟）', () => {
   })
 })
 
+describe('空白文档创建根结点', () => {
+  it('addRoot：追加 shell 块、解析出根、选中并保存', async () => {
+    const emptyPr = parseMd('# 空白\n\n')
+    expect(emptyPr.blocks.length).toBe(0)
+    useAppStore.setState({ pr: emptyPr, lines: emptyPr.lines, filePath: '空白.md', hash: 'h0', dirty: false })
+    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: true, hash: 'h1' })))
+
+    useAppStore.getState().addRoot('要不要跳槽')
+    const s = useAppStore.getState()
+    expect(s.lines).toContain('```shell')
+    expect(s.lines).toContain('要不要跳槽')
+    expect(s.pr!.blocks.length).toBe(1)
+    expect(s.pr!.blocks[0].nodes[0].text).toBe('要不要跳槽')
+    expect(s.selectedId).toBe(s.pr!.blocks[0].nodes[0].id)
+    expect(s.dirty).toBe(true)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(fetch).toHaveBeenCalled()
+  })
+})
+
 describe('续思：★待续 与最后位置', () => {
   it('toggleTodoNode 写入标记；nextTodo 循环选中', () => {
     const a = nodeOf('「有明确的判断」')

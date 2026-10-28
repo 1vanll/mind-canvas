@@ -64,6 +64,7 @@ interface AppState {
   submitAdd(text: string, fork?: import('./lib/lineOps').ForkType): void
   toggleTodoNode(id: string): void
   nextTodo(): void
+  addRoot(text: string): void
   blockMarkdownOf(nodeId: string): string
   aiReason(nodeId: string): Promise<void>
   aiCheck(nodeId: string): Promise<void>
@@ -233,6 +234,22 @@ export const useAppStore = create<AppState>((set, get) => ({
     const i = todos.findIndex((n) => n.id === selectedId)
     const next = todos[(i + 1) % todos.length]
     set({ selectedId: next.id, focusRequest: get().focusRequest + 1 })
+  },
+
+  /** 空白文档创建第一棵树的根结点：追加一个 shell 块，根行即输入文本 */
+  addRoot(text) {
+    const { pr } = get()
+    const t = text.trim()
+    if (!pr || !t) return
+    const lines = [...pr.lines]
+    // 文件末尾保证有空行分隔，再追加树块
+    if (lines.length > 0 && lines[lines.length - 1].trim() !== '') lines.push('')
+    lines.push('```shell', t, '```', '')
+    const nextPr = parseMd(serializeMd(pr, lines))
+    set({ lines: nextPr.lines, pr: nextPr, dirty: true, error: null })
+    const created = nextPr.blocks.flatMap((b) => b.nodes).find((n) => n.text === t)
+    if (created) set({ selectedId: created.id, focusRequest: get().focusRequest + 1 })
+    void get().save()
   },
 
   blockMarkdownOf(nodeId) {

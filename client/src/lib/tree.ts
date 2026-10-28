@@ -89,7 +89,13 @@ export function parseMd(text: string): ParseResult {
     if (inFence && /^(```|~~~)/.test(t)) {
       inFence = false
       const content = lines.slice(fenceStart + 1, i)
-      if (content.some((l) => /[├└][─—━]/.test(l))) {
+      // 判定为树块：块内存在「结点行」——非空、非 # 注释、非 ↓ 标签。
+      // 这样单根的新建树（只有一行「根」、没有 ├─/└─）也能渲染。
+      const hasNodeLine = content.some((l) => {
+        const r = l.replace(/^[\s│　]+/, '').trim()
+        return r !== '' && !r.startsWith('#') && !r.startsWith('↓')
+      })
+      if (hasNodeLine) {
         blocks.push(parseTreeBlock(blockIndex, fenceStart, i, lines))
         blockIndex++
       }
