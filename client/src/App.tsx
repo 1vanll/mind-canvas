@@ -3,6 +3,7 @@ import { useAppStore } from './store'
 import FileSidebar from './components/FileSidebar'
 import TopBar from './components/TopBar'
 import MarkdownView from './components/MarkdownView'
+import Canvas from './components/Canvas'
 
 const ERROR_TEXT: Record<string, string> = {
   conflict: '⚠ 文件已被外部修改（同步盘/其他编辑器/另一台机）——已阻止写入。请复制你的修改，点「重开文件」加载最新版后合并。',
@@ -33,7 +34,7 @@ export default function App() {
           ) : view === 'markdown' ? (
             <MarkdownView />
           ) : (
-            <div className="empty-hint">画布渲染（Task 7 装载）</div>
+            <Canvas />
           )}
         </div>
       </div>

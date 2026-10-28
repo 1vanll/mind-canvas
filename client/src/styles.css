@@ -80,3 +80,42 @@ button.primary {
   padding: 20px 28px; white-space: pre; overflow: auto;
 }
 .empty-hint { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--dim); }
+
+/* ===== 画布 ===== */
+.canvas-viewport {
+  height: 100%; overflow: hidden; position: relative; cursor: grab; user-select: none;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+.canvas-viewport:active { cursor: grabbing; }
+.canvas-inner { position: relative; transform-origin: 0 0; }
+.block-heading { position: absolute; left: 8px; color: var(--dim); font-size: 12.5px; letter-spacing: 1px; }
+.edge-layer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.zoom-hint { position: absolute; right: 14px; bottom: 10px; color: var(--dim); font-size: 11px; pointer-events: none; }
+
+.card {
+  position: absolute; background: var(--card); border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px; padding: 9px 12px; line-height: 1.5; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  cursor: pointer; transition: box-shadow 0.15s;
+}
+.card:hover { box-shadow: 0 2px 14px rgba(0, 0, 0, 0.5); }
+.card-root { border-color: rgba(52, 152, 219, 0.65); box-shadow: 0 0 18px rgba(52, 152, 219, 0.25); font-weight: 600; }
+.card-controllable { border-color: rgba(46, 196, 113, 0.55); box-shadow: 0 0 14px rgba(46, 196, 113, 0.18); }
+.card-pending {
+  border: 1.5px dashed var(--purple); background: rgba(30, 26, 38, 0.92);
+  animation: glow-pulse 2.4s ease-in-out infinite;
+}
+@keyframes glow-pulse { 50% { box-shadow: 0 0 26px rgba(155, 89, 182, 0.5); } }
+.card-warn { border-color: rgba(255, 159, 28, 0.6); }
+.card .card-text { white-space: pre-wrap; word-break: break-word; }
+.card .controllable-tag { color: var(--emerald); font-size: 11px; font-weight: 600; margin-top: 4px; }
+.card .collapse-btn {
+  position: absolute; left: 10px; bottom: -12px; padding: 1px 10px; font-size: 11px;
+  border-radius: 10px; background: var(--panel); color: var(--dim); border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.chip {
+  display: inline-block; font-size: 10px; padding: 1px 7px; border-radius: 10px; margin-right: 6px; vertical-align: 1px;
+}
+.chip-ai { background: rgba(155, 89, 182, 0.2); color: #cfa8e3; border: 1px solid rgba(155, 89, 182, 0.5); }
+.chip-origin { background: rgba(255, 159, 28, 0.15); color: var(--amber); border: 1px solid rgba(255, 159, 28, 0.45); }
+.chip-backref { background: rgba(52, 152, 219, 0.15); color: #9fd0f0; border: 1px solid rgba(52, 152, 219, 0.4); }

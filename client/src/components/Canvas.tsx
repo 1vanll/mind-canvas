@@ -1,0 +1,120 @@
+// 画布：每个 shell 树块 = 一棵卡片树（dagre 自动布局）；块间纵向堆叠 + 标题标签；
+// 滚轮缩放、空白拖拽平移；折叠隐藏整棵子树。
+import { useMemo, useState, useRef } from 'react'
+import { useAppStore } from '../store'
+import { getNode, type TreeNode } from '../lib/tree'
+import { layoutGraph, estimateSize, type PositionedNode } from '../lib/layout'
+import Card from './Card'
+import Edges, { type EdgeSpec } from './Edges'
+
+export default function Canvas() {
+  const { pr, dir, collapsed, toggleCollapse } = useAppStore()
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const dragRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null)
+
+  const blocksLayout = useMemo(() => {
+    if (!pr) return []
+    return pr.blocks.map((block) => {
+      // 可见结点：被折叠祖先的后代全部隐藏
+      const hidden = new Set<string>()
+      const hideSubtree = (id: string) => {
+        const n = getNode(pr, id)
+        if (!n) return
+        for (const c of n.children) {
+          hidden.add(c)
+          hideSubtree(c)
+        }
+      }
+      for (const n of block.nodes) if (collapsed.has(n.id)) hideSubtree(n.id)
+      const visible = block.nodes.filter((n) => !hidden.has(n.id))
+
+      const items = visible.map((n) => ({ id: n.id, ...estimateSize(n) }))
+      const edges: (EdgeSpec & { labelFrom: string })[] = []
+      for (const n of visible) {
+        for (const c of n.children) {
+          if (hidden.has(c)) continue
+          const child = getNode(pr, c)
+          edges.push({ from: n.id, to: c, label: child?.edgeLabel, dashed: child?.flags.pending, labelFrom: n.id })
+        }
+      }
+      const positions = layoutGraph(items, edges, dir)
+      const posMap = Object.fromEntries(positions.map((p) => [p.id, p]))
+
+      // 块标题：块围栏上方最近的标题
+      const heading = [...pr.headings].reverse().find((h) => h.line < block.startLine)
+      const w = Math.max(...positions.map((p) => p.x + p.w), 200)
+      const h = Math.max(...positions.map((p) => p.y + p.h), 100)
+      return { block, visible, posMap, edges, positions, heading: heading?.text, w, h }
+    })
+  }, [pr, dir, collapsed])
+
+  if (!pr) return null
+  const totalH = blocksLayout.reduce((acc, b) => acc + b.h + 80, 40)
+  const totalW = Math.max(...blocksLayout.map((b) => b.w), 400)
+
+  let offsetY = 30
+  const placed = blocksLayout.map((b) => {
+    const withOffset: typeof b = { ...b, posMap: Object.fromEntries(Object.entries(b.posMap).map(([k, p]) => [k, { ...p, y: p.y + offsetY }])), offsetY }
+    offsetY += b.h + 70
+    return withOffset
+  })
+
+  return (
+    <div
+      className="canvas-viewport"
+      onWheel={(e) => {
+        e.preventDefault()
+        setZoom((z) => Math.min(2.5, Math.max(0.4, z - e.deltaY * 0.0012)))
+      }}
+      onMouseDown={(e) => {
+        if ((e.target as HTMLElement).closest('.card')) return
+        dragRef.current = { sx: e.clientX, sy: e.clientY, px: pan.x, py: pan.y }
+      }}
+      onMouseMove={(e) => {
+        const d = dragRef.current
+        if (!d) return
+        setPan({ x: d.px + (e.clientX - d.sx), y: d.py + (e.clientY - d.sy) })
+      }}
+      onMouseUp={() => (dragRef.current = null)}
+      onMouseLeave={() => (dragRef.current = null)}
+    >
+      <div
+        className="canvas-inner"
+        style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, width: totalW, height: totalH }}
+      >
+        {placed.map((b) => (
+          <div key={b.block.blockIndex}>
+            {b.heading && (
+              <div className="block-heading" style={{ top: b.offsetY - 26 }}>{b.heading}</div>
+            )}
+            <Edges positions={b.posMap} edges={b.edges} dir={dir} />
+            {b.visible.map((n: TreeNode) => {
+              const p = b.posMap[n.id]
+              if (!p) return null
+              return (
+                <Card
+                  key={n.id}
+                  node={n}
+                  pos={p}
+                  collapsed={collapsed.has(n.id)}
+                  descendantCount={countDescendants(b.block.nodes, n.id)}
+                  onToggle={() => toggleCollapse(n.id)}
+                />
+              )
+            })}
+          </div>
+        ))}
+      </div>
+      <div className="zoom-hint">滚轮缩放 {Math.round(zoom * 100)}% · 拖拽平移</div>
+    </div>
+  )
+}
+
+function countDescendants(nodes: TreeNode[], id: string): number {
+  const n = nodes.find((x) => x.id === id)
+  if (!n) return 0
+  let count = n.children.length
+  for (const c of n.children) count += countDescendants(nodes, c)
+  return count
+}
