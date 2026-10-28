@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { parseMd, serializeMd, type ParseResult } from './tree'
-import { moveNode, nodeLabels, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock } from './lineOps'
+import { moveNode, nodeLabels, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, deleteNodes } from './lineOps'
 
 const raw = readFileSync(new URL('./fixtures/sample.md', import.meta.url), 'utf8')
 const apply = (pr: ParseResult, lines: string[]) => parseMd(serializeMd(pr, lines))
@@ -154,6 +154,30 @@ describe('splitNodeToNewBlock 分离', () => {
     const pr = parseMd(raw)
     const root = byText(pr, '「新功能上线计划」')
     expect(() => splitNodeToNewBlock(pr.lines, pr, root.id)).toThrow()
+  })
+})
+
+describe('deleteNodes 多选删除', () => {
+  it('同时选中父与子：只按父删一次，不重复计数', () => {
+    const pr = parseMd(raw)
+    const parent = byText(pr, '2）意识到，没有认识到要做的事') // 有 2 个子
+    const child = byText(pr, '检查清单')
+    const r = deleteNodes(pr.lines, pr, [parent.id, child.id])
+    const pr2 = apply(pr, r.lines)
+    expect(pr2.blocks[0].nodes.some((n) => n.text.includes('2）意识到'))).toBe(false)
+    expect(pr2.blocks[0].nodes.some((n) => n.text.includes('检查清单'))).toBe(false)
+    expect(r.removed).toBe(3) // 主行+2子行（父的续行另计？父无续行）
+  })
+
+  it('选中两个兄弟：各自整棵子树删除', () => {
+    const pr = parseMd(raw)
+    const a = byText(pr, '1）没有意识到的事')
+    const b = byText(pr, '2）意识到，没有认识到要做的事')
+    const r = deleteNodes(pr.lines, pr, [a.id, b.id])
+    const pr2 = apply(pr, r.lines)
+    expect(pr2.blocks[0].nodes.some((n) => n.text.includes('1）没有意识到'))).toBe(false)
+    expect(pr2.blocks[0].nodes.some((n) => n.text.includes('2）意识到'))).toBe(false)
+    expect(pr2.blocks[0].roots.length).toBe(1)
   })
 })
 

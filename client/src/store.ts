@@ -3,7 +3,7 @@
 
 import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
-import { parseMd, serializeMd, getNode, type ParseResult } from './lib/tree'
+import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
 import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, type MoveSide, type MergeMode } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
@@ -53,11 +53,12 @@ interface AppState {
   aiBusy: boolean
   error: string | null // 'conflict' | 'save-failed' | 'ai:xxx' | 'archive-gate'
   selectedId: string | null
+  selectedIds: string[]
   addingTo: { anchorId: string; mode: AddMode } | null
   focusRequest: number
   lastFile: string | null
   docVersion: number
-  checkDraft: { filePath: string; targetText: string; text: string } | null
+  checkDraft: { filePath: string; blockIndex: number; blockRootText: string; targetText: string; text: string } | null
   treeDraft: string | null
   streamText: string | null
   streamAction: 'structure' | 'reason' | 'check' | null
@@ -75,6 +76,8 @@ interface AppState {
   toggleCollapse(id: string): void
   clearError(): void
   setSelectedId(id: string | null): void
+  toggleSelected(id: string): void
+  clearSelectedIds(): void
   selectParent(): void
   selectSibling(delta: number): void
   beginAdd(mode: AddMode, anchorId?: string): void
@@ -106,20 +109,48 @@ interface AppState {
 /** 目标结点所在 shell 块的原文（AI 第三层 context） */
 function blockMarkdownOf(pr: ParseResult, nodeId: string): string {
   const block = pr.blocks.find((b) => b.nodes.some((n) => n.id === nodeId))
-  if (!block) return pr.lines.join('\n')
+  if (!block) return '' // 找不到所属树：宁可不给上下文，也不泄露其他树
   return pr.lines.slice(block.startLine + 1, block.endLine).join('\n')
 }
 
-/** 编辑后重定位选中项：按文本找回（删除前面的兄弟不漂移）；选中结点被删则返回 null */
+/** 编辑后重定位选中项：只在原来那棵树内按文本找回（树与树之间无 context 关联） */
+function blockRootText(pr: ParseResult, block: TreeBlock): string {
+  const root = block.nodes.find((n) => n.id === block.roots[0])
+  return root?.text ?? ''
+}
+
+function findSameBlock(pr: ParseResult, blockIndex: number, rootText: string): TreeBlock | undefined {
+  const byRoot = pr.blocks.filter((b) => blockRootText(pr, b) === rootText)
+  return byRoot.find((b) => b.blockIndex === blockIndex) ?? byRoot[0]
+}
+
 function relocateSelection(prevPr: ParseResult, nextPr: ParseResult, selectedId: string | null): string | null {
   if (!selectedId) return null
   const old = getNode(prevPr, selectedId)
   if (!old) return null
-  const candidates = nextPr.blocks.flatMap((b) => b.nodes).filter((n) => n.text === old.text)
+  const block = prevPr.blocks[old.blockIndex]
+  if (!block) return null
+  const nextBlock = findSameBlock(nextPr, block.blockIndex, blockRootText(prevPr, block))
+  if (!nextBlock) return null
+  const candidates = nextBlock.nodes.filter((n) => n.text === old.text)
   if (candidates.length === 0) return null
-  // 同文本多处时取行号最接近的
   candidates.sort((a, b) => Math.abs(a.lineIndex - old.lineIndex) - Math.abs(b.lineIndex - old.lineIndex))
   return candidates[0].id
+}
+
+function relocateSelections(prevPr: ParseResult, nextPr: ParseResult, ids: string[]): string[] {
+  const out: string[] = []
+  for (const id of ids) {
+    const next = relocateSelection(prevPr, nextPr, id)
+    if (next && !out.includes(next)) out.push(next)
+  }
+  return out
+}
+
+/** 在同一棵树内按文本定位结点；树被删/结点被删返回 null（不跨树匹配） */
+function sameBlockNode(pr: ParseResult, blockIndex: number, rootText: string, text: string): TreeNode | undefined {
+  const block = findSameBlock(pr, blockIndex, rootText)
+  return block?.nodes.find((n) => n.text === text)
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -137,6 +168,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   aiBusy: false,
   error: null,
   selectedId: null,
+  selectedIds: [],
   addingTo: null,
   focusRequest: 0,
   lastFile: readLastFile(),
@@ -164,7 +196,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const pr = parseMd(content)
       set({
         filePath: path, pr, lines: pr.lines, hash, dirty: false, collapsed: new Set<string>(),
-        error: null, addingTo: null, lastFile: path, selectedId: null, saving: false,
+        error: null, addingTo: null, lastFile: path, selectedId: null, selectedIds: [], saving: false,
         aiBusy: false, checkDraft: null, docVersion: get().docVersion + 1, streamText: null, streamAction: null, treeDraft: null,
       })
       try { localStorage.setItem(LAST_FILE_KEY, path) } catch { /* 忽略 */ }
@@ -176,7 +208,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         const byText = sameText.sort((a, b) => Math.abs(a.lineIndex - last.lineIndex) - Math.abs(b.lineIndex - last.lineIndex))[0]
         const byLine = nodes.find((n) => n.lineIndex === last.lineIndex)
         const target = byText ?? byLine
-        if (target) set({ selectedId: target.id, focusRequest: get().focusRequest + 1 })
+        if (target) set({ selectedId: target.id, selectedIds: [target.id], focusRequest: get().focusRequest + 1 })
       }
     } catch {
       set({ error: 'open-failed' })
@@ -211,7 +243,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   applyLines(mut, opts) {
-    const { lines, pr, selectedId } = get()
+    const { lines, pr, selectedId, selectedIds } = get()
     if (!pr) return
     let next: string[]
     try {
@@ -222,17 +254,23 @@ export const useAppStore = create<AppState>((set, get) => ({
       return
     }
     const nextPr = parseMd(serializeMd(pr, next))
-    // 行号 id 会随编辑移动：按文本重定位；选中结点被删除则清空
-    const nextSelected = relocateSelection(pr, nextPr, selectedId)
-    set({ lines: next, pr: nextPr, dirty: true, docVersion: get().docVersion + 1, selectedId: nextSelected })
+    // 行号 id 会随编辑移动：同一棵树内按文本重定位；被删结点自动消失
+    const nextSelectedIds = relocateSelections(pr, nextPr, selectedIds)
+    const nextSelected = selectedId ? relocateSelection(pr, nextPr, selectedId) : null
+    set({
+      lines: next, pr: nextPr, dirty: true, docVersion: get().docVersion + 1,
+      selectedIds: nextSelectedIds,
+      selectedId: nextSelected,
+    })
     if (opts?.autosave) void get().save()
   },
 
   setMarkdownAll(text) {
-    const { pr, selectedId } = get()
+    const { pr, selectedId, selectedIds } = get()
     const nextPr = parseMd(text)
     set({
       lines: nextPr.lines, pr: nextPr, dirty: true, docVersion: get().docVersion + 1,
+      selectedIds: pr ? relocateSelections(pr, nextPr, selectedIds) : [],
       selectedId: pr ? relocateSelection(pr, nextPr, selectedId) : null,
     })
   },
@@ -250,13 +288,22 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   clearError() { set({ error: null }) },
   setSelectedId(selectedId) {
-    set({ selectedId })
+    set({ selectedId, selectedIds: selectedId ? [selectedId] : [] })
     const { filePath, pr } = get()
     if (filePath && pr && selectedId) {
       const node = getNode(pr, selectedId)
       if (node) writeLastCard(filePath, { text: node.text, lineIndex: node.lineIndex })
     }
   },
+
+  toggleSelected(id) {
+    const { selectedIds } = get()
+    const exists = selectedIds.includes(id)
+    const next = exists ? selectedIds.filter((x) => x !== id) : [...selectedIds, id]
+    set({ selectedIds: next, selectedId: exists ? (next[next.length - 1] ?? null) : id })
+  },
+
+  clearSelectedIds() { set({ selectedIds: [], selectedId: null }) },
 
   selectParent() {
     const { pr, selectedId } = get()
@@ -312,6 +359,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const { pr } = get()
     const node = pr && getNode(pr, nodeId)
     if (!node) return
+    const targetBlock = targetId ? getNode(pr, targetId)?.blockIndex ?? node.blockIndex : node.blockIndex
     const text = node.text
     try {
       get().applyLines((l, p) => moveNode(l, p, nodeId, targetId, side), { autosave: true })
@@ -319,8 +367,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ error: `move:${(e as Error).message}` })
       return
     }
-    const moved = get().pr?.blocks.flatMap((b) => b.nodes).find((n) => n.text === text)
-    if (moved) set({ selectedId: moved.id, focusRequest: get().focusRequest + 1 })
+    const moved = get().pr?.blocks.find((b) => b.blockIndex === targetBlock)?.nodes.find((n) => n.text === text)
+    if (moved) set({ selectedId: moved.id, selectedIds: [moved.id], focusRequest: get().focusRequest + 1 })
   },
 
   /** 增加一层：X 吸收原兄弟为子结点 */
@@ -328,6 +376,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const { pr } = get()
     const node = pr && getNode(pr, nodeId)
     if (!node) return
+    const blockIndex = node.blockIndex
     const text = node.text
     try {
       get().applyLines((l, p) => absorbSiblings(l, p, nodeId), { autosave: true })
@@ -335,8 +384,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ error: `move:${(e as Error).message}` })
       return
     }
-    const moved = get().pr?.blocks.flatMap((b) => b.nodes).find((n) => n.text === text)
-    if (moved) set({ selectedId: moved.id, focusRequest: get().focusRequest + 1 })
+    const moved = get().pr?.blocks.find((b) => b.blockIndex === blockIndex)?.nodes.find((n) => n.text === text)
+    if (moved) set({ selectedId: moved.id, selectedIds: [moved.id], focusRequest: get().focusRequest + 1 })
   },
 
   /** 分离：结点成为文末新树的根 */
@@ -353,14 +402,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     const next = get().pr!
     const last = next.blocks[next.blocks.length - 1]
     const root = last?.nodes.find((n) => n.id === last.roots[0])
-    if (root) set({ selectedId: root.id, focusRequest: get().focusRequest + 1 })
+    if (root) set({ selectedId: root.id, selectedIds: [root.id], focusRequest: get().focusRequest + 1 })
   },
 
   /** 合并：跨树挂到目标结点左边/右边 */
   mergeNodeTo(nodeId, targetId, mode = 'left') {
     const { pr } = get()
     const node = pr && getNode(pr, nodeId)
-    if (!node) return
+    const target = pr && getNode(pr, targetId)
+    if (!node || !target) return
+    const targetBlock = target.blockIndex
     const text = node.text
     try {
       get().applyLines((l, p) => mergeNodeToBlock(l, p, nodeId, targetId, mode), { autosave: true })
@@ -368,8 +419,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ error: `move:${(e as Error).message}` })
       return
     }
-    const moved = get().pr?.blocks.flatMap((b) => b.nodes).find((n) => n.text === text)
-    if (moved) set({ selectedId: moved.id, focusRequest: get().focusRequest + 1 })
+    const moved = get().pr?.blocks.find((b) => b.blockIndex === targetBlock)?.nodes.find((n) => n.text === text)
+    if (moved) set({ selectedId: moved.id, selectedIds: [moved.id], focusRequest: get().focusRequest + 1 })
   },
 
   nextTodo() {
@@ -379,7 +430,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (todos.length === 0) return
     const i = todos.findIndex((n) => n.id === selectedId)
     const next = todos[(i + 1) % todos.length]
-    set({ selectedId: next.id, focusRequest: get().focusRequest + 1 })
+    set({ selectedId: next.id, selectedIds: [next.id], focusRequest: get().focusRequest + 1 })
   },
 
   /** 空白文档创建第一棵树的根结点：追加一个 shell 块，根行即输入文本 */
@@ -393,8 +444,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     lines.push('```shell', t, '```', '')
     const nextPr = parseMd(serializeMd(pr, lines))
     set({ lines: nextPr.lines, pr: nextPr, dirty: true, error: null })
-    const created = nextPr.blocks.flatMap((b) => b.nodes).find((n) => n.text === t)
-    if (created) set({ selectedId: created.id, focusRequest: get().focusRequest + 1 })
+    const last = nextPr.blocks[nextPr.blocks.length - 1]
+    const created = last?.nodes.find((n) => n.text === t)
+    if (created) set({ selectedId: created.id, selectedIds: [created.id], focusRequest: get().focusRequest + 1 })
     void get().save()
   },
 
@@ -433,7 +485,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ lines: nextPr.lines, pr: nextPr, dirty: true, docVersion: get().docVersion + 1, view: 'canvas', dialog: null, treeDraft: null, error: null })
     const lastBlock = nextPr.blocks[nextPr.blocks.length - 1]
     const rootId = lastBlock?.roots[0]
-    if (rootId) set({ selectedId: rootId, focusRequest: get().focusRequest + 1 })
+    if (rootId) set({ selectedId: rootId, selectedIds: [rootId], focusRequest: get().focusRequest + 1 })
     await get().save()
     return true
   },
@@ -448,6 +500,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const node = pr && getNode(pr, nodeId)
     if (!node || !filePath) return
     const targetText = node.text
+    const block = pr!.blocks[node.blockIndex]
+    const blockIndex = block.blockIndex
+    const rootText = blockRootText(pr!, block)
     set({ aiBusy: true, streamText: '', streamAction: 'reason', error: null })
     try {
       const res = await streamAi(
@@ -462,7 +517,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:file-changed' })
         return
       }
-      const current = get().pr?.blocks.flatMap((b) => b.nodes).find((n) => n.text === targetText)
+      // 只在发起时那棵树内重新定位；绝不把候选写进另一棵树
+      const current = sameBlockNode(get().pr!, blockIndex, rootText, targetText)
       if (!current) {
         set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:stale' })
         return
@@ -479,6 +535,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const node = pr && getNode(pr, nodeId)
     if (!node || !filePath) return
     const targetText = node.text
+    const block = pr!.blocks[node.blockIndex]
+    const blockIndex = block.blockIndex
+    const rootText = blockRootText(pr!, block)
     set({ aiBusy: true, streamText: '', streamAction: 'check', error: null })
     try {
       const res = await streamAi(
@@ -493,7 +552,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:file-changed' })
         return
       }
-      set({ aiBusy: false, streamText: null, streamAction: null, checkDraft: { filePath, targetText, text: res.check } })
+      set({ aiBusy: false, streamText: null, streamAction: null, checkDraft: { filePath, blockIndex, blockRootText: rootText, targetText, text: res.check } })
     } catch (e) {
       set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
     }
@@ -506,7 +565,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ checkDraft: null, error: 'ai:file-changed' })
       return
     }
-    const current = get().pr?.blocks.flatMap((b) => b.nodes).find((n) => n.text === checkDraft.targetText)
+    const current = sameBlockNode(get().pr!, checkDraft.blockIndex, checkDraft.blockRootText, checkDraft.targetText)
     if (!current) {
       set({ checkDraft: null, error: 'ai:stale' })
       return

@@ -7,7 +7,7 @@ import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
 import { useAppStore, focusCanvas } from '../store'
 import { getNode } from '../lib/tree'
-import { updateNodeText, deleteSubtree, toggleControllable } from '../lib/lineOps'
+import { updateNodeText, deleteSubtree, deleteNodes, toggleControllable } from '../lib/lineOps'
 import PlusMenu from './PlusMenu'
 import InlineAdd from './InlineAdd'
 import ConfirmDialog from './ConfirmDialog'
@@ -30,7 +30,7 @@ export default function Card({
   descendantCount: number
   onToggle: () => void
 }) {
-  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, setSelectedId, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree } = useAppStore()
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree } = useAppStore()
   const [menuOpen, setMenuOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
@@ -56,7 +56,7 @@ export default function Card({
     f.pending ? 'card-pending' : '',
     f.controllable ? 'card-controllable' : '',
     f.warn ? 'card-warn' : '',
-    selectedId === node.id ? 'card-selected' : '',
+    selectedId === node.id || selectedIds.includes(node.id) ? 'card-selected' : '',
   ].filter(Boolean).join(' ')
   // 展示文本：去掉行内标记（标记以角标呈现，避免重复）
   const display = node.text
@@ -75,7 +75,8 @@ export default function Card({
       onContextMenu={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        setSelectedId(node.id)
+        // 右键的结点不在多选集合里 → 切回单选；已在集合里 → 保留多选
+        if (!selectedIds.includes(node.id)) setSelectedId(node.id)
         setCtx({ x: e.clientX, y: e.clientY })
         // 所有节点级弹窗统一贴结点：标准锚点（右侧优先，空间不足放左侧）
         const r = cardRef.current?.getBoundingClientRect()
@@ -89,7 +90,17 @@ export default function Card({
         <button className="tool-btn del" title="删除整棵子树" onClick={() => setConfirmDel(true)}>✕</button>
       </div>
 
-      <div className="card-text" onClick={() => { setSelectedId(node.id); setEditing(true) }}>
+      <div
+        className="card-text"
+        onClick={(e) => {
+          if (e.ctrlKey || e.metaKey || e.shiftKey) {
+            toggleSelected(node.id)
+            return
+          }
+          setSelectedId(node.id)
+          setEditing(true)
+        }}
+      >
         {f.pending && <span className="chip chip-ai">AI候选</span>}
         {f.aiOrigin && <span className="chip chip-origin">✦</span>}
         {f.backref && <span className="chip chip-backref">↩</span>}
@@ -132,11 +143,19 @@ export default function Card({
 
       {confirmDel && (
         <ConfirmDialog
-          title="删除整棵子树"
-          message={`将删除「${display.slice(0, 24)}」及其全部后代，共 N 行（含续行/标签），确认？`.replace('N', String(previewRemovalCount(node.id)))}
+          title={selectedIds.length > 1 && selectedIds.includes(node.id) ? '删除选中的结点' : '删除整棵子树'}
+          message={
+            selectedIds.length > 1 && selectedIds.includes(node.id)
+              ? `将删除选中的 ${selectedIds.length} 个结点及其子树，共 N 行，确认？`.replace('N', String(previewMultiRemovalCount(selectedIds)))
+              : `将删除「${display.slice(0, 24)}」及其全部后代，共 N 行（含续行/标签），确认？`.replace('N', String(previewRemovalCount(node.id)))
+          }
           anchor={anchor ?? undefined}
           onConfirm={() => {
-            applyLines((l, pr) => deleteSubtree(l, pr, node.id).lines, { autosave: true })
+            if (selectedIds.length > 1 && selectedIds.includes(node.id)) {
+              applyLines((l, pr) => deleteNodes(l, pr, selectedIds).lines, { autosave: true })
+            } else {
+              applyLines((l, pr) => deleteSubtree(l, pr, node.id).lines, { autosave: true })
+            }
             setConfirmDel(false)
           }}
           onCancel={() => setConfirmDel(false)}
@@ -149,15 +168,24 @@ export default function Card({
           style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: Math.min(ctx.y, window.innerHeight - 120) }}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <button onClick={() => { setCtx(null); setMoveOpen(true) }}>↕ 调整位置…</button>
-          <button
-            disabled={node.depth < 0}
-            onClick={() => { setCtx(null); setSplitConfirm(true) }}
-            title={node.depth < 0 ? '根结点不能分离' : '脱离当前树，成为新树的根'}
-          >
-            ⤴ 分离为新树
-          </button>
-          <button onClick={() => { setCtx(null); setMergeOpen(true) }}>⇄ 合并到其他树…</button>
+          {selectedIds.length > 1 && selectedIds.includes(node.id) ? (
+            <button onClick={() => { setCtx(null); setConfirmDel(true) }}>
+              🗑 删除选中的 {selectedIds.length} 个结点（含子树）
+            </button>
+          ) : (
+            <>
+              <button onClick={() => { setCtx(null); setMoveOpen(true) }}>↕ 调整位置…</button>
+              <button
+                disabled={node.depth < 0}
+                onClick={() => { setCtx(null); setSplitConfirm(true) }}
+                title={node.depth < 0 ? '根结点不能分离' : '脱离当前树，成为新树的根'}
+              >
+                ⤴ 分离为新树
+              </button>
+              <button onClick={() => { setCtx(null); setMergeOpen(true) }}>⇄ 合并到其他树…</button>
+              <button onClick={() => { setCtx(null); setConfirmDel(true) }}>🗑 删除整棵子树</button>
+            </>
+          )}
         </div>,
         document.body,
       )}
@@ -186,6 +214,16 @@ function previewRemovalCount(nodeId: string): number {
   if (!pr || !getNode(pr, nodeId)) return 0
   try {
     return deleteSubtree(lines, pr, nodeId).removed
+  } catch {
+    return 0
+  }
+}
+
+function previewMultiRemovalCount(ids: string[]): number {
+  const { lines, pr } = useAppStore.getState()
+  if (!pr) return 0
+  try {
+    return deleteNodes(lines, pr, ids).removed
   } catch {
     return 0
   }

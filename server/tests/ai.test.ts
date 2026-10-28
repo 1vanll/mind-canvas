@@ -46,6 +46,8 @@ describe('buildPrompt 四层 context', () => {
     expect(p).toContain('树内容-标记T')
     expect(p).toContain('目标卡片X')
     expect(p).toContain('<CANDIDATES>')
+    expect(p).toContain('仅这一棵')
+    expect(p).not.toContain('全部卡片')
   })
 })
 

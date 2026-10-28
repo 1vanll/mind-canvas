@@ -470,6 +470,22 @@ export function mergeNodeToBlock(
   return normalizeGlyphs(out, pr.eol)
 }
 
+/** 多选删除：删除多个结点的整棵子树；若同时选中祖先后代，只删祖先一次 */
+export function deleteNodes(lines: string[], pr: ParseResult, nodeIds: string[]): { lines: string[]; removed: number } {
+  const nodes = nodeIds.map((id) => getNode(pr, id)).filter((n): n is TreeNode => !!n)
+  if (nodes.length === 0) return { lines, removed: 0 }
+  // 去掉被其他选中结点包含的后代，避免重复删除
+  const roots = nodes.filter((n) => !nodes.some((m) => m.id !== n.id && isDescendant(pr, m.id, n.id)))
+  const idx = new Set<number>()
+  for (const n of roots) {
+    for (const i of subtreeLineIndexes(pr, n)) idx.add(i)
+    const label = labelLineOf(pr, n)
+    if (label >= 0) idx.add(label)
+  }
+  const out = lines.filter((_, i) => !idx.has(i))
+  return { lines: normalizeGlyphs(out, pr.eol), removed: idx.size }
+}
+
 /** 子树片段（供归档预览与 ❓ 门禁检查） */
 export function subtreeMarkdown(lines: string[], pr: ParseResult, nodeId: string): string {
   const node = nodeOf(pr, nodeId)

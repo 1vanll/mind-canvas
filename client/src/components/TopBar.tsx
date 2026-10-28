@@ -4,7 +4,7 @@ import { subtreeMarkdown } from '../lib/lineOps'
 import { getNode } from '../lib/tree'
 
 export default function TopBar() {
-  const { filePath, dirty, view, dir, align, saving, save, setView, setDir, setAlign, pr, lines, selectedId, startArchive, setDialog, showCandidates, setShowCandidates, nextTodo } = useAppStore()
+  const { filePath, dirty, view, dir, align, saving, save, setView, setDir, setAlign, pr, lines, selectedId, selectedIds, clearSelectedIds, startArchive, setDialog, showCandidates, setShowCandidates, nextTodo } = useAppStore()
   const pendingCount = pr ? pr.blocks.flatMap((b) => b.nodes.filter((n) => n.flags.pending)).length : 0
   const todoCount = pr ? pr.blocks.flatMap((b) => b.nodes.filter((n) => n.flags.todo)).length : 0
   // 防御：selectedId 可能因外部文件变化/删除而失效
@@ -18,6 +18,9 @@ export default function TopBar() {
       <span className="logo">⚡ MindCanvas</span>
       {filePath && <span className="file-chip">📄 {filePath}</span>}
       {dirty && <span className="dirty-mark">● 未保存</span>}
+      {selectedIds.length > 1 && (
+        <button onClick={clearSelectedIds}>已选 {selectedIds.length} · 清除</button>
+      )}
       <span className="spacer" />
       <button onClick={() => setDir(dir === 'TB' ? 'LR' : 'TB')} disabled={!filePath}>
         {dir === 'TB' ? '↓ 自上而下' : '→ 自左向右'}
