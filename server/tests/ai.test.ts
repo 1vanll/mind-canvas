@@ -1,0 +1,145 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createApp } from '../index'
+import type { AppConfig } from '../config'
+import { buildPrompt, parseCandidates, parseCheck, parseCase, runClaude } from '../ai'
+
+// 临时 vault：四层 context 文件 + 案例库
+let vault = ''
+let server: import('http').Server
+let port = 0
+const base = 'http://127.0.0.1'
+
+beforeAll(async () => {
+  vault = mkdtempSync(join(tmpdir(), 'td-ai-'))
+  mkdirSync(join(vault, 'context'), { recursive: true })
+  mkdirSync(join(vault, 'context'), { recursive: true })
+  writeFileSync(join(vault, 'context/methodology-1.md'), '# 方法论\n问题树与分叉三式。\n', 'utf8')
+  writeFileSync(join(vault, 'context/methodology-2.md'), '# 认知框架\n现象/规律/传导机制三层。\n', 'utf8')
+  writeFileSync(join(vault, 'context/style-1.md'), '# 输出标准\n电报式高密度，删尽废话。\n', 'utf8')
+  writeFileSync(join(vault, 'context/style-2.md'), '# 体例模板\n↓/<u>/【】 体例。\n', 'utf8')
+  writeFileSync(
+    join(vault, 'context/cases.md'),
+    '### #案例7：旧例\n\n```shell\n#案例7：旧例（演示：结构）\nA\n↓\nB\n```\n\n### #案例8：旧例二\n\n```shell\n#案例8：旧例二（演示：结构）\nC\n```\n',
+    'utf8',
+  )
+
+  const config: AppConfig = { vaultRoot: vault, aiTimeoutSec: 1, claudeModel: '' }
+  server = createApp(config, { runClaude: async () => '<CANDIDATES>\n候选甲\n候选乙\n</CANDIDATES>' }).listen(0)
+  port = (server.address() as { port: number }).port
+})
+
+afterAll(() => new Promise<void>((r) => server?.close(() => r())))
+
+describe('buildPrompt 四层 context', () => {
+  it('含方法论两文件、体例两文件、树内容与动作指令标记', async () => {
+    const p = buildPrompt(
+      { methodology: '方法论内容-标记M', style: '输出标准内容-标记S' },
+      'reason',
+      { blockMarkdown: '树内容-标记T', targetText: '目标卡片X' },
+    )
+    expect(p).toContain('方法论内容-标记M')
+    expect(p).toContain('输出标准内容-标记S')
+    expect(p).toContain('树内容-标记T')
+    expect(p).toContain('目标卡片X')
+    expect(p).toContain('<CANDIDATES>')
+  })
+})
+
+describe('输出解析', () => {
+  it('parseCandidates：取标记段、去噪、逐行', () => {
+    const out = parseCandidates('前置噪音\n<CANDIDATES>\n  候选1 \n\n候选2\n</CANDIDATES>\n后置')
+    expect(out).toEqual(['候选1', '候选2'])
+  })
+  it('parseCandidates：无标记段 → bad-output', () => {
+    expect(() => parseCandidates('AI 忘了标记')).toThrow('bad-output')
+  })
+  it('parseCheck / parseCase 同理', () => {
+    expect(parseCheck('x\n<CHECK>\n审查内容\n</CHECK>')).toBe('审查内容')
+    expect(parseCase('<CASE>\n### 案例正文\n</CASE>')).toContain('案例正文')
+    expect(() => parseCheck('没有标记')).toThrow('bad-output')
+  })
+})
+
+describe('runClaude（注入 fakeSpawn）', () => {
+  it('CLI 不存在 → cli-missing', async () => {
+    const fakeSpawn = (() => {
+      const child = new EventTarget() as never as import('node:events').Emitter
+      // EventEmitter 语义：.on/.emit
+      const ee = new (require('node:events').EventEmitter)() as any
+      ee.stdout = new (require('node:events').EventEmitter)()
+      ee.stderr = new (require('node:events').EventEmitter)()
+      ee.stdin = { write() {}, end() {} }
+      setTimeout(() => ee.emit('error', Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' })), 1)
+      return () => ee
+    })() as unknown as () => any
+    await expect(runClaude('p', { vaultRoot: '', aiTimeoutSec: 1, claudeModel: '' }, fakeSpawn)).rejects.toThrow('cli-missing')
+  })
+  it('超时 → timeout', async () => {
+    const fakeSpawn = (() => {
+      const ee = new (require('node:events').EventEmitter)() as any
+      ee.stdout = new (require('node:events').EventEmitter)()
+      ee.stderr = new (require('node:events').EventEmitter)()
+      ee.stdin = { write() {}, end() {} }
+      ee.kill = () => {}
+      return () => ee
+    }) as unknown as () => any
+    await expect(runClaude('p', { vaultRoot: '', aiTimeoutSec: 0.05, claudeModel: '' }, fakeSpawn)).rejects.toThrow('timeout')
+  })
+})
+
+describe('POST /api/ai（注入 fake runner）', () => {
+  it('reason 动作返回候选数组', async () => {
+    const res = await fetch(`${base}:${port}/api/ai`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'reason', blockMarkdown: '```shell\n「A」\n└─ B\n```', targetText: 'B' }),
+    })
+    const json = await res.json()
+    expect(json.ok).toBe(true)
+    expect(json.candidates).toEqual(['候选甲', '候选乙'])
+  })
+
+  it('runner 抛 cli-missing → ok:false 降级（非 5xx）', async () => {
+    const cfg: AppConfig = { vaultRoot: vault, aiTimeoutSec: 1, claudeModel: '' }
+    const s2 = createApp(cfg, { runClaude: async () => { throw new Error('cli-missing') } }).listen(0)
+    const p2 = (s2.address() as { port: number }).port
+    const res = await fetch(`${base}:${p2}/api/ai`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'check', blockMarkdown: 'x', targetText: 'x' }),
+    })
+    const json = await res.json()
+    expect(res.status).toBe(200)
+    expect(json).toEqual({ ok: false, error: 'cli-missing' })
+    await new Promise<void>((r) => s2.close(() => r()))
+  })
+})
+
+describe('POST /api/archive', () => {
+  const casesRel = 'context/cases.md'
+
+  it('追加案例并纠偏编号（现有最大 #案例8 → 新案例 #案例9）', async () => {
+    const diskBefore = readFileSync(join(vault, casesRel), 'utf8')
+    const caseMd = '### #案例3：测试归档（演示：转写）\n\n```shell\n#案例3：测试归档（演示：转写）\nA\n↓\nB\n```\n'
+    const res = await fetch(`${base}:${port}/api/archive`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ caseMd }),
+    })
+    expect(res.status).toBe(200)
+    const disk = readFileSync(join(vault, casesRel), 'utf8')
+    expect(disk.length).toBeGreaterThan(diskBefore.length)
+    expect(disk).toContain('#案例9：测试归档')
+    expect(disk).not.toContain('#案例3：测试归档')
+  })
+
+  it('baseHash 不符 → 409 不落盘', async () => {
+    const diskBefore = readFileSync(join(vault, casesRel), 'utf8')
+    const res = await fetch(`${base}:${port}/api/archive`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ caseMd: '### #案例1：冲突\n', baseHash: '0'.repeat(64) }),
+    })
+    expect(res.status).toBe(409)
+    expect(readFileSync(join(vault, casesRel), 'utf8')).toBe(diskBefore)
+  })
+})

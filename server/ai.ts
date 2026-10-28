@@ -1,0 +1,208 @@
+// AI 代理：四层 context 组装 → 本地 claude CLI 子进程 → 标记段解析。
+// 约定：AI 只产出候选文本，标记段 <CANDIDATES>/<CHECK>/<CASE>；解析失败=bad-output（降级，不写任何文件）。
+
+import { Router } from 'express'
+import { spawn } from 'node:child_process'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import type { AppConfig } from './config'
+
+export type AiAction = 'reason' | 'check' | 'archive'
+
+// vault 内的四层 context 文件（方法论×2 + 体例×2）与案例库
+const CONTEXT_FILES = [
+  'context/methodology-1.md',
+  'context/methodology-2.md',
+  'context/style-1.md',
+  'context/style-2.md',
+] as const
+const CASES_REL = 'context/cases.md'
+
+const INSTRUCTIONS: Record<AiAction, string> = {
+  reason: `你的任务：从「目标卡片」往下继续推演。
+要求：用方法论的分叉三式（等价转换/分类讨论/剪枝）思考；结合全树上下文，找出目标卡片下尚未覆盖或有价值的分支方向；产出 2-5 条候选推理。
+格式：每条一行，裸文本（可用 →/↓ 前缀表达推导），不要树符、不要编号、不要解释。
+只输出如下标记段，段外不要有任何内容：
+<CANDIDATES>
+候选行1
+候选行2
+</CANDIDATES>`,
+  check: `你的任务：审查「目标卡片」这一步推理。
+要求：①按方法论 Step4「审查论证」检查：该步的推导/分类/前提是否成立（结合全树）；②反证法：假设这一步是错的，推导应该能观察到什么证据，逐条列出；③若发现该步隐含未声明的假设（如分类维度选择），指出并给出证伪条件。
+格式：多行中文文本，电报式高密度，删尽废话。
+只输出如下标记段：
+<CHECK>
+审查内容（可多行）
+</CHECK>`,
+  archive: `你的任务：把给定的树片段转写为案例库格式的一个完整案例。
+要求：风格与「案例样例」完全一致：### #案例N：标题（演示：一句核心方法）作为标题 + 一个 \`\`\`shell 代码块，块内首行为 #案例N：标题（演示：…） 注释，正文用 ↓/→ 推导链体例（不是 ├─ 树符）；保留原文的关键内容与标记（✓可控等），删除 ❓。
+只输出如下标记段：
+<CASE>
+### #案例N：…（完整案例 markdown）
+</CASE>`,
+}
+
+export interface PromptCtx {
+  methodology: string
+  style: string
+  blockMarkdown: string
+  targetText: string
+  caseSample?: string
+}
+
+export function buildPrompt(layers: { methodology: string; style: string }, action: AiAction, ctx: PromptCtx): string {
+  const parts = [
+    '你正在为用户 用户 的「MindCanvas」工作。以下是他的思维体系与要求，严格遵守。\n',
+    '【第一层：方法论】\n' + layers.methodology,
+    '\n【第二层：表达体例】\n' + layers.style,
+    '\n【第三层：当前问题树（全部卡片）】\n' + ctx.blockMarkdown,
+    '\n【目标卡片】\n' + ctx.targetText,
+  ]
+  if (action === 'archive' && ctx.caseSample) parts.push('\n【案例样例（风格对齐它）】\n' + ctx.caseSample)
+  parts.push('\n【第四层：任务指令】\n' + INSTRUCTIONS[action])
+  return parts.join('\n')
+}
+
+function extract(text: string, tag: string): string {
+  const m = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(text)
+  if (!m) throw new Error('bad-output')
+  return m[1].trim()
+}
+
+export function parseCandidates(text: string): string[] {
+  const inner = extract(text, 'CANDIDATES')
+  const lines = inner.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0)
+  if (lines.length === 0) throw new Error('bad-output')
+  return lines
+}
+export function parseCheck(text: string): string {
+  return extract(text, 'CHECK')
+}
+export function parseCase(text: string): string {
+  return extract(text, 'CASE')
+}
+
+/** 子进程注入点：默认 node:child_process.spawn，测试注入 fake */
+type SpawnFn = (cmd: string, args: string[], opts: { shell: boolean }) => any
+const defaultSpawn: SpawnFn = (cmd, args, opts) => spawn(cmd, args, opts)
+
+export async function runClaude(prompt: string, config: AppConfig, spawnImpl: SpawnFn = defaultSpawn): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    let child: any
+    try {
+      const args = ['-p', '--output-format', 'text', ...(config.claudeModel ? ['--model', config.claudeModel] : [])]
+      child = spawnImpl('claude', args, { shell: process.platform === 'win32' })
+    } catch (e) {
+      reject(new Error('cli-missing'))
+      return
+    }
+
+    let out = ''
+    let settled = false
+    const fail = (code: string) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      reject(new Error(code))
+    }
+    const done = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(out)
+    }
+
+    const timer = setTimeout(() => {
+      try { child?.kill() } catch { /* 忽略 */ }
+      fail('timeout')
+    }, config.aiTimeoutSec * 1000)
+
+    child.on?.('error', (err: NodeJS.ErrnoException) => fail(err?.code === 'ENOENT' ? 'cli-missing' : 'cli-missing'))
+    child.stdout?.on('data', (d: Buffer) => { out += d.toString('utf8') })
+    child.stderr?.on('data', () => { /* 记录不中断 */ })
+    child.on?.('close', () => done())
+
+    child.stdin?.write(prompt, 'utf8')
+    child.stdin?.end()
+  })
+}
+
+/** 纠偏案例编号：现有最大 #案例N，caseMd 标题号 ≤ N 时改写为 N+1 */
+function renumberCase(caseMd: string, existing: string): string {
+  const nums = [...existing.matchAll(/#案例(\d+)/g)].map((m) => Number(m[1]))
+  const max = nums.length > 0 ? Math.max(...nums) : 0
+  return caseMd.replace(/(#案例)(\d+)/g, (_all, head: string, n: string) =>
+    Number(n) <= max ? `${head}${max + 1}` : `${head}${n}`,
+  )
+}
+
+export interface AiDeps {
+  runClaude?: (prompt: string, config: AppConfig) => Promise<string>
+}
+
+export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
+  const router = Router()
+  const runner = deps.runClaude ?? ((p: string, c: AppConfig) => runClaude(p, c))
+  const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex')
+
+  router.post('/api/ai', async (req, res) => {
+    try {
+      const { action, blockMarkdown, targetText } = req.body as { action?: AiAction; blockMarkdown?: string; targetText?: string }
+      if (!action || !INSTRUCTIONS[action] || typeof blockMarkdown !== 'string' || typeof targetText !== 'string') {
+        res.status(400).json({ ok: false, error: '参数不完整' })
+        return
+      }
+      // 四层 context：读 vault 文件
+      const [method, meta, std, tpl] = await Promise.all(
+        CONTEXT_FILES.map((f) => readFile(join(config.vaultRoot, f), 'utf8')),
+      )
+      const ctx: PromptCtx = { blockMarkdown, targetText }
+      if (action === 'archive') {
+        const cases = await readFile(join(config.vaultRoot, CASES_REL), 'utf8')
+        const blocks = cases.split(/\n(?=### #案例)/)
+        ctx.caseSample = blocks.filter((b) => b.includes('### #案例')).slice(-1)[0] ?? cases.slice(-2000)
+      }
+      const prompt = buildPrompt({ methodology: method + '\n' + meta, style: std + '\n' + tpl }, action, ctx)
+      const raw = await runner(prompt, config)
+
+      if (action === 'reason') res.json({ ok: true, candidates: parseCandidates(raw) })
+      else if (action === 'check') res.json({ ok: true, check: parseCheck(raw) })
+      else res.json({ ok: true, caseMd: parseCase(raw) })
+    } catch (e) {
+      const msg = (e as Error).message
+      // 预期降级：cli-missing / timeout / bad-output —— 200 + ok:false，前端统一提示
+      if (msg === 'cli-missing' || msg === 'timeout' || msg === 'bad-output') {
+        res.json({ ok: false, error: msg })
+        return
+      }
+      console.error('[ai] 内部错误:', e)
+      res.status(500).json({ ok: false, error: 'internal' })
+    }
+  })
+
+  router.post('/api/archive', async (req, res) => {
+    try {
+      const { caseMd, baseHash } = req.body as { caseMd?: string; baseHash?: string }
+      if (typeof caseMd !== 'string' || caseMd.trim().length === 0) {
+        res.status(400).json({ ok: false, error: 'caseMd 为空' })
+        return
+      }
+      const abs = join(config.vaultRoot, CASES_REL)
+      const disk = await readFile(abs, 'utf8')
+      if (typeof baseHash === 'string' && sha(disk) !== baseHash) {
+        res.status(409).json({ ok: false, error: 'conflict' })
+        return
+      }
+      const fixed = renumberCase(caseMd.trim(), disk)
+      const next = (disk.endsWith('\n') ? disk : disk + '\n') + '\n' + fixed + '\n'
+      await writeFile(abs, next, 'utf8')
+      res.json({ ok: true, hash: sha(next) })
+    } catch (e) {
+      console.error('[archive] 内部错误:', e)
+      res.status(500).json({ ok: false, error: 'internal' })
+    }
+  })
+
+  return router
+}
