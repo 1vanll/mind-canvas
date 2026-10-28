@@ -4,7 +4,7 @@
 import { create } from 'zustand'
 import { api, ApiError } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult } from './lib/tree'
-import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo } from './lib/lineOps'
+import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, appendTreeBlock } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -72,6 +72,7 @@ interface AppState {
   toggleTodoNode(id: string): void
   nextTodo(): void
   addRoot(text: string): void
+  convertSelectionToTree(text: string): void
   blockMarkdownOf(nodeId: string): string
   aiReason(nodeId: string): Promise<void>
   aiCheck(nodeId: string): Promise<void>
@@ -278,6 +279,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ lines: nextPr.lines, pr: nextPr, dirty: true, error: null })
     const created = nextPr.blocks.flatMap((b) => b.nodes).find((n) => n.text === t)
     if (created) set({ selectedId: created.id, focusRequest: get().focusRequest + 1 })
+    void get().save()
+  },
+
+  /** Markdown 选区 → 另一棵树（追加到文末，保留原文）；转换后回画布并选中新根 */
+  convertSelectionToTree(text) {
+    const { pr } = get()
+    if (!pr || !text.trim()) return
+    const lines = appendTreeBlock(pr.lines, pr.eol, text)
+    if (lines.length === pr.lines.length) return
+    const nextPr = parseMd(serializeMd(pr, lines))
+    set({ lines: nextPr.lines, pr: nextPr, dirty: true, docVersion: get().docVersion + 1, view: 'canvas', error: null })
+    const lastBlock = nextPr.blocks[nextPr.blocks.length - 1]
+    const rootId = lastBlock?.roots[0]
+    if (rootId) set({ selectedId: rootId, focusRequest: get().focusRequest + 1 })
     void get().save()
   },
 

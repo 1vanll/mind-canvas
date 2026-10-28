@@ -247,6 +247,19 @@ button.no { border-color: rgba(255, 120, 120, 0.4); background: rgba(255, 120, 1
 }
 .newf-err { color: #e8909a; font-size: 12px; }
 
+/* Markdown 选区右键菜单 */
+.sel-menu {
+  position: fixed; z-index: 120; min-width: 240px; background: #22252c;
+  border: 1px solid rgba(155, 89, 182, 0.5); border-radius: 9px; padding: 6px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), 0 0 16px rgba(155, 89, 182, 0.2);
+}
+.sel-menu-title { color: var(--dim); font-size: 10.5px; padding: 4px 8px 6px; }
+.sel-menu button {
+  display: block; width: 100%; text-align: left; border: none; background: none;
+  color: var(--txt); padding: 7px 9px; border-radius: 7px; font-size: 12.5px; cursor: pointer;
+}
+.sel-menu button:hover { background: rgba(155, 89, 182, 0.18); color: #cfa8e3; }
+
 /* 空白文档 → 创建根结点 */
 .new-root-box {
   width: 520px; background: rgba(26, 29, 33, 0.9); border: 1px solid rgba(255, 255, 255, 0.1);
