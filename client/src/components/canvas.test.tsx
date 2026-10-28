@@ -10,6 +10,7 @@ import raw from '../lib/fixtures/sample.md?raw'
 afterEach(cleanup)
 
 beforeEach(() => {
+  localStorage.clear()
   const pr = parseMd(raw)
   useAppStore.setState({
     pr, lines: pr.lines, filePath: 'fixture.md', hash: 'h', dirty: false,
@@ -49,19 +50,34 @@ describe('Canvas 渲染', () => {
     expect(screen.getByText(/第 1 页：示例计划树/)).toBeTruthy()
   })
 
-  it('从卡片拖动整棵树：超过阈值才平移，拖动后的 click 不进入编辑', async () => {
+  it('从卡片拖动：只移动这张卡所在的树，不影响其他树与画布平移', async () => {
+    render(<Canvas />)
+    const inner = document.querySelector('.canvas-inner') as HTMLElement
+    const card0 = document.querySelector('.card[data-node-id^="0:"]') as HTMLElement
+    const card1 = document.querySelector('.card[data-node-id^="1:"]') as HTMLElement
+    const top0 = parseFloat(card0.style.top)
+    const top1 = parseFloat(card1.style.top)
+
+    fireEvent.mouseDown(card0, { clientX: 10, clientY: 10 })
+    fireEvent.mouseMove(card0, { clientX: 10, clientY: 110 })
+    await waitFor(() => expect(parseFloat(card0.style.top)).toBeCloseTo(top0 + 100, 0))
+    fireEvent.mouseUp(document.querySelector('.canvas-viewport')!)
+
+    expect(parseFloat(card1.style.top)).toBeCloseTo(top1, 0) // 另一棵树没动
+    expect(inner.style.transform).toContain('translate(0px, 0px)') // 画布没整体平移
+    const saved = JSON.parse(localStorage.getItem('td:blockOffsets:fixture.md')!)
+    expect(saved['0'].y).toBeCloseTo(100, 0)
+    fireEvent.click(card0)
+    expect(document.querySelector('.card-edit')).toBeNull() // 拖动后不误触编辑
+  })
+
+  it('从空白拖动：平移整个画布', async () => {
     render(<Canvas />)
     const vp = document.querySelector('.canvas-viewport') as HTMLElement
     const inner = document.querySelector('.canvas-inner') as HTMLElement
-    const card = document.querySelector('.card') as HTMLElement
-
-    fireEvent.mouseDown(card, { clientX: 10, clientY: 10 })
+    fireEvent.mouseDown(vp, { clientX: 10, clientY: 10 })
     fireEvent.mouseMove(vp, { clientX: 10, clientY: 110 })
     await waitFor(() => expect(inner.style.transform).toContain('translate(0px, 100px)'))
-    fireEvent.mouseUp(vp)
-
-    fireEvent.click(card)
-    expect(document.querySelector('.card-edit')).toBeNull() // 拖动后不误触编辑
   })
 
   it('滚轮默认上下平移；Ctrl+滚轮才缩放', async () => {

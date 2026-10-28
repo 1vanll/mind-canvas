@@ -9,14 +9,34 @@ import Card from './Card'
 import Edges, { type EdgeSpec } from './Edges'
 
 export default function Canvas() {
-  const { pr, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling } = useAppStore()
+  const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling } = useAppStore()
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
+  // 每棵树（shell 块）独立偏移；按文件持久化到 localStorage，不写进 .md
+  const [blockOffsets, setBlockOffsets] = useState<Record<number, { x: number; y: number }>>({})
   const dragRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null)
+  const dragBlockRef = useRef<number | null>(null)
+  const blockStartRef = useRef({ x: 0, y: 0 })
   const movedRef = useRef(false)
   const viewportRef = useRef<HTMLDivElement>(null)
   const positionsRef = useRef<Map<string, PositionedNode>>(new Map())
   const labels = useMemo(() => (pr ? nodeLabels(pr) : new Map<string, string>()), [pr])
+
+  const offsetsKey = (path: string) => `td:blockOffsets:${path}`
+  const persistOffsets = (path: string, value: Record<number, { x: number; y: number }>) => {
+    try { localStorage.setItem(offsetsKey(path), JSON.stringify(value)) } catch { /* 忽略 */ }
+  }
+
+  // 切换文件：载入该文件的独立树位置
+  useEffect(() => {
+    if (!filePath) { setBlockOffsets({}); return }
+    try {
+      const raw = localStorage.getItem(offsetsKey(filePath))
+      setBlockOffsets(raw ? JSON.parse(raw) : {})
+    } catch {
+      setBlockOffsets({})
+    }
+  }, [filePath])
 
   // 画布挂载即接管键盘，思考时无需先用鼠标点空白
   useEffect(() => { viewportRef.current?.focus() }, [])
@@ -63,7 +83,8 @@ export default function Canvas() {
         }
       }
       const positions = layoutGraph(items, edges, dir, align)
-      const posMap = Object.fromEntries(positions.map((p) => [p.id, p]))
+      const off = blockOffsets[block.blockIndex] ?? { x: 0, y: 0 }
+      const posMap = Object.fromEntries(positions.map((p) => [p.id, { ...p, x: p.x + off.x, y: p.y + off.y }]))
 
       // 块标题：块围栏上方最近的标题
       const heading = [...pr.headings].reverse().find((h) => h.line < block.startLine)
@@ -71,7 +92,7 @@ export default function Canvas() {
       const h = Math.max(...positions.map((p) => p.y + p.h), 100)
       return { block, visible, posMap, edges, positions, heading: heading?.text, w, h }
     })
-  }, [pr, dir, align, collapsed])
+  }, [pr, dir, align, collapsed, blockOffsets])
 
   if (!pr) return null
   const totalH = blocksLayout.reduce((acc, b) => acc + b.h + 80, 40)
@@ -134,6 +155,14 @@ export default function Canvas() {
         const target = e.target as HTMLElement
         // 输入/按钮/链接/弹窗内不启动拖动
         if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu')) return
+        const card = target.closest('.card') as HTMLElement | null
+        if (card) {
+          const bi = Number((card.getAttribute('data-node-id') ?? '').split(':')[0])
+          dragBlockRef.current = Number.isFinite(bi) ? bi : null
+          blockStartRef.current = blockOffsets[bi] ?? { x: 0, y: 0 }
+        } else {
+          dragBlockRef.current = null
+        }
         dragRef.current = { sx: e.clientX, sy: e.clientY, px: pan.x, py: pan.y }
         movedRef.current = false
         e.preventDefault() // 拖动时避免选中文字
@@ -145,10 +174,19 @@ export default function Canvas() {
         const dy = e.clientY - d.sy
         if (!movedRef.current && Math.hypot(dx, dy) < 3) return
         movedRef.current = true
-        setPan({ x: d.px + dx, y: d.py + dy })
+        if (dragBlockRef.current !== null) {
+          // 拖卡片：只移动这张卡所在的树
+          const bi = dragBlockRef.current
+          const next = { ...blockOffsets, [bi]: { x: blockStartRef.current.x + dx, y: blockStartRef.current.y + dy } }
+          setBlockOffsets(next)
+          if (filePath) persistOffsets(filePath, next)
+        } else {
+          // 拖空白：平移整个画布
+          setPan({ x: d.px + dx, y: d.py + dy })
+        }
       }}
-      onMouseUp={() => (dragRef.current = null)}
-      onMouseLeave={() => (dragRef.current = null)}
+      onMouseUp={() => { dragRef.current = null; dragBlockRef.current = null }}
+      onMouseLeave={() => { dragRef.current = null; dragBlockRef.current = null }}
       onClickCapture={(e) => {
         // 刚刚是拖动：抑制这次 click（否则会误进入卡片编辑）
         if (movedRef.current) {
@@ -186,7 +224,17 @@ export default function Canvas() {
           </div>
         ))}
       </div>
-      <div className="zoom-hint">滚轮上下平移 · Ctrl+滚轮缩放 {Math.round(zoom * 100)}% · 拖拽平移 · Tab 子卡 · Enter 兄弟</div>
+      <div className="zoom-hint">滚轮上下平移 · Ctrl+滚轮缩放 {Math.round(zoom * 100)}% · 拖空白平移画布 · 拖卡片移动该树 · Tab 子卡 · Enter 兄弟</div>
+      <button
+        className="reset-pos-btn"
+        onClick={() => {
+          setBlockOffsets({})
+          if (filePath) persistOffsets(filePath, {})
+        }}
+        title="把当前文件里所有被拖动的树恢复到自动布局位置"
+      >
+        重置树位置
+      </button>
     </div>
   )
 }
