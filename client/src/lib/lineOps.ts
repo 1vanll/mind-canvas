@@ -1,0 +1,137 @@
+// 行操作：所有编辑都作用于文件行数组（唯一事实），返回新数组（不可变）。
+// 约定见 spec 决策表：插入=末子+└─+修正原末子└→├；删除=整子树+续行；候选=❓行首，采纳=去❓+行尾✦。
+
+import type { ParseResult, TreeNode } from './tree'
+import { getNode } from './tree'
+
+export type ForkType = '等价转换' | '分类讨论' | '剪枝'
+
+const UNIT_PIPE = '│  ' // 有弟妹的层级单位
+const UNIT_SPACE = '   ' // └─（末子）之下的层级单位
+
+function nodeOf(pr: ParseResult, nodeId: string): TreeNode {
+  const n = getNode(pr, nodeId)
+  if (!n) throw new Error(`结点不存在：${nodeId}`)
+  return n
+}
+
+/** 结点子树覆盖的行号集合（主行+续行+全部后代） */
+function subtreeLineIndexes(pr: ParseResult, node: TreeNode): number[] {
+  const idx = [node.lineIndex, ...node.contLines]
+  for (const cid of node.children) idx.push(...subtreeLineIndexes(pr, nodeOf(pr, cid)))
+  return idx
+}
+
+/** 结点子树的最后一行 +1 = 子代插入点 */
+function insertPoint(pr: ParseResult, node: TreeNode): number {
+  return Math.max(...subtreeLineIndexes(pr, node)) + 1
+}
+
+/** 新子行的树符前缀：各级单位 = 祖先（含本结点）是否末子 → │ 或 空格 */
+function childPrefix(pr: ParseResult, node: TreeNode): string {
+  if (node.depth < 0) return '' // 根的子代无前缀
+  // 收集从根到本结点的链
+  const chain: TreeNode[] = []
+  let cur: TreeNode | undefined = node
+  while (cur && cur.depth >= 0) {
+    chain.unshift(cur)
+    cur = cur.parent ? nodeOf(pr, cur.parent) : undefined
+  }
+  // 每一级的单位由「该级结点是否为其父的末子」决定
+  return chain
+    .map((n) => {
+      const parent = n.parent ? nodeOf(pr, n.parent) : undefined
+      const isLast = parent ? parent.children[parent.children.length - 1] === n.id : true
+      return isLast ? UNIT_SPACE : UNIT_PIPE
+    })
+    .join('')
+}
+
+/** 原末子的 └ 修正为 ├ */
+function fixPrevLastChild(lines: string[], pr: ParseResult, node: TreeNode): string[] {
+  if (node.children.length === 0) return lines
+  const lastChild = nodeOf(pr, node.children[node.children.length - 1])
+  const i = lastChild.lineIndex
+  const out = lines.slice()
+  out[i] = out[i].replace('└', '├')
+  return out
+}
+
+export function insertChild(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType): string[] {
+  const node = nodeOf(pr, nodeId)
+  let out = fixPrevLastChild(lines, pr, node)
+  const prefix = childPrefix(pr, node)
+  const at = insertPoint(pr, node)
+  const newLines = fork ? [`${prefix}↓ ${fork}`, `${prefix}└─ ${text}`] : [`${prefix}└─ ${text}`]
+  out.splice(at, 0, ...newLines)
+  return out
+}
+
+export function insertCandidates(lines: string[], pr: ParseResult, nodeId: string, texts: string[]): string[] {
+  const node = nodeOf(pr, nodeId)
+  let out = fixPrevLastChild(lines, pr, node)
+  const prefix = childPrefix(pr, node)
+  const at = insertPoint(pr, node)
+  out.splice(at, 0, ...texts.map((t) => `${prefix}└─ ❓ ${t}`))
+  return out
+}
+
+export function updateNodeText(lines: string[], pr: ParseResult, nodeId: string, text: string): string[] {
+  const node = nodeOf(pr, nodeId)
+  const out = lines.slice()
+  const old = out[node.lineIndex]
+  // 保留行尾标记
+  const keepAi = node.flags.aiOrigin ? ' ✦' : ''
+  const keepCtrl = node.flags.controllable ? ' ✓可控' : ''
+  const m = /^([\s│　]*[├└][─—━]+)(\s?)(.*)$/.exec(old)
+  out[node.lineIndex] = m
+    ? `${m[1]} ${text}${keepAi}${keepCtrl}`
+    : `${text}${keepAi}${keepCtrl}` // 根行无树符
+  return out
+}
+
+export function deleteSubtree(lines: string[], pr: ParseResult, nodeId: string): { lines: string[]; removed: number } {
+  const node = nodeOf(pr, nodeId)
+  const idx = new Set(subtreeLineIndexes(pr, node))
+  // 该结点专属的 ↓ 标签行（紧邻上方）一并删除
+  const labelLine = node.lineIndex - 1
+  if (labelLine >= 0 && /^[\s│　]*↓/.test(lines[labelLine])) idx.add(labelLine)
+  const out = lines.filter((_, i) => !idx.has(i))
+  return { lines: out, removed: idx.size }
+}
+
+export function adoptCandidate(lines: string[], pr: ParseResult, nodeId: string): string[] {
+  const node = nodeOf(pr, nodeId)
+  const out = lines.slice()
+  const line = out[node.lineIndex]
+  const at = line.indexOf('❓')
+  if (at < 0) return out
+  out[node.lineIndex] = line.slice(0, at) + line.slice(at).replace(/^❓\s*/, '') + ' ✦'
+  return out
+}
+
+export function rejectCandidate(lines: string[], pr: ParseResult, nodeId: string): string[] {
+  const node = nodeOf(pr, nodeId)
+  const out = lines.slice()
+  out.splice(node.lineIndex, 1)
+  return out
+}
+
+export function toggleControllable(lines: string[], pr: ParseResult, nodeId: string): string[] {
+  const node = nodeOf(pr, nodeId)
+  const out = lines.slice()
+  const i = node.lineIndex
+  if (node.flags.controllable) {
+    out[i] = out[i].replace(/\s*✓可控\s*$/, '')
+  } else {
+    out[i] = out[i].replace(/\s*$/, '') + ' ✓可控'
+  }
+  return out
+}
+
+/** 子树片段（供归档预览与 ❓ 门禁检查） */
+export function subtreeMarkdown(lines: string[], pr: ParseResult, nodeId: string): string {
+  const node = nodeOf(pr, nodeId)
+  const idx = subtreeLineIndexes(pr, node).sort((a, b) => a - b)
+  return idx.map((i) => lines[i]).join('\n')
+}
