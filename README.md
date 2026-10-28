@@ -75,7 +75,7 @@ npm start          # 生产模式（仅 127.0.0.1:5170 托管 dist）
 npx tsx scripts/e2e.ts   # 真实环境验收（需先起 server；会调用真实 claude CLI）
 ```
 
-架构与决策见 `docs/superpowers/specs/`；实施计划见 `docs/superpowers/plans/`。
+架构与决策见 `docs/superpowers/specs/`；实施计划见 `docs/superpowers/plans/`；未实现功能与优先级见 `docs/roadmap-未实现功能.md`。
 
 ## 二期候选（明确不做进 v1）
 
