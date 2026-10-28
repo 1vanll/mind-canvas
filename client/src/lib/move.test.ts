@@ -1,0 +1,101 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { parseMd, serializeMd, type ParseResult } from './tree'
+import { moveNode, nodeLabels } from './lineOps'
+
+const raw = readFileSync(new URL('./fixtures/sample.md', import.meta.url), 'utf8')
+const apply = (pr: ParseResult, lines: string[]) => parseMd(serializeMd(pr, lines))
+const byText = (pr: ParseResult, part: string) => {
+  for (const b of pr.blocks) {
+    const n = b.nodes.find((x) => x.text.includes(part))
+    if (n) return n
+  }
+  throw new Error('not found ' + part)
+}
+
+describe('nodeLabels 编号', () => {
+  it('根 L0，一级 L1-a/b，二级 L2-a…', () => {
+    const pr = parseMd(raw)
+    const labels = nodeLabels(pr)
+    expect(labels.get(byText(pr, '「新功能上线计划」').id)).toBe('L0')
+    expect(labels.get(byText(pr, '「方案 A」').id)).toBe('L1-a')
+    expect(labels.get(byText(pr, '「方案 B」').id)).toBe('L1-b')
+    expect(labels.get(byText(pr, '对这件事要不要做').id)).toBe('L2-a')
+  })
+})
+
+describe('moveNode 同层排序', () => {
+  it('把「方案 B」移到「方案 A」左边', () => {
+    const pr = parseMd(raw)
+    const a = byText(pr, '「方案 A」')
+    const b = byText(pr, '「方案 B」')
+    const lines = moveNode(pr.lines, pr, b.id, a.id)
+    const pr2 = apply(pr, lines)
+
+    const nodes = pr2.blocks[0].nodes
+    const a2 = nodes.find((n) => n.text.includes('「方案 A」'))!
+    const b2 = nodes.find((n) => n.text.includes('「方案 B」'))!
+    expect(b2.depth).toBe(0)
+    expect(b2.parent).toBe(a2.parent)
+    expect(b2.lineIndex).toBeLessThan(a2.lineIndex)
+    // 末子树符归一化
+    const root = nodes.find((n) => n.text.includes('「新功能上线计划」'))!
+    expect(root.children[0]).toBe(b2.id)
+    expect(root.children[root.children.length - 1]).toBe(a2.id)
+  })
+})
+
+describe('moveNode 上一层 / 下一层', () => {
+  it('上一层：子结点移到父结点左边 → 变成父结点的兄弟', () => {
+    const pr = parseMd(raw)
+    const child = byText(pr, '2）意识到，没有认识到要做的事') // depth 2
+    const parent = byText(pr, '对这件事要不要做') // depth 1
+    const lines = moveNode(pr.lines, pr, child.id, parent.id)
+    const pr2 = apply(pr, lines)
+    const moved = byText(pr2, '2）意识到')
+    expect(moved.depth).toBe(1)
+    expect(moved.parent).toBe(byText(pr2, '「方案 A」').id)
+  })
+
+  it('下一层：结点移到下一层的某个结点左边 → 成为其兄弟', () => {
+    const pr = parseMd(raw)
+    const node = byText(pr, '1）没有意识到的事') // depth 2
+    const target = byText(pr, '❓ 候选') // depth 3，兄弟的孩子
+    const lines = moveNode(pr.lines, pr, node.id, target.id)
+    const pr2 = apply(pr, lines)
+    const moved = byText(pr2, '1）没有意识到')
+    expect(moved.depth).toBe(3)
+    expect(moved.parent).toBe(byText(pr2, '2）意识到').id)
+  })
+})
+
+describe('moveNode 边界', () => {
+  it('不能移进自己的子树', () => {
+    const pr = parseMd(raw)
+    const node = byText(pr, '对这件事要不要做')
+    const descendant = byText(pr, '1）没有意识到的事')
+    expect(() => moveNode(pr.lines, pr, node.id, descendant.id)).toThrow()
+  })
+
+  it('targetId=null：作为根追加到块末', () => {
+    const pr = parseMd(raw)
+    const node = byText(pr, '2）意识到，没有认识到要做的事')
+    const before = pr.blocks[0].roots.length
+    const lines = moveNode(pr.lines, pr, node.id, null)
+    const pr2 = apply(pr, lines)
+    expect(pr2.blocks[0].roots.length).toBe(before + 1)
+    expect(pr2.blocks[0].roots.some((id) => pr2.blocks[0].nodes.find((n) => n.id === id)?.text.includes('2）意识到'))).toBe(true)
+  })
+
+  it('移动保留子树与续行', () => {
+    const pr = parseMd(raw)
+    const node = byText(pr, '2）意识到，没有认识到要做的事')
+    const target = byText(pr, '「有明确的判断」做不做')
+    const lines = moveNode(pr.lines, pr, node.id, target.id)
+    const pr2 = apply(pr, lines)
+    const moved = byText(pr2, '2）意识到')
+    // 原子结点（检查清单 / ❓ 候选）跟着走
+    expect(moved.children.length).toBe(2)
+    expect(byText(pr2, '检查清单').parent).toBe(moved.id)
+  })
+})

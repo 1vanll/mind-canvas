@@ -248,6 +248,119 @@ export function appendTreeSpecBlock(lines: string[], body: string[]): string[] {
   return out
 }
 
+/** 结点编号：L0（单根）/ L0-a、L1-a、L1-b…（按层内文档顺序） */
+export function nodeLabels(pr: ParseResult): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const b of pr.blocks) {
+    // 每个树块内部独立编号：单根 L0；多根 L0-a/b…
+    const counts = new Map<number, number>()
+    for (const n of b.nodes) counts.set(n.depth, (counts.get(n.depth) ?? 0) + 1)
+    const idx = new Map<number, number>()
+    for (const n of [...b.nodes].sort((a, c) => a.lineIndex - c.lineIndex)) {
+      const k = idx.get(n.depth) ?? 0
+      idx.set(n.depth, k + 1)
+      const letter = k < 26 ? String.fromCharCode(97 + k) : String(k + 1)
+      const level = n.depth + 1
+      out.set(n.id, level === 0 ? (counts.get(n.depth) === 1 ? 'L0' : `L0-${letter}`) : `L${level}-${letter}`)
+    }
+  }
+  return out
+}
+
+/** 该结点专属的 ↓ 标签行（紧邻上方） */
+function labelLineOf(pr: ParseResult, node: TreeNode): number {
+  const i = node.lineIndex - 1
+  if (i >= 0 && /^[\s│　]*↓/.test(pr.lines[i])) return i
+  return -1
+}
+
+interface Subtree {
+  text: string
+  cont: string[]
+  label?: string
+  children: Subtree[]
+}
+
+function stripTreePrefix(line: string): string {
+  return line.replace(/^[\s│　]+/, '')
+}
+
+function extractSubtree(pr: ParseResult, node: TreeNode): Subtree {
+  const li = labelLineOf(pr, node)
+  return {
+    text: node.text,
+    cont: node.contLines.map((i) => stripTreePrefix(pr.lines[i])),
+    label: li >= 0 ? stripTreePrefix(pr.lines[li]) : undefined,
+    children: node.children.map((cid) => extractSubtree(pr, nodeOf(pr, cid))),
+  }
+}
+
+function renderSubtree(sub: Subtree, prefix: string, isLast: boolean, isRoot: boolean, out: string[]): void {
+  if (sub.label) out.push(prefix + sub.label)
+  out.push(isRoot ? sub.text : `${prefix}${isLast ? '└─' : '├─'} ${sub.text}`)
+  const base = isRoot ? '' : prefix + (isLast ? '   ' : '│  ')
+  for (const c of sub.cont) out.push(`${base}   ${c}`)
+  sub.children.forEach((ch, i) => renderSubtree(ch, base, i === sub.children.length - 1, false, out))
+}
+
+function isDescendant(pr: ParseResult, ancestorId: string, id: string): boolean {
+  let cur = getNode(pr, id)
+  while (cur?.parent) {
+    if (cur.parent === ancestorId) return true
+    cur = getNode(pr, cur.parent)
+  }
+  return false
+}
+
+export function isDescendantOf(pr: ParseResult, ancestorId: string, id: string): boolean {
+  return isDescendant(pr, ancestorId, id)
+}
+
+/**
+ * 移动结点：targetId 为空 → 作为根追加到块末；否则插入到 target 左边（target 的父 = 新父）。
+ * 上一层/同层/下一层只是 target 的选择范围，最终都由 target 的层级决定新深度。
+ */
+export function moveNode(lines: string[], pr: ParseResult, nodeId: string, targetId: string | null): string[] {
+  const node = nodeOf(pr, nodeId)
+  const target = targetId ? nodeOf(pr, targetId) : null
+  if (target && (target.id === node.id || isDescendant(pr, node.id, target.id))) {
+    throw new Error('不能移动到自身或自己的子树内')
+  }
+
+  const block = pr.blocks[node.blockIndex]
+  const sub = extractSubtree(pr, node)
+  const start = labelLineOf(pr, node) >= 0 ? labelLineOf(pr, node) : node.lineIndex
+  const end = Math.max(...subtreeLineIndexes(pr, node))
+
+  let insertAt: number
+  let isRoot: boolean
+  if (target) {
+    const targetLabel = labelLineOf(pr, target)
+    insertAt = targetLabel >= 0 ? targetLabel : target.lineIndex
+    isRoot = target.depth < 0
+  } else {
+    insertAt = block.endLine
+    isRoot = true
+  }
+
+  if (insertAt >= start && insertAt <= end) throw new Error('不能移动到自身子树内')
+  const removed = end - start + 1
+  if (insertAt > start) insertAt -= removed
+
+  const out = lines.slice()
+  out.splice(start, removed)
+
+  const prefix = isRoot
+    ? ''
+    : target?.parent
+      ? childPrefix(pr, nodeOf(pr, target.parent))
+      : ''
+  const rendered: string[] = []
+  renderSubtree(sub, prefix, false, isRoot, rendered)
+  out.splice(insertAt, 0, ...rendered)
+  return normalizeGlyphs(out, pr.eol)
+}
+
 /** 子树片段（供归档预览与 ❓ 门禁检查） */
 export function subtreeMarkdown(lines: string[], pr: ParseResult, nodeId: string): string {
   const node = nodeOf(pr, nodeId)

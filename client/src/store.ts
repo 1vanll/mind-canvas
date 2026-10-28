@@ -4,7 +4,7 @@
 import { create } from 'zustand'
 import { api, ApiError, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult } from './lib/tree'
-import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock } from './lib/lineOps'
+import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -72,6 +72,7 @@ interface AppState {
   cancelAdd(): void
   submitAdd(text: string, fork?: import('./lib/lineOps').ForkType): void
   toggleTodoNode(id: string): void
+  moveNodeTo(nodeId: string, targetId: string | null): void
   nextTodo(): void
   addRoot(text: string): void
   aiStructureSelection(text: string): Promise<void>
@@ -260,6 +261,22 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   toggleTodoNode(id) {
     get().applyLines((l, p) => toggleTodo(l, p, id), { autosave: true })
+  },
+
+  /** 移动结点：targetId=null → 作为根追加；否则移到 target 左边 */
+  moveNodeTo(nodeId, targetId) {
+    const { pr } = get()
+    const node = pr && getNode(pr, nodeId)
+    if (!node) return
+    const text = node.text
+    try {
+      get().applyLines((l, p) => moveNode(l, p, nodeId, targetId), { autosave: true })
+    } catch (e) {
+      set({ error: `move:${(e as Error).message}` })
+      return
+    }
+    const moved = get().pr?.blocks.flatMap((b) => b.nodes).find((n) => n.text === text)
+    if (moved) set({ selectedId: moved.id, focusRequest: get().focusRequest + 1 })
   },
 
   nextTodo() {

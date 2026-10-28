@@ -1,7 +1,7 @@
 // 卡片：一个推理步骤。
 // 交互：hover 显示「+」（加分叉）与「✕」（删除整子树，需确认）；点文本就地编辑（保留行尾标记）；
 // 角标 ✓ 切换可控环节；折叠钮收起/展开子树。
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
 import { useAppStore, focusCanvas } from '../store'
@@ -9,6 +9,7 @@ import { updateNodeText, deleteSubtree, toggleControllable } from '../lib/lineOp
 import PlusMenu from './PlusMenu'
 import InlineAdd from './InlineAdd'
 import ConfirmDialog from './ConfirmDialog'
+import MoveNodeDialog from './MoveNodeDialog'
 
 export default function Card({
   node,
@@ -27,7 +28,16 @@ export default function Card({
   const [menuOpen, setMenuOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
+  const [moveOpen, setMoveOpen] = useState(false)
+  const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null)
   const isAdding = addingTo?.anchorId === node.id
+
+  useEffect(() => {
+    if (!ctx) return
+    const close = () => setCtx(null)
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [ctx])
 
   const f = node.flags
   const cls = [
@@ -47,7 +57,17 @@ export default function Card({
     .trim()
 
   return (
-    <div className={cls} style={{ left: pos.x, top: pos.y, width: pos.w, minHeight: pos.h }} data-node-id={node.id}>
+    <div
+      className={cls}
+      style={{ left: pos.x, top: pos.y, width: pos.w, minHeight: pos.h }}
+      data-node-id={node.id}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        setSelectedId(node.id)
+        setCtx({ x: e.clientX, y: e.clientY })
+      }}
+    >
       <div className="card-tools">
         <button className="tool-btn todo" title="标记/取消 待续" onClick={() => toggleTodoNode(node.id)}>★</button>
         <button className="tool-btn toggle-ctrl" title="标记/取消 可控环节" onClick={() => applyLines((l, pr) => toggleControllable(l, pr, node.id), { autosave: true })}>✓</button>
@@ -103,6 +123,17 @@ export default function Card({
           onCancel={() => setConfirmDel(false)}
         />
       )}
+
+      {ctx && !moveOpen && (
+        <div
+          className="card-ctx-menu"
+          style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: Math.min(ctx.y, window.innerHeight - 120) }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <button onClick={() => { setCtx(null); setMoveOpen(true) }}>↕ 调整位置…</button>
+        </div>
+      )}
+      {moveOpen && <MoveNodeDialog nodeId={node.id} onClose={() => setMoveOpen(false)} />}
     </div>
   )
 }
