@@ -81,6 +81,48 @@ describe('aiCheck 流', () => {
     expect(s.checkDraft).toBeNull()
   })
 
+  it('多行检验采纳：只新增 1 个结点，其余行成为续行，不产生伪根', async () => {
+    const target = nodeOf('检查清单')
+    const rootsBefore = useAppStore.getState().pr!.blocks[0].roots.length
+    const nodesBefore = useAppStore.getState().pr!.blocks[0].nodes.length
+    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: true, check: '第一行结论\n第二行理由\n→ 第三行证据' })))
+    await useAppStore.getState().aiCheck(target.id)
+    useAppStore.getState().adoptCheck()
+
+    const s = useAppStore.getState()
+    expect(s.pr!.blocks[0].roots.length).toBe(rootsBefore)
+    expect(s.pr!.blocks[0].nodes.length).toBe(nodesBefore + 1)
+    const note = s.pr!.blocks[0].nodes.find((n) => n.text.includes('⚠ 第一行结论'))!
+    expect(note).toBeTruthy()
+    expect(note.contLines.length).toBe(2)
+  })
+
+  it('AI 返回前切换文件：结果丢弃，不写入新文件', async () => {
+    let resolveAi!: (v: Response) => void
+    const aiPromise = new Promise<Response>((r) => { resolveAi = r })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/api/file?')) {
+        const p = decodeURIComponent(url.split('path=')[1])
+        return jsonRes({ content: p === 'A.md' ? raw : '# B 文件\n', hash: 'h' })
+      }
+      if (url.includes('/api/ai')) return aiPromise
+      return jsonRes({ ok: true })
+    }))
+
+    await useAppStore.getState().openFile('A.md')
+    const target = nodeOf('检查清单')
+    const pending = useAppStore.getState().aiReason(target.id)
+    await useAppStore.getState().openFile('B.md') // 等待期间切文件
+
+    resolveAi(jsonRes({ ok: true, candidates: ['跨文件候选'] }))
+    await pending
+
+    const s = useAppStore.getState()
+    expect(s.filePath).toBe('B.md')
+    expect(s.lines.some((l) => l.includes('跨文件候选'))).toBe(false)
+    expect(s.error).toBe('ai:file-changed')
+  })
+
   it('拒绝=清空暂存，不落盘', async () => {
     const target = nodeOf('检查清单')
     vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: true, check: 'X' })))

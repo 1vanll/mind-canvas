@@ -1,0 +1,92 @@
+// E2E 验收脚本：真实 server + 真实 vault（只读操作 + 临时文件，结束后清理）
+// 用法：先 npm run dev:server（或 npm start），再 npx tsx scripts/e2e.ts
+// 环境变量：TD_BASE（默认 http://127.0.0.1:5170）、TD_VAULT（默认读 config.json 的 vaultRoot）
+import { readFileSync, unlinkSync, existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { parseMd } from '../client/src/lib/tree'
+
+const BASE = process.env.TD_BASE ?? 'http://127.0.0.1:5170'
+const VAULT = process.env.TD_VAULT ?? JSON.parse(readFileSync(resolve('config.json'), 'utf8')).vaultRoot
+const results: string[] = []
+function record(item: string, pass: boolean, detail = '') {
+  results.push(`${pass ? '✓' : '✗'} ${item}${detail ? ' — ' + detail : ''}`)
+}
+
+async function main() {
+  // 1) /api/tree 含真实文件
+  const tree = await (await fetch(`${BASE}/api/tree`)).json()
+  const hasTarget = tree.files.includes('notes/assets/示例计划.md')
+  record('#1 /api/tree 列出 notes/assets/示例计划.md', hasTarget, `共 ${tree.files.length} 个 .md`)
+
+  // 2) 读真实文件 + 哈希
+  const f = await (await fetch(`${BASE}/api/file?path=${encodeURIComponent('notes/assets/示例计划.md')}`)).json()
+  record('#1 读文件（含树块）', f.content.includes('「新功能上线计划」') && /^[a-f0-9]{64}$/.test(f.hash))
+
+  // 2b) 结构断言：两块主树各只有 1 个根（续行不能被误判成新根）
+  const parsed = parseMd(f.content)
+  const mainTrees = [parsed.blocks[0], parsed.blocks[2]]
+  record('#1 结构：两块主树 roots=1',
+    mainTrees.every((b) => b && b.roots.length === 1),
+    `roots=${mainTrees.map((b) => b?.roots.length ?? '-').join(',')} blocks=${parsed.blocks.length}`)
+
+  // 3) 同内容写回（round-trip 无变化：PUT 成功且磁盘内容不变）
+  const putRes = await fetch(`${BASE}/api/file`, {
+    method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: 'notes/assets/示例计划.md', content: f.content, baseHash: f.hash }),
+  })
+  const after = readFileSync(`${VAULT}/notes/assets/示例计划.md`, 'utf8')
+  record('#2/#5 PUT 写回（内容字节一致）', putRes.status === 200 && after === f.content)
+
+  // 4) 过期哈希 → 409 且磁盘不动
+  const conflict = await fetch(`${BASE}/api/file`, {
+    method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: 'notes/assets/示例计划.md', content: '# 篡改', baseHash: '0'.repeat(64) }),
+  })
+  const after2 = readFileSync(`${VAULT}/notes/assets/示例计划.md`, 'utf8')
+  record('#10 冲突保护（409 不落盘）', conflict.status === 409 && after2 === f.content)
+
+  // 5) 新建模板（临时路径，测完删除）
+  const tmpRel = 'notes/.e2e-临时验收.md'
+  const nf = await fetch(`${BASE}/api/file/new`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: tmpRel, title: '临时验收' }),
+  })
+  const nfJson = await nf.json()
+  const tmpContent = readFileSync(`${VAULT}/${tmpRel}`, 'utf8')
+  const dup = await fetch(`${BASE}/api/file/new`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: tmpRel, title: '临时验收' }),
+  })
+  record('#7 新建模板（frontmatter+H1+shell+根行）+ 重复409',
+    nf.status === 200 && tmpContent.includes('```shell') && tmpContent.includes('「临时验收」') && dup.status === 409)
+
+  // 6) 编辑临时文件再写回（行级编辑语义模拟：追加一行子结点）
+  const edited = tmpContent.replace('「临时验收」', '「临时验收」\n└─ 新增子结点（E2E）')
+  const put2 = await fetch(`${BASE}/api/file`, {
+    method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: tmpRel, content: edited, baseHash: nfJson.hash }),
+  })
+  record('#2 行级编辑写回（追加子结点行）', put2.status === 200 && readFileSync(`${VAULT}/${tmpRel}`, 'utf8').includes('新增子结点'))
+
+  // 7) AI 真实链路（真实 claude CLI，只读不落盘）
+  const block = f.content.split('```shell')[1]?.split('```')[0] ?? ''
+  const t0 = Date.now()
+  const ai = await fetch(`${BASE}/api/ai`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'reason', blockMarkdown: block.slice(0, 1200), targetText: '检查清单：评审 & 排期' }),
+  })
+  const aiJson = await ai.json()
+  record('#3 AI链路（真实claude CLI）', aiJson.ok === true && Array.isArray(aiJson.candidates) && aiJson.candidates.length > 0,
+    `${Math.round((Date.now() - t0) / 1000)}s，候选数=${aiJson.candidates?.length ?? 0}`)
+
+  // 清理
+  unlinkSync(`${VAULT}/${tmpRel}`)
+  record('清理临时文件', !existsSync(`${VAULT}/${tmpRel}`))
+
+  console.log(results.join('\n'))
+  const failed = results.filter((r) => r.startsWith('✗'))
+  console.log(`\n${failed.length === 0 ? 'ALL PASS' : failed.length + ' FAILED'}`)
+  if (failed.length) process.exit(1)
+}
+
+main().catch((e) => { console.error('E2E ERROR:', e); process.exit(1) })

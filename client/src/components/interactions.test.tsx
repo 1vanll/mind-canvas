@@ -7,7 +7,7 @@ import { useAppStore } from '../store'
 import { parseMd } from '../lib/tree'
 import raw from '../lib/fixtures/sample.md?raw'
 
-const POS = { x: 0, y: 0, w: 230, h: 60 }
+const POS = { id: 'test-pos', x: 0, y: 0, w: 230, h: 60 }
 
 function jsonRes(obj: unknown, status = 200) {
   return { status, ok: status < 400, json: async () => obj } as Response
@@ -48,6 +48,21 @@ describe('+菜单 → 自己写一行', () => {
     expect(s.lines.some((l) => l.includes('新分支思考'))).toBe(true)
   })
 
+  it('未预选卡片时点 + → 自己写一行：仍在被点击卡片上打开输入并写入', () => {
+    const node = findNodeByText('「新功能上线计划」')
+    useAppStore.setState({ selectedId: null })
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: '+' }))
+    fireEvent.click(screen.getByText('✍ 自己写一行'))
+    const input = screen.getByPlaceholderText(/按你的体例/)
+    fireEvent.change(input, { target: { value: '未预选子卡' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    const s = useAppStore.getState()
+    const created = s.pr!.blocks[0].nodes.find((n) => n.text.includes('未预选子卡'))!
+    expect(created.parent).toBe(node.id)
+  })
+
   it('Esc 取消：行不变', () => {
     const node = findNodeByText('「新功能上线计划」')
     useAppStore.getState().setSelectedId(node.id)
@@ -77,6 +92,14 @@ describe('删除整子树', () => {
     const s = useAppStore.getState()
     expect(s.lines.some((l) => l.includes('做了「资源不足」'))).toBe(false)
     expect(s.lines.some((l) => l.includes('「能做的事情，没做好」'))).toBe(false)
+  })
+})
+
+describe('续行展示', () => {
+  it('卡片显示续行内容（真实体例的关键信息不丢失）', () => {
+    const node = findNodeByText('1）没有意识到的事')
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+    expect(screen.getByText(/②补充：换行正文续写/)).toBeTruthy()
   })
 })
 

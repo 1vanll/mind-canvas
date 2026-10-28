@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
-import { useAppStore } from '../store'
+import { useAppStore, focusCanvas } from '../store'
 import { updateNodeText, deleteSubtree, toggleControllable } from '../lib/lineOps'
 import PlusMenu from './PlusMenu'
 import InlineAdd from './InlineAdd'
@@ -23,7 +23,7 @@ export default function Card({
   descendantCount: number
   onToggle: () => void
 }) {
-  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, setSelectedId, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode } = useAppStore()
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, setSelectedId, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines } = useAppStore()
   const [menuOpen, setMenuOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
@@ -60,10 +60,13 @@ export default function Card({
         {f.backref && <span className="chip chip-backref">↩</span>}
         {f.todo && <span className="chip chip-todo">★待续</span>}
         {editing ? (
-          <CardEditor node={node} onDone={() => setEditing(false)} />
+          <CardEditor node={node} onDone={() => { setEditing(false); focusCanvas() }} />
         ) : (
           display
         )}
+        {!editing && node.contLines.map((i) => (
+          <div className="card-cont" key={i}>{lines[i]?.replace(/^[\s│　]+/, '')}</div>
+        ))}
       </div>
 
       {node.children.length > 0 && (
@@ -76,7 +79,7 @@ export default function Card({
       <button className="plus-btn" aria-label="+" onClick={() => setMenuOpen((v) => !v)}>+</button>
       {menuOpen && !isAdding && (
         <PlusMenu
-          onManual={() => { setMenuOpen(false); beginAdd('child') }}
+          onManual={() => { setMenuOpen(false); beginAdd('child', node.id) }}
           onReason={() => { setMenuOpen(false); void aiReason(node.id) }}
           onCheck={() => { setMenuOpen(false); void aiCheck(node.id) }}
           aiBusy={aiBusy}
@@ -92,7 +95,7 @@ export default function Card({
       {confirmDel && (
         <ConfirmDialog
           title="删除整棵子树"
-          message={`将删除「${display.slice(0, 24)}」及其全部后代（含续行）共 N 张卡片，确认？`.replace('N', String(previewRemovalCount(node.id)))}
+          message={`将删除「${display.slice(0, 24)}」及其全部后代，共 N 行（含续行/标签），确认？`.replace('N', String(previewRemovalCount(node.id)))}
           onConfirm={() => {
             applyLines((l, pr) => deleteSubtree(l, pr, node.id).lines, { autosave: true })
             setConfirmDel(false)

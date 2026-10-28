@@ -37,7 +37,9 @@ async function listMdFiles(root: string, base = ''): Promise<string[]> {
 }
 
 function newFileTemplate(title: string): string {
-  const date = new Date().toISOString().slice(0, 10)
+  // 本地日期（UTC 会在凌晨写成前一天）
+  const d = new Date()
+  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   return [
     '---',
     'type: Note',

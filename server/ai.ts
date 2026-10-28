@@ -44,8 +44,6 @@ const INSTRUCTIONS: Record<AiAction, string> = {
 }
 
 export interface PromptCtx {
-  methodology: string
-  style: string
   blockMarkdown: string
   targetText: string
   caseSample?: string
@@ -99,6 +97,7 @@ export async function runClaude(prompt: string, config: AppConfig, spawnImpl: Sp
     }
 
     let out = ''
+    let errOut = ''
     let settled = false
     const fail = (code: string) => {
       if (settled) return
@@ -113,15 +112,31 @@ export async function runClaude(prompt: string, config: AppConfig, spawnImpl: Sp
       resolve(out)
     }
 
-    const timer = setTimeout(() => {
-      try { child?.kill() } catch { /* 忽略 */ }
-      fail('timeout')
-    }, config.aiTimeoutSec * 1000)
+    const killTree = () => {
+      try {
+        if (process.platform === 'win32' && child?.pid) {
+          // Windows 下 kill 只杀 shell，需杀整棵树
+          spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { shell: false })
+        } else {
+          child?.kill()
+        }
+      } catch { /* 忽略 */ }
+    }
+
+    const timer = setTimeout(() => { killTree(); fail('timeout') }, config.aiTimeoutSec * 1000)
 
     child.on?.('error', (err: NodeJS.ErrnoException) => fail(err?.code === 'ENOENT' ? 'cli-missing' : 'cli-missing'))
     child.stdout?.on('data', (d: Buffer) => { out += d.toString('utf8') })
-    child.stderr?.on('data', () => { /* 记录不中断 */ })
-    child.on?.('close', () => done())
+    child.stderr?.on('data', (d: Buffer) => { errOut += d.toString('utf8') })
+    // stdin 的 error 必须监听：CLI 提前退出时写大 prompt 会触发未捕获异常，拖垮整个服务
+    child.stdin?.on?.('error', () => { /* 忽略，由 close/error 分支归类 */ })
+    child.on?.('close', (code?: number) => {
+      if (!out.trim() && code !== 0 && /not found|不是内部或外部命令|no such file|command not found/i.test(errOut)) {
+        fail('cli-missing')
+        return
+      }
+      done()
+    })
 
     child.stdin?.write(prompt, 'utf8')
     child.stdin?.end()

@@ -2,7 +2,7 @@
 // 约定见 spec 决策表：插入=末子+└─+修正原末子└→├；删除=整子树+续行；候选=❓行首，采纳=去❓+行尾✦。
 
 import type { ParseResult, TreeNode } from './tree'
-import { getNode } from './tree'
+import { getNode, parseMd } from './tree'
 
 export type ForkType = '等价转换' | '分类讨论' | '剪枝'
 
@@ -74,12 +74,32 @@ export function insertChild(lines: string[], pr: ParseResult, nodeId: string, te
   return out
 }
 
+/** 按树的兄弟顺序归一化树符：末子 └，其余 ├（删除/拒绝候选后修复体例） */
+function normalizeGlyphs(lines: string[], eol: '\n' | '\r\n'): string[] {
+  const pr = parseMd(lines.join(eol))
+  const out = lines.slice()
+  for (const block of pr.blocks) {
+    for (const node of block.nodes) {
+      if (node.children.length === 0) continue
+      node.children.forEach((cid, idx) => {
+        const child = getNode(pr, cid)
+        if (!child) return
+        const glyph = idx === node.children.length - 1 ? '└' : '├'
+        out[child.lineIndex] = out[child.lineIndex].replace(/[├└](?=[─—━])/, glyph)
+      })
+    }
+  }
+  return out
+}
+
 export function insertCandidates(lines: string[], pr: ParseResult, nodeId: string, texts: string[]): string[] {
   const node = nodeOf(pr, nodeId)
-  let out = fixPrevLastChild(lines, pr, node)
+  const out = fixPrevLastChild(lines, pr, node)
   const prefix = childPrefix(pr, node)
   const at = insertPoint(pr, node)
-  out.splice(at, 0, ...texts.map((t) => `${prefix}└─ ❓ ${t}`))
+  // 多条候选：前 N-1 条 ├，最后一条 └，保持树符末位语义
+  const rows = texts.map((t, i) => `${prefix}${i === texts.length - 1 ? '└─' : '├─'} ❓ ${t}`)
+  out.splice(at, 0, ...rows)
   return out
 }
 
@@ -109,6 +129,23 @@ export function insertSibling(lines: string[], pr: ParseResult, nodeId: string, 
   return out
 }
 
+/** 多行检验注记：首行 ⚠ 主行，其余行转成 → 续行（同一个逻辑结点，不产生伪根） */
+export function insertCheckNote(lines: string[], pr: ParseResult, nodeId: string, text: string): string[] {
+  const node = nodeOf(pr, nodeId)
+  const out = fixPrevLastChild(lines, pr, node)
+  const prefix = childPrefix(pr, node)
+  const at = insertPoint(pr, node)
+  const parts = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+  if (parts.length === 0) return out
+  const [first, ...rest] = parts
+  const newLines = [
+    `${prefix}└─ ⚠ ${first.replace(/^⚠\s*/, '')}`,
+    ...rest.map((p) => `${prefix}   → ${p.replace(/^→\s*/, '')}`),
+  ]
+  out.splice(at, 0, ...newLines)
+  return out
+}
+
 export function updateNodeText(lines: string[], pr: ParseResult, nodeId: string, text: string): string[] {
   const node = nodeOf(pr, nodeId)
   const out = lines.slice()
@@ -117,10 +154,11 @@ export function updateNodeText(lines: string[], pr: ParseResult, nodeId: string,
   const keepAi = node.flags.aiOrigin ? ' ✦' : ''
   const keepCtrl = node.flags.controllable ? ' ✓可控' : ''
   const keepTodo = node.flags.todo ? ' ★待续' : ''
+  const keepPending = node.flags.pending ? '❓ ' : ''
   const m = /^([\s│　]*[├└][─—━]+)(\s?)(.*)$/.exec(old)
   out[node.lineIndex] = m
-    ? `${m[1]} ${text}${keepAi}${keepCtrl}${keepTodo}`
-    : `${text}${keepAi}${keepCtrl}${keepTodo}` // 根行无树符
+    ? `${m[1]} ${keepPending}${text}${keepAi}${keepCtrl}${keepTodo}`
+    : `${keepPending}${text}${keepAi}${keepCtrl}${keepTodo}` // 根行无树符
   return out
 }
 
@@ -131,7 +169,7 @@ export function deleteSubtree(lines: string[], pr: ParseResult, nodeId: string):
   const labelLine = node.lineIndex - 1
   if (labelLine >= 0 && /^[\s│　]*↓/.test(lines[labelLine])) idx.add(labelLine)
   const out = lines.filter((_, i) => !idx.has(i))
-  return { lines: out, removed: idx.size }
+  return { lines: normalizeGlyphs(out, pr.eol), removed: idx.size }
 }
 
 export function adoptCandidate(lines: string[], pr: ParseResult, nodeId: string): string[] {
@@ -148,7 +186,7 @@ export function rejectCandidate(lines: string[], pr: ParseResult, nodeId: string
   const node = nodeOf(pr, nodeId)
   const out = lines.slice()
   out.splice(node.lineIndex, 1)
-  return out
+  return normalizeGlyphs(out, pr.eol)
 }
 
 export function toggleControllable(lines: string[], pr: ParseResult, nodeId: string): string[] {

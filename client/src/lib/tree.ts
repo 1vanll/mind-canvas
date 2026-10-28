@@ -75,6 +75,7 @@ export function parseMd(text: string): ParseResult {
 
   let inFence = false
   let fenceStart = -1
+  let fenceLang = ''
   let blockIndex = 0
 
   for (let i = 0; i < lines.length; i++) {
@@ -84,18 +85,20 @@ export function parseMd(text: string): ParseResult {
     if (!inFence && /^(```|~~~)/.test(t)) {
       inFence = true
       fenceStart = i
+      fenceLang = t.replace(/^(```|~~~)\s*/, '').toLowerCase()
       continue
     }
     if (inFence && /^(```|~~~)/.test(t)) {
       inFence = false
       const content = lines.slice(fenceStart + 1, i)
-      // 判定为树块：块内存在「结点行」——非空、非 # 注释、非 ↓ 标签。
-      // 这样单根的新建树（只有一行「根」、没有 ├─/└─）也能渲染。
+      // 判定为树块：①围栏语言为 shell 且存在结点行；或 ②内容含树符（兼容裸围栏的树）。
+      // 结点行 = 非空、非 # 注释、非 ↓ 标签。这样单根新建树可渲染，代码块不会被误当树。
       const hasNodeLine = content.some((l) => {
         const r = l.replace(/^[\s│　]+/, '').trim()
         return r !== '' && !r.startsWith('#') && !r.startsWith('↓')
       })
-      if (hasNodeLine) {
+      const hasGlyph = content.some((l) => /[├└][─—━]/.test(l))
+      if ((fenceLang === 'shell' && hasNodeLine) || hasGlyph) {
         blocks.push(parseTreeBlock(blockIndex, fenceStart, i, lines))
         blockIndex++
       }
@@ -173,8 +176,11 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
       continue
     }
 
-    // 无树符行：续行 or 新根（判定看剥前缀后的内容）
-    if (lastNode && CONTINUATION_STARTERS.some((s) => r.startsWith(s))) {
+    // 无树符行：续行 or 新根。
+    // 判定：只要行首有缩进前缀（空白/│/全角空格），或列 0 以续行符号开头，就是上一结点的续行；
+    // 只有列 0 且不带续行符号的行才是新根（真实体例里换行正文常带缩进但没有 → 前缀）。
+    const hasIndent = /^[\s│　]+/.test(line)
+    if (lastNode && (hasIndent || CONTINUATION_STARTERS.some((s) => r.startsWith(s)))) {
       lastNode.contLines.push(i)
       // 标记解析剥掉续行箭头前缀：→ ⚠ / → ❓ 的标记要落在所属结点上
       const f = parseFlags(r.replace(/^→\s*/, ''))
@@ -197,6 +203,12 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
     block.nodes.push(root)
     block.roots.push(root.id)
     lastNode = root
+  }
+
+  // 兜底：块以树符行开头（如首行就是 ├─）时没有根，把第一个 depth 0 结点提升为根
+  if (block.roots.length === 0) {
+    const first = block.nodes.find((n) => n.depth === 0)
+    if (first) block.roots.push(first.id)
   }
 
   return block

@@ -1,17 +1,17 @@
-// Markdown 视图：整文编辑（画布外的等效路径），失焦不自动保存——由顶栏保存
+// Markdown 视图：整文编辑（画布外的等效路径），失焦即保存；切文件时重置本地文本
 import { useEffect, useState } from 'react'
 import { useAppStore } from '../store'
 import { serializeMd } from '../lib/tree'
 
 export default function MarkdownView() {
-  const { pr, lines, setMarkdownAll } = useAppStore()
+  const { pr, lines, filePath, setMarkdownAll, save } = useAppStore()
   const [text, setText] = useState('')
 
-  // 打开/外部变更时同步进编辑器；用户编辑不回写 store（失焦时回写）
+  // 只在切换文件时同步，避免 AI 插入/自动保存覆盖用户正在输入的内容
   useEffect(() => {
     if (pr) setText(serializeMd(pr, lines))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pr])
+  }, [filePath])
 
   return (
     <textarea
@@ -19,7 +19,10 @@ export default function MarkdownView() {
       value={text}
       spellCheck={false}
       onChange={(e) => setText(e.target.value)}
-      onBlur={() => setMarkdownAll(text)}
+      onBlur={() => {
+        setMarkdownAll(text)
+        void save()
+      }}
     />
   )
 }

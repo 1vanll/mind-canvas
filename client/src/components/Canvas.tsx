@@ -60,7 +60,7 @@ export default function Canvas() {
 
   let offsetY = 30
   const placed = blocksLayout.map((b) => {
-    const withOffset: typeof b = { ...b, posMap: Object.fromEntries(Object.entries(b.posMap).map(([k, p]) => [k, { ...p, y: p.y + offsetY }])), offsetY }
+    const withOffset: typeof b & { offsetY: number } = { ...b, posMap: Object.fromEntries(Object.entries(b.posMap).map(([k, p]) => [k, { ...p, y: p.y + offsetY }])), offsetY }
     offsetY += b.h + 70
     return withOffset
   })
@@ -84,7 +84,8 @@ export default function Canvas() {
   // 键盘流：Tab 子卡 / Enter 兄弟 / Shift+Tab 父卡 / ↑↓ 兄弟 / Esc 取消
   const onKeyDown = (e: React.KeyboardEvent) => {
     const target = e.target as HTMLElement
-    if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return
+    // 输入控件、按钮、模态框/弹层内的按键一律放行（避免回车确认删除变成新建卡片）
+    if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .popover-card, .inline-add')) return
     if (!selectedId) return
     if (e.key === 'Tab') {
       e.preventDefault()

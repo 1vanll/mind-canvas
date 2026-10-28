@@ -1,4 +1,5 @@
 // 应用壳：侧栏 + 顶栏 + 内容（画布 Task 7 填充 / Markdown 视图）
+import { useEffect } from 'react'
 import { useAppStore } from './store'
 import FileSidebar from './components/FileSidebar'
 import TopBar from './components/TopBar'
@@ -19,10 +20,24 @@ const ERROR_TEXT: Record<string, string> = {
   'ai:timeout': '⚠ AI 超时——可重试；手动路径不受影响。',
   'ai:bad-output': '⚠ AI 输出格式异常——可重试；树未被修改。',
   'ai:internal': '⚠ AI 调用失败——可重试；手动路径不受影响。',
+  'ai:file-changed': '⚠ 等待 AI 期间已切换到其他文件——结果已丢弃，未写入任何文件。',
+  'ai:stale': '⚠ AI 返回时原卡片已不存在（可能被编辑/删除）——结果已丢弃。',
+  'open-failed': '⚠ 打开文件失败（文件可能已删除或路径不可读）。',
 }
 
 export default function App() {
-  const { view, filePath, pr, error, clearError, openFile, showCandidates, checkDraft, dialog } = useAppStore()
+  const { view, filePath, pr, error, clearError, openFile, showCandidates, checkDraft, dialog, dirty } = useAppStore()
+
+  // 未保存时离开页面给出浏览器提示
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      if (!dirty) return
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [dirty])
 
   return (
     <div className="layout">

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { parseMd, serializeMd, type ParseResult } from './tree'
-import { insertSibling, toggleTodo } from './lineOps'
+import { insertSibling, toggleTodo, insertCandidates, rejectCandidate, updateNodeText } from './lineOps'
 
 const raw = readFileSync(new URL('./fixtures/sample.md', import.meta.url), 'utf8')
 const apply = (pr: ParseResult, lines: string[]) => parseMd(serializeMd(pr, lines))
@@ -46,6 +46,36 @@ describe('insertSibling（Enter 新建兄弟）', () => {
     const lines = insertSibling(pr.lines, pr, node.id, '分类兄弟', '分类讨论')
     const pr2 = apply(pr, lines)
     expect(byText(pr2, 0, '分类兄弟').edgeLabel).toBe('分类讨论')
+  })
+})
+
+describe('候选树符与编辑语义', () => {
+  it('多条候选：前 N-1 ├、最后 └；拒绝末条后前者归一化为 └', () => {
+    const pr = parseMd(raw)
+    const target = byText(pr, 0, '2）意识到，没有认识到要做的事')
+    const lines = insertCandidates(pr.lines, pr, target.id, ['候选甲', '候选乙'])
+    const idxA = lines.findIndex((l) => l.includes('候选甲'))
+    const idxB = lines.findIndex((l) => l.includes('候选乙'))
+    expect(lines[idxA]).toMatch(/├─.*❓ 候选甲/)
+    expect(lines[idxB]).toMatch(/└─.*❓ 候选乙/)
+
+    const pr2 = apply(pr, lines)
+    const b = byText(pr2, 0, '候选乙')
+    const after = rejectCandidate(lines, pr2, b.id)
+    const pr3 = apply(pr2, after)
+    const a = byText(pr3, 0, '候选甲')
+    const aLine = after[a.lineIndex]
+    expect(aLine).toMatch(/└─.*❓ 候选甲/)
+    expect(pr3.blocks[0].roots.length).toBe(1)
+  })
+
+  it('编辑待定候选保留 ❓（不能绕过候选机制）', () => {
+    const pr = parseMd(raw)
+    const pending = byText(pr, 0, '❓ 候选')
+    const lines = updateNodeText(pr.lines, pr, pending.id, '候选改写')
+    const n = byText(apply(pr, lines), 0, '候选改写')
+    expect(n.flags.pending).toBe(true)
+    expect(lines[n.lineIndex]).toContain('❓')
   })
 })
 

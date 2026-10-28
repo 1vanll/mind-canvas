@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { EventEmitter } from 'node:events'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -66,12 +67,10 @@ describe('输出解析', () => {
 describe('runClaude（注入 fakeSpawn）', () => {
   it('CLI 不存在 → cli-missing', async () => {
     const fakeSpawn = (() => {
-      const child = new EventTarget() as never as import('node:events').Emitter
-      // EventEmitter 语义：.on/.emit
-      const ee = new (require('node:events').EventEmitter)() as any
-      ee.stdout = new (require('node:events').EventEmitter)()
-      ee.stderr = new (require('node:events').EventEmitter)()
-      ee.stdin = { write() {}, end() {} }
+      const ee = new EventEmitter() as any
+      ee.stdout = new EventEmitter()
+      ee.stderr = new EventEmitter()
+      ee.stdin = { write() {}, end() {}, on() {} }
       setTimeout(() => ee.emit('error', Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' })), 1)
       return () => ee
     })() as unknown as () => any
@@ -79,10 +78,10 @@ describe('runClaude（注入 fakeSpawn）', () => {
   })
   it('超时 → timeout', async () => {
     const fakeSpawn = (() => {
-      const ee = new (require('node:events').EventEmitter)() as any
-      ee.stdout = new (require('node:events').EventEmitter)()
-      ee.stderr = new (require('node:events').EventEmitter)()
-      ee.stdin = { write() {}, end() {} }
+      const ee = new EventEmitter() as any
+      ee.stdout = new EventEmitter()
+      ee.stderr = new EventEmitter()
+      ee.stdin = { write() {}, end() {}, on() {} }
       ee.kill = () => {}
       return () => ee
     }) as unknown as () => any

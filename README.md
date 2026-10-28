@@ -68,9 +68,11 @@ Esc        取消输入
 ## 开发
 
 ```bash
-npm test        # vitest 全部单元/组件测试
-npm run build   # 构建前端到 dist/（server 可直接托管）
-npm start       # 生产模式（5170 端口托管 dist）
+npm test           # vitest 全部单元/组件测试
+npm run typecheck  # tsc --noEmit（build 前自动执行）
+npm run build      # 类型检查 + 构建前端到 dist/
+npm start          # 生产模式（仅 127.0.0.1:5170 托管 dist）
+npx tsx scripts/e2e.ts   # 真实环境验收（需先起 server；会调用真实 claude CLI）
 ```
 
 架构与决策见 `docs/superpowers/specs/`；实施计划见 `docs/superpowers/plans/`。

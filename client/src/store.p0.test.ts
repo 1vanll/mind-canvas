@@ -105,6 +105,36 @@ describe('空白文档创建根结点', () => {
   })
 })
 
+describe('保存竞态', () => {
+  it('保存期间再次编辑：排队第二次保存，最终 dirty=false 且第二次内容落盘', async () => {
+    const puts: { body: { content: string }; resolve: (r: Response) => void }[] = []
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (url.includes('/api/file?')) return Promise.resolve(jsonRes({ content: raw, hash: 'h0' }))
+      if (url.includes('/api/file') && init?.method === 'PUT') {
+        return new Promise<Response>((resolve) => puts.push({ body: JSON.parse(init.body as string), resolve }))
+      }
+      return Promise.resolve(jsonRes({ ok: true }))
+    }))
+
+    await useAppStore.getState().openFile('A.md')
+    useAppStore.getState().applyLines((l) => [...l, '第一次'])
+    const p = useAppStore.getState().save()
+    useAppStore.getState().applyLines((l) => [...l, '第二次'])
+
+    puts[0].resolve(jsonRes({ ok: true, hash: 'h1' }))
+    await p
+    await new Promise((r) => setTimeout(r, 0))
+    expect(puts.length).toBe(2)
+    expect(puts[1].body.content).toContain('第二次')
+
+    puts[1].resolve(jsonRes({ ok: true, hash: 'h2' }))
+    await new Promise((r) => setTimeout(r, 0))
+    const s = useAppStore.getState()
+    expect(s.dirty).toBe(false)
+    expect(s.hash).toBe('h2')
+  })
+})
+
 describe('续思：★待续 与最后位置', () => {
   it('toggleTodoNode 写入标记；nextTodo 循环选中', () => {
     const a = nodeOf('「有明确的判断」')

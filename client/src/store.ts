@@ -4,7 +4,7 @@
 import { create } from 'zustand'
 import { api, ApiError } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult } from './lib/tree'
-import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo } from './lib/lineOps'
+import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -26,6 +26,12 @@ function writeLastCard(path: string, node: { text: string; lineIndex: number }):
   try { localStorage.setItem(lastCardKey(path), JSON.stringify({ text: node.text, lineIndex: node.lineIndex })) } catch { /* 隐私模式等 */ }
 }
 
+/** 键盘流用：操作结束后把焦点还给画布，保证「Tab→输入→Enter→再 Tab」连续 */
+export function focusCanvas(): void {
+  if (typeof document === 'undefined') return
+  document.querySelector<HTMLElement>('.canvas-viewport')?.focus()
+}
+
 interface AppState {
   files: string[]
   filePath: string | null
@@ -43,7 +49,8 @@ interface AppState {
   addingTo: { anchorId: string; mode: AddMode } | null
   focusRequest: number
   lastFile: string | null
-  checkDraft: { nodeId: string; text: string } | null
+  docVersion: number
+  checkDraft: { filePath: string; targetText: string; text: string } | null
   archiveDraft: string | null
   dialog: 'archive' | 'new' | null
   showCandidates: boolean
@@ -59,7 +66,7 @@ interface AppState {
   setSelectedId(id: string | null): void
   selectParent(): void
   selectSibling(delta: number): void
-  beginAdd(mode: AddMode): void
+  beginAdd(mode: AddMode, anchorId?: string): void
   cancelAdd(): void
   submitAdd(text: string, fork?: import('./lib/lineOps').ForkType): void
   toggleTodoNode(id: string): void
@@ -102,6 +109,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   addingTo: null,
   focusRequest: 0,
   lastFile: readLastFile(),
+  docVersion: 0,
   checkDraft: null,
   archiveDraft: null,
   dialog: null,
@@ -117,31 +125,51 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async openFile(path) {
-    const { content, hash } = await api.file(path)
-    const pr = parseMd(content)
-    set({ filePath: path, pr, lines: pr.lines, hash, dirty: false, collapsed: new Set<string>(), error: null, addingTo: null, lastFile: path, selectedId: null })
-    try { localStorage.setItem(LAST_FILE_KEY, path) } catch { /* 忽略 */ }
-    // 续思：恢复上次选中的卡片（按文本匹配，行号仅作兜底）
-    const last = readLastCard(path)
-    if (last) {
-      const nodes = pr.blocks.flatMap((b) => b.nodes)
-      const byText = nodes.find((n) => n.text === last.text)
-      const byLine = nodes.find((n) => n.lineIndex === last.lineIndex)
-      const target = byText ?? byLine
-      if (target) set({ selectedId: target.id, focusRequest: get().focusRequest + 1 })
+    try {
+      const { content, hash } = await api.file(path)
+      const pr = parseMd(content)
+      set({
+        filePath: path, pr, lines: pr.lines, hash, dirty: false, collapsed: new Set<string>(),
+        error: null, addingTo: null, lastFile: path, selectedId: null, saving: false,
+        aiBusy: false, checkDraft: null, docVersion: get().docVersion + 1,
+      })
+      try { localStorage.setItem(LAST_FILE_KEY, path) } catch { /* 忽略 */ }
+      // 续思：恢复上次选中的卡片（文本优先；重复文本取行号最近者，行号仅作兜底）
+      const last = readLastCard(path)
+      if (last) {
+        const nodes = pr.blocks.flatMap((b) => b.nodes)
+        const sameText = nodes.filter((n) => n.text === last.text)
+        const byText = sameText.sort((a, b) => Math.abs(a.lineIndex - last.lineIndex) - Math.abs(b.lineIndex - last.lineIndex))[0]
+        const byLine = nodes.find((n) => n.lineIndex === last.lineIndex)
+        const target = byText ?? byLine
+        if (target) set({ selectedId: target.id, focusRequest: get().focusRequest + 1 })
+      }
+    } catch {
+      set({ error: 'open-failed' })
     }
   },
 
   async save() {
-    const { filePath, lines, pr, hash, saving } = get()
+    const { filePath, lines, pr, hash, saving, docVersion } = get()
     if (!filePath || !pr || saving) return false
     set({ saving: true })
+    const version = docVersion
     try {
       const content = serializeMd(pr, lines)
       const res = await api.putFile(filePath, content, hash!)
-      set({ hash: res.hash, dirty: false, saving: false, error: null })
+      // 请求期间切换了文件：丢弃结果，不污染新文件状态
+      if (get().filePath !== filePath) { set({ saving: false }); return false }
+      set({ hash: res.hash })
+      if (get().docVersion === version) {
+        set({ dirty: false, saving: false, error: null })
+      } else {
+        // 保存期间又有新编辑：保持 dirty，排队再存一次
+        set({ saving: false })
+        void get().save()
+      }
       return true
     } catch (e) {
+      if (get().filePath !== filePath) { set({ saving: false }); return false }
       const code = e instanceof ApiError && e.code === 'conflict' ? 'conflict' : 'save-failed'
       set({ saving: false, error: code })
       return false
@@ -153,13 +181,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!pr) return
     const next = mut(lines, pr)
     const nextPr = parseMd(serializeMd(pr, next))
-    set({ lines: next, pr: nextPr, dirty: true })
+    set({ lines: next, pr: nextPr, dirty: true, docVersion: get().docVersion + 1 })
     if (opts?.autosave) void get().save()
   },
 
   setMarkdownAll(text) {
     const pr = parseMd(text)
-    set({ lines: pr.lines, pr, dirty: true })
+    set({ lines: pr.lines, pr, dirty: true, docVersion: get().docVersion + 1 })
   },
 
   setView(view) { set({ view }) },
@@ -200,17 +228,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (next) get().setSelectedId(next)
   },
 
-  beginAdd(mode) {
-    const { selectedId } = get()
-    if (!selectedId) return
-    set({ addingTo: { anchorId: selectedId, mode } })
+  beginAdd(mode, anchorId) {
+    const id = anchorId ?? get().selectedId
+    if (!id) return
+    set({ addingTo: { anchorId: id, mode }, selectedId: id })
   },
-  cancelAdd() { set({ addingTo: null }) },
+  cancelAdd() { set({ addingTo: null }); focusCanvas() },
   submitAdd(text, fork) {
     const { addingTo } = get()
-    if (!addingTo || !text.trim()) { set({ addingTo: null }); return }
+    if (!addingTo || !text.trim()) { set({ addingTo: null }); focusCanvas(); return }
     const anchor = getNode(get().pr!, addingTo.anchorId)
-    if (!anchor) { set({ addingTo: null }); return }
+    if (!anchor) { set({ addingTo: null }); focusCanvas(); return }
     get().applyLines(
       (l, p) => (addingTo.mode === 'child' ? insertChild(l, p, anchor.id, text.trim(), fork) : insertSibling(l, p, anchor.id, text.trim(), fork)),
       { autosave: true },
@@ -220,6 +248,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const prAfter = get().pr!
     const created = prAfter.blocks[anchor.blockIndex].nodes.find((n) => n.text === text.trim())
     if (created) get().setSelectedId(created.id)
+    focusCanvas()
   },
 
   toggleTodoNode(id) {
@@ -258,21 +287,33 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async aiReason(nodeId) {
-    const { pr } = get()
+    const { pr, filePath } = get()
     const node = pr && getNode(pr, nodeId)
-    if (!node) return
+    if (!node || !filePath) return
+    const targetText = node.text
     set({ aiBusy: true })
     try {
       const res = await api.ai({
         action: 'reason',
         blockMarkdown: get().blockMarkdownOf(nodeId),
-        targetText: node.text.replace(/^❓\s*/, ''),
+        targetText: targetText.replace(/^❓\s*/, ''),
       })
       if (!res.ok || !res.candidates) {
         set({ aiBusy: false, error: `ai:${res.error ?? 'bad-output'}` })
         return
       }
-      get().applyLines((l, p) => insertCandidates(l, p, nodeId, res.candidates!), { autosave: true })
+      // 等待期间切换了文件：丢弃结果，绝不写入另一个文件
+      if (get().filePath !== filePath) {
+        set({ aiBusy: false, error: 'ai:file-changed' })
+        return
+      }
+      // 同一文件内可能已编辑导致行号变化：按文本重新定位目标卡片
+      const current = get().pr?.blocks.flatMap((b) => b.nodes).find((n) => n.text === targetText)
+      if (!current) {
+        set({ aiBusy: false, error: 'ai:stale' })
+        return
+      }
+      get().applyLines((l, p) => insertCandidates(l, p, current.id, res.candidates!), { autosave: true })
       set({ aiBusy: false, showCandidates: true })
     } catch (e) {
       set({ aiBusy: false, error: 'ai:internal' })
@@ -280,21 +321,26 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async aiCheck(nodeId) {
-    const { pr } = get()
+    const { pr, filePath } = get()
     const node = pr && getNode(pr, nodeId)
-    if (!node) return
+    if (!node || !filePath) return
+    const targetText = node.text
     set({ aiBusy: true })
     try {
       const res = await api.ai({
         action: 'check',
         blockMarkdown: get().blockMarkdownOf(nodeId),
-        targetText: node.text.replace(/^❓\s*/, ''),
+        targetText: targetText.replace(/^❓\s*/, ''),
       })
       if (!res.ok || !res.check) {
         set({ aiBusy: false, error: `ai:${res.error ?? 'bad-output'}` })
         return
       }
-      set({ aiBusy: false, checkDraft: { nodeId, text: res.check } })
+      if (get().filePath !== filePath) {
+        set({ aiBusy: false, error: 'ai:file-changed' })
+        return
+      }
+      set({ aiBusy: false, checkDraft: { filePath, targetText, text: res.check } })
     } catch (e) {
       set({ aiBusy: false, error: 'ai:internal' })
     }
@@ -303,7 +349,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   adoptCheck() {
     const { checkDraft } = get()
     if (!checkDraft) return
-    get().applyLines((l, p) => insertChild(l, p, checkDraft.nodeId, `⚠ ${checkDraft.text}`), { autosave: true })
+    if (get().filePath !== checkDraft.filePath) {
+      set({ checkDraft: null, error: 'ai:file-changed' })
+      return
+    }
+    const current = get().pr?.blocks.flatMap((b) => b.nodes).find((n) => n.text === checkDraft.targetText)
+    if (!current) {
+      set({ checkDraft: null, error: 'ai:stale' })
+      return
+    }
+    get().applyLines((l, p) => insertCheckNote(l, p, current.id, checkDraft.text), { autosave: true })
     set({ checkDraft: null })
   },
   rejectCheck() { set({ checkDraft: null }) },
@@ -340,7 +395,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const { archiveDraft } = get()
     if (!archiveDraft) return false
     try {
-      await api.archive(archiveDraft)
+      // 取案例库当前哈希，多设备并发归档时由服务端 409 保护
+      const cases = await api.file('context/cases.md')
+      await api.archive(archiveDraft, cases.hash)
       set({ archiveDraft: null, dialog: null })
       return true
     } catch (e) {

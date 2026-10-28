@@ -36,6 +36,13 @@ describe('parseMd 块结构', () => {
     expect(b2.nodes[0].contLines.length).toBe(1)
   })
 
+  it('块以树符行开头（无根行）时，首个 depth 0 结点提升为根', () => {
+    const p = parseMd('```shell\n├─ A\n└─ B\n```\n')
+    expect(p.blocks.length).toBe(1)
+    expect(p.blocks[0].roots.length).toBe(1)
+    expect(p.blocks[0].nodes.length).toBe(2)
+  })
+
   it('只有一行根结点的块也能解析（新建树场景）', () => {
     const single = '```shell\n「新树的根」\n```\n'
     const p = parseMd(single)
@@ -76,13 +83,19 @@ describe('parseMd 树结构', () => {
 
   it('续行归属：→/↩/⚠ 无树符行挂到上一个结点', () => {
     const n = byText(pr, 0, '1）没有意识到的事')
-    expect(n.contLines.length).toBe(2)
+    expect(n.contLines.length).toBe(3) // 2 个 → 续行 + 1 个缩进换行正文
 
     const m = byText(pr, 0, '2）认识到了，没控制住')
     expect(m.contLines.length).toBe(1) // → 建立机制 ✦
 
     const w = byText(pr, 0, '「能做的事情，没做好」')
     expect(w.contLines.length).toBe(2) // → 【命中 Fail】 + → ⚠ 审查
+  })
+
+  it('缩进换行正文（无 → 前缀）是续行，不是新根', () => {
+    expect(pr.blocks[0].roots.length).toBe(1)
+    const n = byText(pr, 0, '1）没有意识到的事')
+    expect(n.contLines.some((i) => pr.lines[i].includes('②补充'))).toBe(true)
   })
 
   it('行内标记 → flags（❓/✓可控/✦/↩/⚠）', () => {

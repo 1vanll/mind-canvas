@@ -1,10 +1,12 @@
 // 顶栏：文件名 / 视图切换 / 方向切换 / 候选面板 / 归档 / 新建 / 保存
 import { useAppStore } from '../store'
+import { subtreeMarkdown } from '../lib/lineOps'
 
 export default function TopBar() {
-  const { filePath, dirty, view, dir, saving, save, setView, setDir, pr, selectedId, startArchive, setDialog, showCandidates, setShowCandidates, nextTodo } = useAppStore()
+  const { filePath, dirty, view, dir, saving, save, setView, setDir, pr, lines, selectedId, startArchive, setDialog, showCandidates, setShowCandidates, nextTodo } = useAppStore()
   const pendingCount = pr ? pr.blocks.flatMap((b) => b.nodes.filter((n) => n.flags.pending)).length : 0
   const todoCount = pr ? pr.blocks.flatMap((b) => b.nodes.filter((n) => n.flags.todo)).length : 0
+  const selectedHasPending = pr && lines.length && selectedId ? subtreeMarkdown(lines, pr, selectedId).includes('❓') : false
 
   return (
     <div className="topbar">
@@ -24,7 +26,7 @@ export default function TopBar() {
       <button onClick={() => nextTodo()} disabled={todoCount === 0} title="跳到下一张 ★待续 卡片">
         ★待续 {todoCount > 0 ? todoCount : ''}
       </button>
-      <button className="primary" disabled={!selectedId} onClick={() => selectedId && void startArchive(selectedId)} title={selectedId ? '归档选中卡片子树' : '先在画布点选一张卡片'}>
+      <button className="primary" disabled={!selectedId || selectedHasPending} onClick={() => selectedId && void startArchive(selectedId)} title={!selectedId ? '先在画布点选一张卡片' : selectedHasPending ? '选中范围内还有 ❓ 候选未处理' : '归档选中卡片子树'}>
         ⭐ 归档为CASE
       </button>
       <button onClick={() => setDialog('new')}>＋ 新建</button>

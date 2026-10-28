@@ -4,7 +4,7 @@ import { useAppStore } from '../store'
 export default function CheckDraftModal() {
   const { checkDraft, adoptCheck, rejectCheck, pr } = useAppStore()
   if (!checkDraft) return null
-  const target = pr ? [...pr.blocks.values()].flatMap((b) => b.nodes).find((n) => n.id === checkDraft.nodeId) : null
+  const target = pr ? [...pr.blocks.values()].flatMap((b) => b.nodes).find((n) => n.text === checkDraft.targetText) : null
 
   return (
     <div className="modal-overlay">

@@ -56,7 +56,7 @@ describe('insertChild', () => {
     expect(leaf.depth).toBe(3)
     expect(leaf.parent).toBe(byText(pr2, 0, '1）没有意识到的事').id)
     // 续行仍归属原结点
-    expect(byText(pr2, 0, '1）没有意识到的事').contLines.length).toBe(2)
+    expect(byText(pr2, 0, '1）没有意识到的事').contLines.length).toBe(3)
   })
 })
 
