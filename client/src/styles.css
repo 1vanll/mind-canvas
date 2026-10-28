@@ -139,7 +139,7 @@ button.primary {
 }
 @keyframes glow-pulse { 50% { box-shadow: 0 0 26px rgba(155, 89, 182, 0.5); } }
 .card-warn { border-color: rgba(255, 159, 28, 0.6); }
-.card .card-text { white-space: normal; word-break: break-word; }
+.card .card-text { white-space: pre-line; word-break: break-word; }
 .card .card-text strong { color: #fff; font-weight: 650; }
 .card .card-text em { color: #e8d5ff; }
 .card .card-text u { text-decoration-color: var(--amber); text-underline-offset: 2px; }

@@ -56,4 +56,27 @@ describe('卡片编辑交互', () => {
     fireEvent.wheel(ta, { deltaY: 120 })
     expect(inner.style.transform).toBe(before) // 画布没有平移
   })
+
+  it('编辑输入多行：后续行成为续行，内容不丢失', () => {
+    render(<Canvas />)
+    fireEvent.doubleClick(document.querySelector('.card-text') as HTMLElement)
+    const ta = editor()!
+    fireEvent.change(ta, { target: { value: '第一行\n第二行' } })
+    fireEvent.doubleClick(ta)
+
+    const node = useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.text === '第一行')!
+    expect(node).toBeTruthy()
+    expect(node.contLines.length).toBe(1)
+    expect(useAppStore.getState().lines[node.contLines[0]]).toContain('第二行')
+    expect(document.querySelector('.card-text')!.textContent).toContain('第二行')
+  })
+
+  it('含箭头的卡片内容在卡片内换行显示', () => {
+    const pr = parseMd('```shell\n「根」\n└─ A → B ↓ C 👉 D\n```\n')
+    useAppStore.setState({ pr, lines: pr.lines })
+    render(<Canvas />)
+    const target = [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('A'))!
+    const text = target.textContent!
+    expect(text).toContain('A\n→ B\n↓ C\n👉 D')
+  })
 })

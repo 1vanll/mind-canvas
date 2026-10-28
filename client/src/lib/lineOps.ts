@@ -129,6 +129,31 @@ export function insertSibling(lines: string[], pr: ParseResult, nodeId: string, 
   return out
 }
 
+/** 编辑卡片正文（支持多行）：首行进主行，其余行写成续行，避免换行内容丢失 */
+export function updateNodeContent(lines: string[], pr: ParseResult, nodeId: string, text: string): string[] {
+  const node = nodeOf(pr, nodeId)
+  const parts = text.split(/\r?\n/).map((s) => s.replace(/\s+$/, ''))
+  const first = parts[0] ?? ''
+  const out = lines.slice()
+
+  const keepAi = node.flags.aiOrigin ? ' ✦' : ''
+  const keepCtrl = node.flags.controllable ? ' ✓可控' : ''
+  const keepTodo = node.flags.todo ? ' ★待续' : ''
+  const keepPending = node.flags.pending ? '❓ ' : ''
+  const old = out[node.lineIndex]
+  const m = /^([\s│　]*[├└][─—━]+)(\s?)(.*)$/.exec(old)
+  out[node.lineIndex] = m
+    ? `${m[1]} ${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}`
+    : `${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}`
+
+  // 删掉旧续行（从后往前），再在主行后插入新续行
+  for (const i of [...node.contLines].sort((a, b) => b - a)) out.splice(i, 1)
+  const prefix = childPrefix(pr, node) + '   '
+  const cont = parts.slice(1).filter((l) => l.trim() !== '').map((l) => `${prefix}${l.trim()}`)
+  out.splice(node.lineIndex + 1, 0, ...cont)
+  return out
+}
+
 export function updateNodeText(lines: string[], pr: ParseResult, nodeId: string, text: string): string[] {
   const node = nodeOf(pr, nodeId)
   const out = lines.slice()

@@ -7,7 +7,7 @@ import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
 import { useAppStore, focusCanvas } from '../store'
 import { getNode } from '../lib/tree'
-import { updateNodeText, deleteSubtree, deleteNodes, toggleControllable } from '../lib/lineOps'
+import { updateNodeContent, deleteSubtree, deleteNodes, toggleControllable } from '../lib/lineOps'
 import PlusMenu from './PlusMenu'
 import InlineAdd from './InlineAdd'
 import ConfirmDialog from './ConfirmDialog'
@@ -60,13 +60,13 @@ export default function Card({
     f.warn ? 'card-warn' : '',
     selectedId === node.id || selectedIds.includes(node.id) ? 'card-selected' : '',
   ].filter(Boolean).join(' ')
-  // 展示文本：去掉行内标记（标记以角标呈现，避免重复）
-  const display = node.text
+  // 展示文本：去掉行内标记；箭头/手势前自动换行（AI 输出常见）
+  const display = breakArrows(node.text
     .replace(/^❓\s*/, '')
     .replace(/\s*✦\s*/g, ' ')
     .replace(/\s*✓可控\s*/g, ' ')
     .replace(/\s*★待续\s*/g, ' ')
-    .trim()
+    .trim())
 
   return (
     <div
@@ -118,7 +118,7 @@ export default function Card({
         )}
         {!editing && node.contLines.map((i) => (
           <div className="card-cont" key={i}>
-            <MarkdownText text={lines[i]?.replace(/^[\s│　]+/, '') ?? ''} />
+            <MarkdownText text={breakArrows(lines[i]?.replace(/^[\s│　]+/, '') ?? '')} />
           </div>
         ))}
       </div>
@@ -253,18 +253,29 @@ function previewMultiRemovalCount(ids: string[]): number {
 }
 
 // 就地编辑器：初始值=去标记文本；Enter 保存（补回标记），Esc 取消
+// 箭头/手势前插入换行（→ ↓ 👉 👇）
+function breakArrows(text: string): string {
+  return text
+    .split(/(?=\s*(?:→|↓|👉|👇))/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join('\n')
+}
+
 function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: number; onDone: () => void }) {
-  const { applyLines } = useAppStore()
-  const initial = node.text
+  const { applyLines, lines } = useAppStore()
+  const main = node.text
     .replace(/^❓\s*/, '')
     .replace(/\s*✦\s*/g, ' ')
     .replace(/\s*✓可控\s*/g, ' ')
     .replace(/\s*★待续\s*/g, ' ')
     .trim()
+  const cont = node.contLines.map((i) => lines[i]?.replace(/^[\s│　]+/, '') ?? '')
+  const initial = [main, ...cont].join('\n')
   const [text, setText] = useState(initial)
   const commit = () => {
     if (text.trim() && text.trim() !== initial) {
-      applyLines((l, pr) => updateNodeText(l, pr, node.id, text.trim()), { autosave: true })
+      applyLines((l, pr) => updateNodeContent(l, pr, node.id, text), { autosave: true })
     }
   }
   return (

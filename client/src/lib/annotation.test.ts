@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { parseMd, serializeMd } from './tree'
-import { addAnnotation, updateAnnotation, deleteAnnotation, moveNode, deleteSubtree } from './lineOps'
+import { addAnnotation, updateAnnotation, deleteAnnotation, moveNode, deleteSubtree, updateNodeContent } from './lineOps'
 
 const md = '```shell\n「根」\n├─ A\n│  └─ A1\n└─ B\n```\n'
 const apply = (text: string) => parseMd(text)
@@ -55,5 +55,16 @@ describe('卡片附注', () => {
     const pr2 = apply(serializeMd(pr, res.lines))
     expect(pr2.blocks[0].nodes.some((n) => n.text === 'A')).toBe(false)
     expect(res.lines.some((l) => l.includes('删除附注'))).toBe(false)
+  })
+
+  it('多行编辑：首行进主行，其余行成为续行，内容不丢失', () => {
+    let pr = apply(md)
+    const a = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    const lines = updateNodeContent(pr.lines, pr, a.id, '第一行\n第二行\n第三行')
+    pr = apply(serializeMd(pr, lines))
+    const a2 = pr.blocks[0].nodes.find((n) => n.text === '第一行')!
+    expect(a2.text).toBe('第一行')
+    expect(a2.contLines.map((i) => pr.lines[i].replace(/^[\s│　]+/, ''))).toEqual(['第二行', '第三行'])
+    expect(a2.children.length).toBe(1) // A1 仍在
   })
 })
