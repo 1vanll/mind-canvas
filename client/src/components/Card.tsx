@@ -23,7 +23,7 @@ export default function Card({
   descendantCount: number
   onToggle: () => void
 }) {
-  const { applyLines } = useAppStore()
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, setSelectedId } = useAppStore()
   const [menuOpen, setMenuOpen] = useState(false)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -36,6 +36,7 @@ export default function Card({
     f.pending ? 'card-pending' : '',
     f.controllable ? 'card-controllable' : '',
     f.warn ? 'card-warn' : '',
+    selectedId === node.id ? 'card-selected' : '',
   ].filter(Boolean).join(' ')
   const display = node.text.replace(/^❓\s*/, '')
 
@@ -46,7 +47,7 @@ export default function Card({
         <button className="tool-btn del" title="删除整棵子树" onClick={() => setConfirmDel(true)}>✕</button>
       </div>
 
-      <div className="card-text" onClick={() => !editing && setEditing(true)}>
+      <div className="card-text" onClick={() => { setSelectedId(node.id); setEditing(true) }}>
         {f.pending && <span className="chip chip-ai">AI候选</span>}
         {f.aiOrigin && <span className="chip chip-origin">✦</span>}
         {f.backref && <span className="chip chip-backref">↩</span>}
@@ -66,7 +67,12 @@ export default function Card({
 
       <button className="plus-btn" aria-label="+" onClick={() => setMenuOpen((v) => !v)}>+</button>
       {menuOpen && !adding && (
-        <PlusMenu onManual={() => setAdding(true)} />
+        <PlusMenu
+          onManual={() => setAdding(true)}
+          onReason={() => { setMenuOpen(false); void aiReason(node.id) }}
+          onCheck={() => { setMenuOpen(false); void aiCheck(node.id) }}
+          aiBusy={aiBusy}
+        />
       )}
       {adding && (
         <InlineAdd

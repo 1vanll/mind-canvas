@@ -4,15 +4,24 @@ import FileSidebar from './components/FileSidebar'
 import TopBar from './components/TopBar'
 import MarkdownView from './components/MarkdownView'
 import Canvas from './components/Canvas'
+import CandidatePanel from './components/CandidatePanel'
+import CheckDraftModal from './components/CheckDraftModal'
+import ArchiveDialog from './components/ArchiveDialog'
+import NewFileDialog from './components/NewFileDialog'
 
 const ERROR_TEXT: Record<string, string> = {
   conflict: '⚠ 文件已被外部修改（同步盘/其他编辑器/另一台机）——已阻止写入。请复制你的修改，点「重开文件」加载最新版后合并。',
   'save-failed': '⚠ 保存失败（网络/服务器）——改动仍在前端，可重试。',
   'load-files-failed': '⚠ 文件列表加载失败。',
+  'archive-gate': '⚠ 归档门禁：选中范围内还有 ❓ 候选未处理——先在「候选」面板逐条采纳/不采纳，再归档。',
+  'ai:cli-missing': '⚠ AI 不可用（claude CLI 未安装/未登录）——手动路径不受影响。',
+  'ai:timeout': '⚠ AI 超时——可重试；手动路径不受影响。',
+  'ai:bad-output': '⚠ AI 输出格式异常——可重试；树未被修改。',
+  'ai:internal': '⚠ AI 调用失败——可重试；手动路径不受影响。',
 }
 
 export default function App() {
-  const { view, filePath, pr, error, clearError, openFile } = useAppStore()
+  const { view, filePath, pr, error, clearError, openFile, showCandidates, checkDraft, dialog } = useAppStore()
 
   return (
     <div className="layout">
@@ -20,7 +29,7 @@ export default function App() {
       <div className="main">
         {error && (
           <div className="error-banner">
-            <span>{ERROR_TEXT[error.replace('ai:', '')] ?? `⚠ ${error}`}</span>
+            <span>{ERROR_TEXT[error] ?? `⚠ ${error}`}</span>
             {error === 'conflict' && filePath && (
               <button onClick={() => void openFile(filePath)}>重开文件</button>
             )}
@@ -37,6 +46,10 @@ export default function App() {
             <Canvas />
           )}
         </div>
+        {showCandidates && <CandidatePanel />}
+        {checkDraft && <CheckDraftModal />}
+        {dialog === 'archive' && <ArchiveDialog />}
+        {dialog === 'new' && <NewFileDialog />}
       </div>
     </div>
   )

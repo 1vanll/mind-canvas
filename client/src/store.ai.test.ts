@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+// AI 流（store 层）：reason→候选插入→采纳✦/拒绝；check→⚠注记采纳；归档门禁；降级错误
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { useAppStore } from './store'
+import { parseMd } from './lib/tree'
+import { subtreeMarkdown } from './lib/lineOps'
+import raw from './lib/fixtures/sample.md?raw'
+
+function jsonRes(obj: unknown, status = 200) {
+  return { status, ok: status < 400, json: async () => obj } as Response
+}
+
+beforeEach(() => {
+  const pr = parseMd(raw)
+  useAppStore.setState({
+    pr, lines: pr.lines, filePath: 'fixture.md', hash: 'h1', dirty: false,
+    view: 'canvas', dir: 'TB', collapsed: new Set<string>(), error: null,
+    aiBusy: false, selectedId: null, checkDraft: null, archiveDraft: null,
+  })
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+function nodeOf(part: string) {
+  const pr = useAppStore.getState().pr!
+  for (const b of pr.blocks) {
+    const n = b.nodes.find((x) => x.text.includes(part))
+    if (n) return n
+  }
+  throw new Error('not found ' + part)
+}
+
+describe('aiReason 流', () => {
+  it('返回候选→插入为 ❓ 子行→采纳一条(✦)→拒绝一条(消失)', async () => {
+    const target = nodeOf('2）意识到，没有认识到要做的事')
+    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: true, candidates: ['候选甲', '候选乙'] })))
+
+    await useAppStore.getState().aiReason(target.id)
+    let s = useAppStore.getState()
+    expect(s.lines.some((l) => l.includes('❓ 候选甲'))).toBe(true)
+    expect(s.lines.some((l) => l.includes('❓ 候选乙'))).toBe(true)
+    // 请求体含四层 context 的块内容与目标
+    const body = JSON.parse((fetch as any).mock.calls[0][1].body)
+    expect(body.action).toBe('reason')
+    expect(body.targetText).toContain('2）意识到')
+
+    const a = nodeOf('候选甲')
+    useAppStore.getState().applyLines((l, pr) => adopt(l, pr, a.id))
+    s = useAppStore.getState()
+    expect(s.lines.some((l) => l.includes('候选甲') && l.includes('✦') && !l.includes('❓'))).toBe(true)
+
+    useAppStore.getState().applyLines((l, pr) => reject(l, pr, nodeOf('候选乙').id))
+    expect(useAppStore.getState().lines.some((l) => l.includes('候选乙'))).toBe(false)
+  })
+
+  it('cli-missing → error=ai:cli-missing，树不变', async () => {
+    const before = useAppStore.getState().lines
+    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: false, error: 'cli-missing' })))
+    const target = nodeOf('「新功能上线计划」')
+    await useAppStore.getState().aiReason(target.id)
+    const s = useAppStore.getState()
+    expect(s.error).toBe('ai:cli-missing')
+    expect(s.lines).toEqual(before)
+  })
+})
+
+describe('aiCheck 流', () => {
+  it('返回审查→checkDraft 暂存→采纳=目标下 ⚠ 注记行', async () => {
+    const target = nodeOf('检查清单')
+    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: true, check: '审查：分类维度是假设，建议附证伪条件。' })))
+
+    await useAppStore.getState().aiCheck(target.id)
+    let s = useAppStore.getState()
+    expect(s.checkDraft?.text).toContain('审查')
+    expect(s.lines.some((l) => l.includes('分类维度是假设，建议附证伪条件'))).toBe(false) // 未采纳不落盘
+
+    useAppStore.getState().adoptCheck()
+    s = useAppStore.getState()
+    const warnLine = s.lines.find((l) => l.includes('⚠ 审查'))
+    expect(warnLine).toBeTruthy()
+    expect(s.checkDraft).toBeNull()
+  })
+
+  it('拒绝=清空暂存，不落盘', async () => {
+    const target = nodeOf('检查清单')
+    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: true, check: 'X' })))
+    await useAppStore.getState().aiCheck(target.id)
+    useAppStore.getState().rejectCheck()
+    expect(useAppStore.getState().checkDraft).toBeNull()
+    expect(useAppStore.getState().lines.some((l) => l.includes('⚠ X'))).toBe(false)
+  })
+})
+
+describe('归档流', () => {
+  it('门禁：子树含 ❓ → 不发请求', async () => {
+    const fetchMock = vi.fn(async () => jsonRes({ ok: true, caseMd: '### x' }))
+    vi.stubGlobal('fetch', fetchMock)
+    const target = nodeOf('2）意识到，没有认识到要做的事') // 子树里已有 ❓ 候选
+    const ok = await useAppStore.getState().startArchive(target.id)
+    expect(ok).toBe(false)
+    expect(useAppStore.getState().archiveDraft).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('无 ❓ → AI 起草 → archiveDraft 可编辑 → 提交追加', async () => {
+    const target = nodeOf('「目标状态」FAIL') // 第2块根，子树无候选
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/ai')) {
+        const body = JSON.parse(init!.body as string)
+        expect(body.action).toBe('archive')
+        expect(body.blockMarkdown).toContain('目标状态')
+        return jsonRes({ ok: true, caseMd: '### #案例9：力学（演示：转写）\n\n```shell\nA\n```\n' })
+      }
+      return jsonRes({ ok: true, hash: 'h9' }) // /api/archive
+    }))
+
+    const ok = await useAppStore.getState().startArchive(target.id)
+    expect(ok).toBe(true)
+    expect(useAppStore.getState().archiveDraft).toContain('#案例9')
+
+    // 用户编辑草稿后提交
+    useAppStore.setState({ archiveDraft: '### #案例9：改（演示：转写）\n' })
+    const done = await useAppStore.getState().submitArchive()
+    expect(done).toBe(true)
+    const last = (fetch as any).mock.calls.at(-1)
+    expect(last[0]).toContain('/api/archive')
+  })
+})
+
+// lineOps 直引（避免测试文件顶部重复 import 语义混乱）
+import { adoptCandidate as adopt, rejectCandidate as reject } from './lib/lineOps'

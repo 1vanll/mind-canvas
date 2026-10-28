@@ -1,8 +1,10 @@
-// 顶栏：文件名 / 视图切换 / 方向切换 / 保存（Task 9 会追加 归档/新建 按钮）
+// 顶栏：文件名 / 视图切换 / 方向切换 / 候选面板 / 归档 / 新建 / 保存
 import { useAppStore } from '../store'
 
 export default function TopBar() {
-  const { filePath, dirty, view, dir, saving, save, setView, setDir } = useAppStore()
+  const { filePath, dirty, view, dir, saving, save, setView, setDir, pr, selectedId, startArchive, setDialog, showCandidates, setShowCandidates } = useAppStore()
+  const pendingCount = pr ? pr.blocks.flatMap((b) => b.nodes.filter((n) => n.flags.pending)).length : 0
+
   return (
     <div className="topbar">
       <span className="logo">⚡ MindCanvas</span>
@@ -15,7 +17,14 @@ export default function TopBar() {
       <button onClick={() => setView(view === 'canvas' ? 'markdown' : 'canvas')} disabled={!filePath}>
         {view === 'canvas' ? '画布 ⇄ Markdown' : 'Markdown ⇄ 画布'}
       </button>
-      <button className="primary" onClick={() => void save()} disabled={!filePath || !dirty || saving}>
+      <button onClick={() => setShowCandidates(!showCandidates)} disabled={!pr}>
+        候选 {pendingCount > 0 ? `(${pendingCount})` : ''}
+      </button>
+      <button className="primary" disabled={!selectedId} onClick={() => selectedId && void startArchive(selectedId)} title={selectedId ? '归档选中卡片子树' : '先在画布点选一张卡片'}>
+        ⭐ 归档为CASE
+      </button>
+      <button onClick={() => setDialog('new')}>＋ 新建</button>
+      <button onClick={() => void save()} disabled={!filePath || !dirty || saving}>
         {saving ? '保存中…' : '保存 💾'}
       </button>
     </div>
