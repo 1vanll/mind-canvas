@@ -2,8 +2,9 @@
 import { useState } from 'react'
 import { useAppStore } from '../store'
 import { api } from '../api'
+import { WORKSPACE_DIR } from '../lib/workspace'
 
-const DEFAULT_DIR = 'MindCanvas/workspace'
+const DEFAULT_DIR = WORKSPACE_DIR
 
 export default function NewFileDialog() {
   const { setDialog, openFile, loadFiles } = useAppStore()

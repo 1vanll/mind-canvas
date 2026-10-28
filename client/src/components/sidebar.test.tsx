@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
-// 侧栏：目录分级展开/折叠 + 文件名搜索
+// 侧栏只显示 workspace：根文件默认可见，子目录可展开，搜索只搜 workspace
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import FileSidebar from './FileSidebar'
 import { useAppStore } from '../store'
 
-const files = ['a.md', 'Invest/b.md', 'Invest/量化价投/c.md']
+const files = [
+  'MindCanvas/workspace/a.md',
+  'MindCanvas/workspace/Invest/b.md',
+  'MindCanvas/workspace/Invest/量化价投/c.md',
+  'Other/outside.md',
+]
 
 function jsonRes(obj: unknown) {
   return { status: 200, ok: true, json: async () => obj } as Response
@@ -17,30 +22,32 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-describe('FileSidebar 目录分级', () => {
-  it('目录默认全部收起；点击一级目录出现文件，再点二级目录出现深层文件', () => {
+describe('FileSidebar 只显示 workspace', () => {
+  it('workspace 根默认展开：根文件可见；子目录默认收起；workspace 外文件不显示', () => {
     render(<FileSidebar />)
+    expect(screen.getByText('a')).toBeTruthy() // workspace 根文件默认可见
     expect(screen.getByText('Invest')).toBeTruthy()
-    expect(screen.queryByText('b')).toBeNull() // 默认收起
-    expect(screen.queryByText('量化价投')).toBeNull()
+    expect(screen.queryByText('b')).toBeNull() // 子目录收起
+    expect(screen.queryByText('outside')).toBeNull() // workspace 外不显示
+    expect(screen.queryByText('Other')).toBeNull()
 
     fireEvent.click(screen.getByText('Invest'))
     expect(screen.getByText('b')).toBeTruthy()
     expect(screen.getByText('量化价投')).toBeTruthy()
-    expect(screen.queryByText('c')).toBeNull() // 二级仍收起
+    expect(screen.queryByText('c')).toBeNull()
 
     fireEvent.click(screen.getByText('量化价投'))
     expect(screen.getByText('c')).toBeTruthy()
   })
 
-  it('搜索：输入文件名后平铺匹配结果，清空恢复目录树', () => {
+  it('搜索只搜 workspace 内的文件', () => {
     render(<FileSidebar />)
     const input = screen.getByPlaceholderText('搜索文件名…')
     fireEvent.change(input, { target: { value: '量化' } })
     expect(screen.getByText('Invest/量化价投/c')).toBeTruthy()
-    expect(screen.queryByText('Invest')).toBeNull() // 搜索态不显示目录树
+    expect(screen.queryByText('outside')).toBeNull()
 
-    fireEvent.change(input, { target: { value: '' } })
-    expect(screen.getByText('Invest')).toBeTruthy()
+    fireEvent.change(input, { target: { value: 'outside' } })
+    expect(screen.queryByText('outside')).toBeNull()
   })
 })
