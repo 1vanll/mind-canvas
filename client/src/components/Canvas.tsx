@@ -4,6 +4,7 @@ import { useMemo, useState, useRef, useEffect } from 'react'
 import { useAppStore } from '../store'
 import { getNode, type TreeNode } from '../lib/tree'
 import { layoutGraph, estimateSize, type PositionedNode } from '../lib/layout'
+import { nodeLabels } from '../lib/lineOps'
 import Card from './Card'
 import Edges, { type EdgeSpec } from './Edges'
 
@@ -14,6 +15,7 @@ export default function Canvas() {
   const dragRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const positionsRef = useRef<Map<string, PositionedNode>>(new Map())
+  const labels = useMemo(() => (pr ? nodeLabels(pr) : new Map<string, string>()), [pr])
 
   // 画布挂载即接管键盘，思考时无需先用鼠标点空白
   useEffect(() => { viewportRef.current?.focus() }, [])
@@ -145,6 +147,7 @@ export default function Canvas() {
                   key={n.id}
                   node={n}
                   pos={p}
+                  label={labels.get(n.id)}
                   collapsed={collapsed.has(n.id)}
                   descendantCount={countDescendants(b.block.nodes, n.id)}
                   onToggle={() => toggleCollapse(n.id)}

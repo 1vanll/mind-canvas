@@ -139,6 +139,10 @@ button.primary {
 .chip-origin { background: rgba(255, 159, 28, 0.15); color: var(--amber); border: 1px solid rgba(255, 159, 28, 0.45); }
 .chip-backref { background: rgba(52, 152, 219, 0.15); color: #9fd0f0; border: 1px solid rgba(52, 152, 219, 0.4); }
 .chip-todo { background: rgba(255, 159, 28, 0.14); color: var(--amber); border: 1px solid rgba(255, 159, 28, 0.5); }
+.chip-label {
+  background: rgba(255, 255, 255, 0.06); color: var(--dim);
+  border: 1px solid rgba(255, 255, 255, 0.14); font-family: Consolas, monospace;
+}
 .tool-btn.todo { color: var(--amber); border-color: rgba(255, 159, 28, 0.45); }
 .last-tag {
   float: right; font-size: 10px; color: var(--dim); border: 1px solid rgba(255, 255, 255, 0.14);
