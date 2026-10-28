@@ -119,3 +119,64 @@ button.primary {
 .chip-ai { background: rgba(155, 89, 182, 0.2); color: #cfa8e3; border: 1px solid rgba(155, 89, 182, 0.5); }
 .chip-origin { background: rgba(255, 159, 28, 0.15); color: var(--amber); border: 1px solid rgba(255, 159, 28, 0.45); }
 .chip-backref { background: rgba(52, 152, 219, 0.15); color: #9fd0f0; border: 1px solid rgba(52, 152, 219, 0.4); }
+
+/* ===== 卡片交互 ===== */
+.card .plus-btn {
+  position: absolute; right: -13px; top: 50%; transform: translateY(-50%);
+  width: 22px; height: 22px; padding: 0; border-radius: 50%;
+  background: var(--amber); color: #12141a; font-weight: 800; font-size: 15px; line-height: 1;
+  box-shadow: 0 0 12px rgba(255, 159, 28, 0.7); display: none; align-items: center; justify-content: center;
+}
+.card:hover .plus-btn, .card .plus-btn:focus { display: flex; }
+.card .card-tools { position: absolute; top: 4px; right: 6px; display: none; gap: 4px; }
+.card:hover .card-tools { display: flex; }
+.tool-btn { padding: 0 6px; font-size: 11px; border-radius: 6px; }
+.tool-btn.toggle-ctrl { color: var(--emerald); border-color: rgba(46, 196, 113, 0.4); }
+.tool-btn.del { color: #e8909a; border-color: rgba(255, 120, 120, 0.4); }
+.card .card-edit {
+  width: 100%; min-height: 54px; background: rgba(0, 0, 0, 0.35); color: var(--txt);
+  border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 7px; padding: 6px 8px;
+  font: inherit; resize: vertical; outline: none;
+}
+.popover-card {
+  position: absolute; left: calc(100% + 18px); top: -8px; width: 280px; z-index: 30;
+  background: #22252c; border: 1px solid rgba(255, 159, 28, 0.45); border-radius: 10px; padding: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5), 0 0 16px rgba(255, 159, 28, 0.15);
+}
+.popover-card .p-title { color: var(--amber); font-weight: 700; font-size: 12px; padding: 4px 8px; }
+.popover-card .p-item {
+  display: flex; flex-direction: column; align-items: flex-start; width: 100%;
+  padding: 7px 8px; border-radius: 8px; border: none; background: none; text-align: left; cursor: pointer;
+}
+.popover-card .p-item:hover { background: rgba(255, 255, 255, 0.05); }
+.popover-card .p-item b { font-size: 12.5px; color: var(--txt); }
+.popover-card .p-item.manual b { color: var(--emerald); }
+.popover-card .p-item span { color: var(--dim); font-size: 11px; margin-top: 2px; }
+.inline-add {
+  position: absolute; left: calc(100% + 18px); top: -8px; width: 280px; z-index: 30;
+  background: #20262e; border: 1px solid rgba(46, 196, 113, 0.55); border-radius: 10px; padding: 9px 11px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5), 0 0 16px rgba(46, 196, 113, 0.18);
+}
+.ia-row { display: flex; gap: 6px; align-items: center; margin-bottom: 7px; flex-wrap: wrap; }
+.ia-label { color: var(--dim); font-size: 10.5px; }
+.fork-btn { font-size: 10.5px; padding: 2px 9px; border-radius: 10px; color: var(--dim); }
+.fork-btn.on {
+  border-color: var(--blue); color: #9fd0f0; background: rgba(52, 152, 219, 0.15);
+  box-shadow: 0 0 8px rgba(52, 152, 219, 0.35);
+}
+.inline-add input {
+  width: 100%; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 7px; color: var(--txt); padding: 6px 9px; font-size: 12.5px; outline: none;
+}
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 100;
+  display: flex; align-items: center; justify-content: center;
+}
+.modal {
+  width: 380px; background: var(--panel); border: 1px solid rgba(255, 120, 120, 0.4);
+  border-radius: 12px; padding: 18px 20px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+}
+.modal h4 { margin-bottom: 10px; }
+.modal p { color: var(--dim); line-height: 1.6; margin-bottom: 16px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
+button.danger { border-color: rgba(255, 120, 120, 0.5); background: rgba(255, 120, 120, 0.12); color: #e8909a; }

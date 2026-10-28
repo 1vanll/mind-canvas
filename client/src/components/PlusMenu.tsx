@@ -1,0 +1,28 @@
+// 「+」菜单：✍自己写一行 / ✚AI进一步推理 / 🔍AI检验（AI 两项 Task 9 接线）
+export default function PlusMenu({
+  onManual,
+  aiDisabled,
+  aiBusy,
+}: {
+  onManual: () => void
+  aiDisabled?: boolean
+  aiBusy?: boolean
+}) {
+  return (
+    <div className="popover-card" role="menu">
+      <div className="p-title">＋ 添加分叉</div>
+      <button className="p-item manual" onClick={onManual}>
+        <b>✍ 自己写一行</b>
+        <span>按体例输入（↓/→/【】），回车提交</span>
+      </button>
+      <button className="p-item" disabled={aiDisabled || aiBusy}>
+        <b>✚ AI · 进一步推理</b>
+        <span>{aiBusy ? 'AI 思考中…' : '分叉三式从此卡片往下推（context=全树+方法论）'}</span>
+      </button>
+      <button className="p-item" disabled={aiDisabled || aiBusy}>
+        <b>🔍 AI · 检验此卡片</b>
+        <span>Step4 审查 + 反证法</span>
+      </button>
+    </div>
+  )
+}

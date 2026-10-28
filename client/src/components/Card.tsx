@@ -1,6 +1,14 @@
-// 卡片：一个推理步骤。flags → 视觉（❓虚线紫光 / ✓可控绿光 / ✦徽标 / ↩徽标 / ⚠琥珀）；折叠钮。
+// 卡片：一个推理步骤。
+// 交互：hover 显示「+」（加分叉）与「✕」（删除整子树，需确认）；点文本就地编辑（保留行尾标记）；
+// 角标 ✓ 切换可控环节；折叠钮收起/展开子树。
+import { useState } from 'react'
 import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
+import { useAppStore } from '../store'
+import { insertChild, updateNodeText, deleteSubtree, toggleControllable } from '../lib/lineOps'
+import PlusMenu from './PlusMenu'
+import InlineAdd from './InlineAdd'
+import ConfirmDialog from './ConfirmDialog'
 
 export default function Card({
   node,
@@ -15,6 +23,12 @@ export default function Card({
   descendantCount: number
   onToggle: () => void
 }) {
+  const { applyLines } = useAppStore()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [confirmDel, setConfirmDel] = useState(false)
+
   const f = node.flags
   const cls = [
     'card',
@@ -23,24 +37,99 @@ export default function Card({
     f.controllable ? 'card-controllable' : '',
     f.warn ? 'card-warn' : '',
   ].filter(Boolean).join(' ')
-
   const display = node.text.replace(/^❓\s*/, '')
-  const cont = f.pending ? '候选' : ''
 
   return (
     <div className={cls} style={{ left: pos.x, top: pos.y, width: pos.w, minHeight: pos.h }} data-node-id={node.id}>
-      <div className="card-text">
-        {cont && <span className="chip chip-ai">AI候选</span>}
+      <div className="card-tools">
+        <button className="tool-btn toggle-ctrl" title="标记/取消 可控环节" onClick={() => applyLines((l, pr) => toggleControllable(l, pr, node.id), { autosave: true })}>✓</button>
+        <button className="tool-btn del" title="删除整棵子树" onClick={() => setConfirmDel(true)}>✕</button>
+      </div>
+
+      <div className="card-text" onClick={() => !editing && setEditing(true)}>
+        {f.pending && <span className="chip chip-ai">AI候选</span>}
         {f.aiOrigin && <span className="chip chip-origin">✦</span>}
         {f.backref && <span className="chip chip-backref">↩</span>}
-        {display}
+        {editing ? (
+          <CardEditor node={node} onDone={() => setEditing(false)} />
+        ) : (
+          display
+        )}
       </div>
+
       {node.children.length > 0 && (
         <button className="collapse-btn" onClick={onToggle} title={collapsed ? '展开' : '折叠'}>
           {collapsed ? `▸ ${descendantCount}张已折叠` : '▾'}
         </button>
       )}
-      {f.controllable && <div className="controllable-tag">✓ 可控环节</div>}
+      {f.controllable && !editing && <div className="controllable-tag">✓ 可控环节</div>}
+
+      <button className="plus-btn" aria-label="+" onClick={() => setMenuOpen((v) => !v)}>+</button>
+      {menuOpen && !adding && (
+        <PlusMenu onManual={() => setAdding(true)} />
+      )}
+      {adding && (
+        <InlineAdd
+          onSubmit={(text, fork) => {
+            applyLines((l, pr) => insertChild(l, pr, node.id, text, fork), { autosave: true })
+            setAdding(false)
+            setMenuOpen(false)
+          }}
+          onCancel={() => {
+            setAdding(false)
+            setMenuOpen(false)
+          }}
+        />
+      )}
+
+      {confirmDel && (
+        <ConfirmDialog
+          title="删除整棵子树"
+          message={`将删除「${display.slice(0, 24)}」及其全部后代（含续行）共 N 张卡片，确认？`.replace('N', String(previewRemovalCount(node.id)))}
+          onConfirm={() => {
+            applyLines((l, pr) => deleteSubtree(l, pr, node.id).lines, { autosave: true })
+            setConfirmDel(false)
+          }}
+          onCancel={() => setConfirmDel(false)}
+        />
+      )}
     </div>
+  )
+}
+
+// 预览删除数量（纯计算，不落盘）
+function previewRemovalCount(nodeId: string): number {
+  const { lines, pr } = useAppStore.getState()
+  if (!pr) return 0
+  return deleteSubtree(lines, pr, nodeId).removed
+}
+
+// 就地编辑器：初始值=去标记文本；Enter 保存（补回标记），Esc 取消
+function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
+  const { applyLines } = useAppStore()
+  const display = node.text.replace(/^❓\s*/, '')
+  const initial = display.replace(/\s*✦\s*$/, '').replace(/\s*✓可控\s*$/, '')
+  const [text, setText] = useState(initial)
+  return (
+    <textarea
+      className="card-edit"
+      autoFocus
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault()
+          if (text.trim()) applyLines((l, pr) => updateNodeText(l, pr, node.id, text.trim()), { autosave: true })
+          onDone()
+        }
+        if (e.key === 'Escape') onDone()
+      }}
+      onBlur={() => {
+        if (text.trim() && text.trim() !== initial) {
+          applyLines((l, pr) => updateNodeText(l, pr, node.id, text.trim()), { autosave: true })
+        }
+        onDone()
+      }}
+    />
   )
 }
