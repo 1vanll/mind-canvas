@@ -1,5 +1,6 @@
 // 应用壳：侧栏 + 顶栏 + 内容（画布 Task 7 填充 / Markdown 视图）
 import { useEffect } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from './store'
 import FileSidebar from './components/FileSidebar'
 import TopBar from './components/TopBar'
@@ -28,7 +29,11 @@ const ERROR_TEXT: Record<string, string> = {
 }
 
 export default function App() {
-  const { view, filePath, pr, error, clearError, openFile, showCandidates, checkDraft, dialog, dirty } = useAppStore()
+  const { view, filePath, pr, error, clearError, openFile, showCandidates, checkDraft, dialog, dirty } = useAppStore(useShallow((s) => ({
+    view: s.view, filePath: s.filePath, pr: s.pr, error: s.error, clearError: s.clearError,
+    openFile: s.openFile, showCandidates: s.showCandidates, checkDraft: s.checkDraft,
+    dialog: s.dialog, dirty: s.dirty,
+  })))
 
   // 未保存时离开页面给出浏览器提示
   useEffect(() => {

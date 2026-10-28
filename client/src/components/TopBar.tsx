@@ -1,10 +1,17 @@
 // 顶栏：文件名 / 视图切换 / 方向切换 / 候选面板 / 归档 / 新建 / 保存
+import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '../store'
 import { subtreeMarkdown } from '../lib/lineOps'
 import { getNode } from '../lib/tree'
 
 export default function TopBar() {
-  const { filePath, dirty, view, dir, align, saving, save, setView, setDir, setAlign, pr, lines, selectedId, selectedIds, clearSelectedIds, startArchive, setDialog, showCandidates, setShowCandidates, nextTodo } = useAppStore()
+  const { filePath, dirty, view, dir, align, saving, save, setView, setDir, setAlign, pr, lines, selectedId, selectedIds, clearSelectedIds, startArchive, setDialog, showCandidates, setShowCandidates, nextTodo } = useAppStore(useShallow((s) => ({
+    filePath: s.filePath, dirty: s.dirty, view: s.view, dir: s.dir, align: s.align,
+    saving: s.saving, save: s.save, setView: s.setView, setDir: s.setDir, setAlign: s.setAlign,
+    pr: s.pr, lines: s.lines, selectedId: s.selectedId, selectedIds: s.selectedIds,
+    clearSelectedIds: s.clearSelectedIds, startArchive: s.startArchive, setDialog: s.setDialog,
+    showCandidates: s.showCandidates, setShowCandidates: s.setShowCandidates, nextTodo: s.nextTodo,
+  })))
   const pendingCount = pr ? pr.blocks.flatMap((b) => b.nodes.filter((n) => n.flags.pending)).length : 0
   const todoCount = pr ? pr.blocks.flatMap((b) => b.nodes.filter((n) => n.flags.todo)).length : 0
   // 防御：selectedId 可能因外部文件变化/删除而失效

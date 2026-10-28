@@ -1,8 +1,9 @@
 // 卡片：一个推理步骤。
 // 交互：hover 显示「+」（加分叉）与「✕」（删除整子树，需确认）；点文本就地编辑（保留行尾标记）；
 // 角标 ✓ 切换可控环节；折叠钮收起/展开子树。
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, memo } from 'react'
 import { createPortal } from 'react-dom'
+import { useShallow } from 'zustand/react/shallow'
 import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
 import { useAppStore, focusCanvas } from '../store'
@@ -18,7 +19,18 @@ import MarkdownText from './MarkdownText'
 import AnnotationPanel from './AnnotationPanel'
 import ReasonPromptDialog from './ReasonPromptDialog'
 
-export default function Card({
+// 性能：拖动/平移时只有位置变化的卡片重渲染；node 不变则跳过
+const MemoCard = memo(Card, (a, b) =>
+  a.node === b.node &&
+  a.label === b.label &&
+  a.collapsed === b.collapsed &&
+  a.descendantCount === b.descendantCount &&
+  a.pos.x === b.pos.x && a.pos.y === b.pos.y &&
+  a.pos.w === b.pos.w && a.pos.h === b.pos.h,
+)
+export default MemoCard
+
+function Card({
   node,
   pos,
   label,
@@ -33,7 +45,14 @@ export default function Card({
   descendantCount: number
   onToggle: () => void
 }) {
-  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor } = useAppStore()
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor } = useAppStore(useShallow((s) => ({
+    applyLines: s.applyLines, aiReason: s.aiReason, aiCheck: s.aiCheck, aiBusy: s.aiBusy,
+    selectedId: s.selectedId, selectedIds: s.selectedIds, setSelectedId: s.setSelectedId,
+    toggleSelected: s.toggleSelected, editingId: s.editingId, startEditing: s.startEditing,
+    stopEditing: s.stopEditing, addingTo: s.addingTo, beginAdd: s.beginAdd,
+    cancelAdd: s.cancelAdd, submitAdd: s.submitAdd, toggleTodoNode: s.toggleTodoNode,
+    lines: s.lines, splitNodeToNewTree: s.splitNodeToNewTree, setColor: s.setColor,
+  })))
   const [menuOpen, setMenuOpen] = useState(false)
   const editing = editingId === node.id
   const [confirmDel, setConfirmDel] = useState(false)
@@ -283,7 +302,7 @@ function breakArrows(text: string): string {
 }
 
 function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: number; onDone: () => void }) {
-  const { applyLines, lines } = useAppStore()
+  const { applyLines, lines } = useAppStore(useShallow((s) => ({ applyLines: s.applyLines, lines: s.lines })))
   const main = node.text
     .replace(/^❓\s*/, '')
     .replace(/\s*(?:🔴|🔵)/g, '')

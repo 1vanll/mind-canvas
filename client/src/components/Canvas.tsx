@@ -1,6 +1,7 @@
 // 画布：每个 shell 树块 = 一棵卡片树（dagre 自动布局）；块间纵向堆叠 + 标题标签；
 // 滚轮缩放、空白拖拽平移；折叠隐藏整棵子树。
 import { useMemo, useState, useRef, useEffect } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '../store'
 import { getNode, type TreeNode } from '../lib/tree'
 import { layoutGraph, estimateSize, type PositionedNode } from '../lib/layout'
@@ -9,11 +10,18 @@ import Card from './Card'
 import Edges, { type EdgeSpec } from './Edges'
 
 export default function Canvas() {
-  const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing } = useAppStore()
+  const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing } = useAppStore(useShallow((s) => ({
+    pr: s.pr, filePath: s.filePath, dir: s.dir, align: s.align, collapsed: s.collapsed,
+    toggleCollapse: s.toggleCollapse, selectedId: s.selectedId, focusRequest: s.focusRequest,
+    beginAdd: s.beginAdd, cancelAdd: s.cancelAdd, selectParent: s.selectParent,
+    selectSibling: s.selectSibling, stopEditing: s.stopEditing,
+  })))
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   // 每棵树（shell 块）独立偏移；按文件持久化到 localStorage，不写进 .md
   const [blockOffsets, setBlockOffsets] = useState<Record<number, { x: number; y: number }>>({})
+  const offsetsRef = useRef<Record<number, { x: number; y: number }>>({})
+  offsetsRef.current = blockOffsets
   const dragRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null)
   const dragBlockRef = useRef<number | null>(null)
   const blockStartRef = useRef({ x: 0, y: 0 })
@@ -86,8 +94,7 @@ export default function Canvas() {
         }
       }
       const positions = layoutGraph(items, edges, dir, align)
-      const off = blockOffsets[block.blockIndex] ?? { x: 0, y: 0 }
-      const posMap = Object.fromEntries(positions.map((p) => [p.id, { ...p, x: p.x + off.x, y: p.y + off.y }]))
+      const posMap = Object.fromEntries(positions.map((p) => [p.id, p]))
 
       // 块标题：块围栏上方最近的标题
       const heading = [...pr.headings].reverse().find((h) => h.line < block.startLine)
@@ -95,7 +102,7 @@ export default function Canvas() {
       const h = Math.max(...positions.map((p) => p.y + p.h), 100)
       return { block, visible, posMap, edges, positions, heading: heading?.text, w, h }
     })
-  }, [pr, dir, align, collapsed, blockOffsets])
+  }, [pr, dir, align, collapsed])
 
   if (!pr) return null
   const totalH = blocksLayout.reduce((acc, b) => acc + b.h + 80, 40)
@@ -103,7 +110,12 @@ export default function Canvas() {
 
   let offsetY = 30
   const placed = blocksLayout.map((b) => {
-    const withOffset: typeof b & { offsetY: number } = { ...b, posMap: Object.fromEntries(Object.entries(b.posMap).map(([k, p]) => [k, { ...p, y: p.y + offsetY }])), offsetY }
+    const off = blockOffsets[b.block.blockIndex] ?? { x: 0, y: 0 }
+    const withOffset: typeof b & { offsetY: number } = {
+      ...b,
+      posMap: Object.fromEntries(Object.entries(b.posMap).map(([k, p]) => [k, { ...p, x: p.x + off.x, y: p.y + offsetY + off.y }])),
+      offsetY,
+    }
     offsetY += b.h + 70
     return withOffset
   })
@@ -187,15 +199,23 @@ export default function Canvas() {
           // 拖卡片：只移动这张卡所在的树
           const bi = dragBlockRef.current
           const next = { ...blockOffsets, [bi]: { x: blockStartRef.current.x + dx, y: blockStartRef.current.y + dy } }
+          offsetsRef.current = next
           setBlockOffsets(next)
-          if (filePath) persistOffsets(filePath, next)
         } else {
           // 拖空白：平移整个画布
           setPan({ x: d.px + dx, y: d.py + dy })
         }
       }}
-      onMouseUp={() => { dragRef.current = null; dragBlockRef.current = null }}
-      onMouseLeave={() => { dragRef.current = null; dragBlockRef.current = null }}
+      onMouseUp={() => {
+        if (dragBlockRef.current !== null && filePath) persistOffsets(filePath, offsetsRef.current)
+        dragRef.current = null
+        dragBlockRef.current = null
+      }}
+      onMouseLeave={() => {
+        if (dragBlockRef.current !== null && filePath) persistOffsets(filePath, offsetsRef.current)
+        dragRef.current = null
+        dragBlockRef.current = null
+      }}
       onClickCapture={(e) => {
         // 刚刚是拖动：抑制这次 click（否则会误进入卡片编辑）
         if (movedRef.current) {

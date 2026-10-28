@@ -2,6 +2,7 @@
 // 右键文件 → 重命名
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '../store'
 import { buildFileTree, type DirNode } from '../lib/fileTree'
 import { WORKSPACE_DIR } from '../lib/workspace'
@@ -10,7 +11,9 @@ import RenameDialog from './RenameDialog'
 const PREFIX = `${WORKSPACE_DIR}/`
 
 export default function FileSidebar() {
-  const { files, filePath, loadFiles, openFile, lastFile } = useAppStore()
+  const { files, filePath, loadFiles, openFile, lastFile } = useAppStore(useShallow((s) => ({
+    files: s.files, filePath: s.filePath, loadFiles: s.loadFiles, openFile: s.openFile, lastFile: s.lastFile,
+  })))
   const [query, setQuery] = useState('')
   const [renamePath, setRenamePath] = useState<string | null>(null)
 
