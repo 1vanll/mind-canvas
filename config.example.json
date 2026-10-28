@@ -1,0 +1,5 @@
+{
+  "vaultRoot": "C:\\path\\to\\your\\vault",
+  "aiTimeoutSec": 600,
+  "claudeModel": ""
+}
