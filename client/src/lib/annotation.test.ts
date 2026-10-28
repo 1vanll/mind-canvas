@@ -1,0 +1,59 @@
+import { describe, it, expect } from 'vitest'
+import { parseMd, serializeMd } from './tree'
+import { addAnnotation, updateAnnotation, deleteAnnotation, moveNode, deleteSubtree } from './lineOps'
+
+const md = '```shell\n「根」\n├─ A\n│  └─ A1\n└─ B\n```\n'
+const apply = (text: string) => parseMd(text)
+
+describe('卡片附注', () => {
+  it('添加/编辑/删除：始终是附注，不变成续行或子结点', () => {
+    let pr = apply(md)
+    const a = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    let lines = addAnnotation(pr.lines, pr, a.id, '第一条附注')
+    pr = apply(serializeMd(pr, lines))
+    let a2 = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    expect(a2.annotations.map((x) => x.text)).toEqual(['第一条附注'])
+    expect(a2.contLines.length).toBe(0)
+    expect(a2.children.length).toBe(1) // A1
+
+    lines = addAnnotation(lines, pr, a2.id, '第二条附注')
+    pr = apply(serializeMd(pr, lines))
+    a2 = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    expect(a2.annotations.length).toBe(2)
+
+    lines = updateAnnotation(lines, pr, a2.id, a2.annotations[0].lineIndex, '改过的附注')
+    pr = apply(serializeMd(pr, lines))
+    a2 = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    expect(a2.annotations.map((x) => x.text)).toContain('改过的附注')
+
+    lines = deleteAnnotation(lines, pr, a2.id, a2.annotations[0].lineIndex)
+    pr = apply(serializeMd(pr, lines))
+    a2 = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    expect(a2.annotations.length).toBe(1)
+  })
+
+  it('移动结点时附注跟随', () => {
+    let pr = apply(md)
+    const a = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    let lines = addAnnotation(pr.lines, pr, a.id, '跟随附注')
+    pr = apply(serializeMd(pr, lines))
+    const a2 = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    const b = pr.blocks[0].nodes.find((n) => n.text === 'B')!
+    lines = moveNode(lines, pr, a2.id, b.id)
+    pr = apply(serializeMd(pr, lines))
+    const moved = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    expect(moved.annotations.map((x) => x.text)).toEqual(['跟随附注'])
+  })
+
+  it('删除子树时附注一并删除', () => {
+    let pr = apply(md)
+    const a = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    let lines = addAnnotation(pr.lines, pr, a.id, '删除附注')
+    pr = apply(serializeMd(pr, lines))
+    const a2 = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    const res = deleteSubtree(lines, pr, a2.id)
+    const pr2 = apply(serializeMd(pr, res.lines))
+    expect(pr2.blocks[0].nodes.some((n) => n.text === 'A')).toBe(false)
+    expect(res.lines.some((l) => l.includes('删除附注'))).toBe(false)
+  })
+})

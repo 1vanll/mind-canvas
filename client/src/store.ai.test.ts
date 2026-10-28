@@ -79,8 +79,9 @@ describe('aiReason 流', () => {
 })
 
 describe('aiCheck 流', () => {
-  it('返回审查→checkDraft 暂存→采纳=目标下 ⚠ 注记行', async () => {
+  it('返回审查→checkDraft 暂存→采纳为卡片附注（不新增子结点）', async () => {
     const target = nodeOf('检查清单')
+    const nodesBefore = useAppStore.getState().pr!.blocks[0].nodes.length
     vi.stubGlobal('fetch', vi.fn(async () => sse([
       frame('done', { ok: true, check: '审查：分类维度是假设，建议附证伪条件。' }),
     ])))
@@ -92,12 +93,14 @@ describe('aiCheck 流', () => {
 
     useAppStore.getState().adoptCheck()
     s = useAppStore.getState()
-    const warnLine = s.lines.find((l) => l.includes('⚠ 审查'))
-    expect(warnLine).toBeTruthy()
+    const node = s.pr!.blocks[0].nodes.find((n) => n.text.includes('检查清单'))!
+    expect(node.annotations.length).toBe(1)
+    expect(node.annotations[0].text).toContain('审查')
+    expect(s.pr!.blocks[0].nodes.length).toBe(nodesBefore) // 不新增卡片
     expect(s.checkDraft).toBeNull()
   })
 
-  it('多行检验采纳：只新增 1 个结点，其余行成为续行，不产生伪根', async () => {
+  it('多行检验采纳：合并为一条附注，不产生子结点/伪根', async () => {
     const target = nodeOf('检查清单')
     const rootsBefore = useAppStore.getState().pr!.blocks[0].roots.length
     const nodesBefore = useAppStore.getState().pr!.blocks[0].nodes.length
@@ -109,10 +112,10 @@ describe('aiCheck 流', () => {
 
     const s = useAppStore.getState()
     expect(s.pr!.blocks[0].roots.length).toBe(rootsBefore)
-    expect(s.pr!.blocks[0].nodes.length).toBe(nodesBefore + 1)
-    const note = s.pr!.blocks[0].nodes.find((n) => n.text.includes('⚠ 第一行结论'))!
-    expect(note).toBeTruthy()
-    expect(note.contLines.length).toBe(2)
+    expect(s.pr!.blocks[0].nodes.length).toBe(nodesBefore)
+    const node = s.pr!.blocks[0].nodes.find((n) => n.text.includes('检查清单'))!
+    expect(node.annotations.length).toBe(1)
+    expect(node.annotations[0].text).toContain('第一行结论；第二行理由；→ 第三行证据')
   })
 
   it('AI 返回前切换文件：结果丢弃，不写入新文件', async () => {

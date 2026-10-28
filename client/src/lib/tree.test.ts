@@ -116,4 +116,14 @@ describe('parseMd 树结构', () => {
     expect(fw.depth).toBe(1)
     expect(fw.parent).toBe(byText(pr, 1, '独立子结点').id)
   })
+
+  it('独立 ⚠ 行解析为卡片附注，不进入续行/子结点', () => {
+    const md = '```shell\n「根」\n└─ 卡片\n   ⚠ 附注一\n   ⚠ 附注二\n```\n'
+    const p = parseMd(md)
+    const card = p.blocks[0].nodes.find((n) => n.text === '卡片')!
+    expect(card.annotations.map((a) => a.text)).toEqual(['附注一', '附注二'])
+    expect(card.contLines.length).toBe(0)
+    expect(card.children.length).toBe(0)
+    expect(serializeMd(p)).toBe(md)
+  })
 })

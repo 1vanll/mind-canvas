@@ -4,7 +4,7 @@
 import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
-import { insertCandidates, insertChild, insertSibling, insertCheckNote, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, type MoveSide, type MergeMode } from './lib/lineOps'
+import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, type MoveSide, type MergeMode } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -97,6 +97,8 @@ interface AppState {
   aiReason(nodeId: string): Promise<void>
   aiCheck(nodeId: string): Promise<void>
   adoptCheck(): void
+  editAnnotation(nodeId: string, lineIndex: number, text: string): void
+  removeAnnotation(nodeId: string, lineIndex: number): void
   rejectCheck(): void
   startArchive(nodeId: string): Promise<boolean>
   submitArchive(): Promise<boolean>
@@ -151,6 +153,11 @@ function relocateSelections(prevPr: ParseResult, nextPr: ParseResult, ids: strin
 function sameBlockNode(pr: ParseResult, blockIndex: number, rootText: string, text: string): TreeNode | undefined {
   const block = findSameBlock(pr, blockIndex, rootText)
   return block?.nodes.find((n) => n.text === text)
+}
+
+/** 去掉附注行：AI 检验时旧附注不进入 context */
+function withoutAnnotationLines(markdown: string): string {
+  return markdown.split(/\r?\n/).filter((l) => !/^[\s│　]*⚠/.test(l)).join('\n')
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -506,7 +513,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ aiBusy: true, streamText: '', streamAction: 'reason', error: null })
     try {
       const res = await streamAi(
-        { action: 'reason', blockMarkdown: get().blockMarkdownOf(nodeId), targetText: targetText.replace(/^❓\s*/, '') },
+        {
+          action: 'reason',
+          blockMarkdown: withoutAnnotationLines(get().blockMarkdownOf(nodeId)),
+          targetText: targetText.replace(/^❓\s*/, ''),
+          annotations: node.annotations.map((a) => a.text),
+        },
         (chunk) => set((s) => ({ streamText: (s.streamText ?? '') + chunk })),
       )
       if (!res.ok || !res.candidates) {
@@ -541,7 +553,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ aiBusy: true, streamText: '', streamAction: 'check', error: null })
     try {
       const res = await streamAi(
-        { action: 'check', blockMarkdown: get().blockMarkdownOf(nodeId), targetText: targetText.replace(/^❓\s*/, '') },
+        { action: 'check', blockMarkdown: withoutAnnotationLines(get().blockMarkdownOf(nodeId)), targetText: targetText.replace(/^❓\s*/, '') },
         (chunk) => set((s) => ({ streamText: (s.streamText ?? '') + chunk })),
       )
       if (!res.ok || !res.check) {
@@ -570,8 +582,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ checkDraft: null, error: 'ai:stale' })
       return
     }
-    get().applyLines((l, p) => insertCheckNote(l, p, current.id, checkDraft.text), { autosave: true })
+    get().applyLines((l, p) => addAnnotation(l, p, current.id, checkDraft.text), { autosave: true })
     set({ checkDraft: null })
+  },
+
+  editAnnotation(nodeId, lineIndex, text) {
+    get().applyLines((l, p) => updateAnnotation(l, p, nodeId, lineIndex, text), { autosave: true })
+  },
+
+  removeAnnotation(nodeId, lineIndex) {
+    get().applyLines((l, p) => deleteAnnotation(l, p, nodeId, lineIndex), { autosave: true })
   },
   rejectCheck() { set({ checkDraft: null }) },
 

@@ -159,6 +159,24 @@ button.primary {
   margin-top: 6px; text-align: center; color: var(--dim); font-size: 10.5px;
   font-family: Consolas, 'Courier New', monospace; letter-spacing: 1px; opacity: 0.75;
 }
+.annotation-bubble {
+  position: absolute; right: 8px; bottom: 4px; padding: 1px 7px;
+  font-size: 10.5px; border-radius: 10px; color: #cfa8e3;
+  border-color: rgba(155, 89, 182, 0.45); background: rgba(155, 89, 182, 0.12);
+}
+.annotation-bubble:hover { border-color: rgba(155, 89, 182, 0.9); }
+.annotation-modal { width: 440px; }
+.annotation-item {
+  border: 1px solid rgba(155, 89, 182, 0.3); border-radius: 9px; padding: 9px 11px;
+  margin-bottom: 9px; background: rgba(26, 29, 33, 0.7);
+}
+.annotation-text { font-size: 12.5px; line-height: 1.6; margin-bottom: 7px; }
+.annotation-edit {
+  width: 100%; min-height: 70px; background: rgba(0, 0, 0, 0.3); color: var(--txt);
+  border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 7px; padding: 7px 9px;
+  font: inherit; resize: vertical; outline: none; margin-bottom: 7px;
+}
+.annotation-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .tool-btn.todo { color: var(--amber); border-color: rgba(255, 159, 28, 0.45); }
 .last-tag {
   float: right; font-size: 10px; color: var(--dim); border: 1px solid rgba(255, 255, 255, 0.14);

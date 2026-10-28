@@ -21,7 +21,7 @@ const CASES_REL = 'context/cases.md'
 
 const INSTRUCTIONS: Record<AiAction, string> = {
   reason: `你的任务：从「目标卡片」往下继续推演。
-要求：用方法论的分叉三式（等价转换/分类讨论/剪枝）思考；只结合「当前这棵树」的上下文（不要引用或假设其他树的内容），找出目标卡片下尚未覆盖或有价值的分支方向；产出 2-5 条候选推理。
+要求：用方法论的分叉三式（等价转换/分类讨论/剪枝）思考；只结合「当前这棵树」的上下文（不要引用或假设其他树的内容），找出目标卡片下尚未覆盖或有价值的分支方向；产出 2-5 条候选推理。如果下方提供了「目标卡片的附注」，必须针对附注中的意见重新推理（修正、补充或反驳），不要忽略附注。
 格式：每条一行，裸文本（可用 →/↓ 前缀表达推导），不要树符、不要编号、不要解释。
 只输出如下标记段，段外不要有任何内容：
 <CANDIDATES>
@@ -30,10 +30,10 @@ const INSTRUCTIONS: Record<AiAction, string> = {
 </CANDIDATES>`,
   check: `你的任务：审查「目标卡片」这一步推理。
 要求：①按方法论 Step4「审查论证」检查：该步的推导/分类/前提是否成立（只结合当前这棵树，不要引用其他树）；②反证法：假设这一步是错的，推导应该能观察到什么证据，逐条列出；③若发现该步隐含未声明的假设（如分类维度选择），指出并给出证伪条件。
-格式：多行中文文本，电报式高密度，删尽废话。
+格式：控制篇幅不要太长，保持言简意赅。
 只输出如下标记段：
 <CHECK>
-审查内容（可多行）
+审查内容
 </CHECK>`,
   archive: `你的任务：把给定的树片段转写为案例库格式的一个完整案例。
 要求：风格与「案例样例」完全一致：### #案例N：标题（演示：一句核心方法）作为标题 + 一个 \`\`\`shell 代码块，块内首行为 #案例N：标题（演示：…） 注释，正文用 ↓/→ 推导链体例（不是 ├─ 树符）；保留原文的关键内容与标记（✓可控等），删除 ❓。
@@ -56,6 +56,7 @@ const INSTRUCTIONS: Record<AiAction, string> = {
 export interface PromptCtx {
   blockMarkdown: string
   targetText: string
+  annotations?: string[]
   caseSample?: string
 }
 
@@ -67,6 +68,9 @@ export function buildPrompt(layers: { methodology: string; style: string }, acti
     '\n【第三层：当前问题树（仅这一棵，不要引用其他树）】\n' + ctx.blockMarkdown,
     '\n【目标卡片】\n' + ctx.targetText,
   ]
+  if (action === 'reason' && ctx.annotations && ctx.annotations.length > 0) {
+    parts.push('\n【目标卡片的附注（请针对这些意见重新推理）】\n' + ctx.annotations.map((a) => `- ${a}`).join('\n'))
+  }
   if (action === 'archive' && ctx.caseSample) parts.push('\n【案例样例（风格对齐它）】\n' + ctx.caseSample)
   parts.push('\n【第四层：任务指令】\n' + INSTRUCTIONS[action])
   return parts.join('\n')
@@ -296,7 +300,9 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
   const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex')
 
   router.post('/api/ai/stream', async (req, res) => {
-    const { action, blockMarkdown, targetText } = req.body as { action?: string; blockMarkdown?: string; targetText?: string }
+    const { action, blockMarkdown, targetText, annotations } = req.body as {
+      action?: string; blockMarkdown?: string; targetText?: string; annotations?: string[]
+    }
     const allowed = action === 'structure' || action === 'reason' || action === 'check'
     if (!allowed || typeof blockMarkdown !== 'string' || blockMarkdown.trim() === '') {
       res.status(400).json({ ok: false, error: '仅支持 structure/reason/check 且需要 blockMarkdown' })
@@ -319,7 +325,7 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
       const prompt = buildPrompt(
         { methodology: method + '\n' + meta, style: std + '\n' + tpl },
         act,
-        { blockMarkdown, targetText: targetText ?? blockMarkdown },
+        { blockMarkdown, targetText: targetText ?? blockMarkdown, annotations: act === 'reason' ? annotations : undefined },
       )
       const raw = await streamRunner(prompt, config, (text) => send('token', { text }))
       if (act === 'structure') send('done', { ok: true, tree: parseTreeSpec(raw) })

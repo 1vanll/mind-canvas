@@ -14,6 +14,7 @@ import ConfirmDialog from './ConfirmDialog'
 import MoveNodeDialog from './MoveNodeDialog'
 import MergeNodeDialog from './MergeNodeDialog'
 import MarkdownText from './MarkdownText'
+import AnnotationPanel from './AnnotationPanel'
 
 export default function Card({
   node,
@@ -39,6 +40,7 @@ export default function Card({
   const cardRef = useRef<HTMLDivElement>(null)
   const [mergeOpen, setMergeOpen] = useState(false)
   const [splitConfirm, setSplitConfirm] = useState(false)
+  const [annotationsOpen, setAnnotationsOpen] = useState(false)
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null)
   const isAdding = addingTo?.anchorId === node.id
 
@@ -124,6 +126,20 @@ export default function Card({
       )}
       {f.controllable && !editing && <div className="controllable-tag">✓ 可控环节</div>}
       {label && <div className="card-label">{label}</div>}
+      {node.annotations.length > 0 && (
+        <button
+          className="annotation-bubble"
+          title="查看卡片附注"
+          onClick={(e) => {
+            e.stopPropagation()
+            const r = cardRef.current?.getBoundingClientRect()
+            setAnchor(r ? { x: r.right + 14, y: r.top } : { x: 40, y: 40 })
+            setAnnotationsOpen(true)
+          }}
+        >
+          💬 {node.annotations.length}
+        </button>
+      )}
 
       <button className="plus-btn" aria-label="+" onClick={() => setMenuOpen((v) => !v)}>+</button>
       {menuOpen && !isAdding && (
@@ -203,6 +219,9 @@ export default function Card({
           }}
           onCancel={() => setSplitConfirm(false)}
         />
+      )}
+      {annotationsOpen && (
+        <AnnotationPanel nodeId={node.id} anchor={anchor ?? undefined} onClose={() => setAnnotationsOpen(false)} />
       )}
     </div>
   )

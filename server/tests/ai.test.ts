@@ -49,6 +49,22 @@ describe('buildPrompt 四层 context', () => {
     expect(p).toContain('仅这一棵')
     expect(p).not.toContain('全部卡片')
   })
+
+  it('检查动作：附注不进入 prompt；推理动作：附注作为独立段落', () => {
+    const reason = buildPrompt({ methodology: 'M', style: 'S' }, 'reason', {
+      blockMarkdown: 'T', targetText: 'X', annotations: ['附注A', '附注B'],
+    })
+    expect(reason).toContain('目标卡片的附注')
+    expect(reason).toContain('- 附注A')
+    expect(reason).toContain('- 附注B')
+
+    const check = buildPrompt({ methodology: 'M', style: 'S' }, 'check', {
+      blockMarkdown: 'T', targetText: 'X',
+    })
+    expect(check).not.toContain('目标卡片的附注')
+    expect(check).not.toContain('附注A')
+    expect(check).toContain('控制篇幅不要太长，保持言简意赅')
+  })
 })
 
 describe('输出解析', () => {

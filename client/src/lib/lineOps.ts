@@ -15,9 +15,9 @@ function nodeOf(pr: ParseResult, nodeId: string): TreeNode {
   return n
 }
 
-/** 结点子树覆盖的行号集合（主行+续行+全部后代） */
+/** 结点子树覆盖的行号集合（主行+续行+附注+全部后代） */
 function subtreeLineIndexes(pr: ParseResult, node: TreeNode): number[] {
-  const idx = [node.lineIndex, ...node.contLines]
+  const idx = [node.lineIndex, ...node.contLines, ...node.annotations.map((a) => a.lineIndex)]
   for (const cid of node.children) idx.push(...subtreeLineIndexes(pr, nodeOf(pr, cid)))
   return idx
 }
@@ -129,23 +129,6 @@ export function insertSibling(lines: string[], pr: ParseResult, nodeId: string, 
   return out
 }
 
-/** 多行检验注记：首行 ⚠ 主行，其余行转成 → 续行（同一个逻辑结点，不产生伪根） */
-export function insertCheckNote(lines: string[], pr: ParseResult, nodeId: string, text: string): string[] {
-  const node = nodeOf(pr, nodeId)
-  const out = fixPrevLastChild(lines, pr, node)
-  const prefix = childPrefix(pr, node)
-  const at = insertPoint(pr, node)
-  const parts = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
-  if (parts.length === 0) return out
-  const [first, ...rest] = parts
-  const newLines = [
-    `${prefix}└─ ⚠ ${first.replace(/^⚠\s*/, '')}`,
-    ...rest.map((p) => `${prefix}   → ${p.replace(/^→\s*/, '')}`),
-  ]
-  out.splice(at, 0, ...newLines)
-  return out
-}
-
 export function updateNodeText(lines: string[], pr: ParseResult, nodeId: string, text: string): string[] {
   const node = nodeOf(pr, nodeId)
   const out = lines.slice()
@@ -217,6 +200,38 @@ export function toggleTodo(lines: string[], pr: ParseResult, nodeId: string): st
   return out
 }
 
+/** 为卡片添加一条附注（AI 检验结果）；多行合并为一行，保持附注可单行编辑 */
+export function addAnnotation(lines: string[], pr: ParseResult, nodeId: string, text: string): string[] {
+  const node = nodeOf(pr, nodeId)
+  const t = text.replace(/\s*\n\s*/g, '；').trim()
+  if (!t) return lines
+  const out = lines.slice()
+  const prefix = childPrefix(pr, node) + '   '
+  out.splice(node.lineIndex + 1, 0, `${prefix}⚠ ${t}`)
+  return out
+}
+
+/** 编辑某条附注（保留缩进前缀） */
+export function updateAnnotation(lines: string[], pr: ParseResult, nodeId: string, lineIndex: number, text: string): string[] {
+  const node = nodeOf(pr, nodeId)
+  if (!node.annotations.some((a) => a.lineIndex === lineIndex)) return lines
+  const t = text.replace(/\s*\n\s*/g, '；').trim()
+  if (!t) return lines
+  const out = lines.slice()
+  const indent = /^[\s│　]*/.exec(out[lineIndex])?.[0] ?? '   '
+  out[lineIndex] = `${indent}⚠ ${t}`
+  return out
+}
+
+/** 删除某条附注 */
+export function deleteAnnotation(lines: string[], pr: ParseResult, nodeId: string, lineIndex: number): string[] {
+  const node = nodeOf(pr, nodeId)
+  if (!node.annotations.some((a) => a.lineIndex === lineIndex)) return lines
+  const out = lines.slice()
+  out.splice(lineIndex, 1)
+  return out
+}
+
 /** AI 提炼出的树结构（JSON 形状，服务端已校验） */
 export interface TreeSpec {
   root: string
@@ -277,6 +292,7 @@ function labelLineOf(pr: ParseResult, node: TreeNode): number {
 interface Subtree {
   text: string
   cont: string[]
+  annotations: string[]
   label?: string
   children: Subtree[]
 }
@@ -290,6 +306,7 @@ function extractSubtree(pr: ParseResult, node: TreeNode): Subtree {
   return {
     text: node.text,
     cont: node.contLines.map((i) => stripTreePrefix(pr.lines[i])),
+    annotations: node.annotations.map((a) => a.text),
     label: li >= 0 ? stripTreePrefix(pr.lines[li]) : undefined,
     children: node.children.map((cid) => extractSubtree(pr, nodeOf(pr, cid))),
   }
@@ -299,6 +316,7 @@ function renderSubtree(sub: Subtree, prefix: string, isLast: boolean, isRoot: bo
   if (sub.label) out.push(prefix + sub.label)
   out.push(isRoot ? sub.text : `${prefix}${isLast ? '└─' : '├─'} ${sub.text}`)
   const base = isRoot ? '' : prefix + (isLast ? '   ' : '│  ')
+  for (const a of sub.annotations) out.push(`${base}   ⚠ ${a}`)
   for (const c of sub.cont) out.push(`${base}   ${c}`)
   sub.children.forEach((ch, i) => renderSubtree(ch, base, i === sub.children.length - 1, false, out))
 }

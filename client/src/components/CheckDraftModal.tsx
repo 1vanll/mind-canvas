@@ -13,7 +13,7 @@ export default function CheckDraftModal() {
         <pre className="check-text">{checkDraft.text}</pre>
         <div className="modal-actions">
           <button onClick={rejectCheck}>✕ 不采纳</button>
-          <button className="ok-btn" onClick={adoptCheck}>✓ 采纳（加 ⚠ 注记行）</button>
+          <button className="ok-btn" onClick={adoptCheck}>✓ 采纳为卡片附注</button>
         </div>
       </div>
     </div>

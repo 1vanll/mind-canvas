@@ -21,6 +21,7 @@ export interface TreeNode {
   lineIndex: number // 主行（树符行/根行）在文件 lines 中的下标
   text: string // 主行的内容部分（不含树符前缀；含 ❓ 等标记原文）
   contLines: number[] // 续行下标（原文保留，编辑时整组跟随主行）
+  annotations: { lineIndex: number; text: string }[] // AI 检验附注（独立行，不参与子结点）
   depth: number
   parent: string | null
   children: string[]
@@ -150,6 +151,7 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
         lineIndex: i,
         text: m[4],
         contLines: [],
+        annotations: [],
         depth,
         parent: null,
         children: [],
@@ -181,6 +183,11 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
     // 只有列 0 且不带续行符号的行才是新根（真实体例里换行正文常带缩进但没有 → 前缀）。
     const hasIndent = /^[\s│　]+/.test(line)
     if (lastNode && (hasIndent || CONTINUATION_STARTERS.some((s) => r.startsWith(s)))) {
+      // 独立 ⚠ 行 = 卡片附注（AI 检验结果），不进入 contLines / 子结点
+      if (r.startsWith('⚠')) {
+        lastNode.annotations.push({ lineIndex: i, text: r.replace(/^⚠\s*/, '') })
+        continue
+      }
       lastNode.contLines.push(i)
       // 标记解析剥掉续行箭头前缀：→ ⚠ / → ❓ 的标记要落在所属结点上
       const f = parseFlags(r.replace(/^→\s*/, ''))
@@ -195,6 +202,7 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
       lineIndex: i,
       text: r,
       contLines: [],
+      annotations: [],
       depth: -1,
       parent: null,
       children: [],
