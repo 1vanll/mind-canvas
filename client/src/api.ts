@@ -49,7 +49,7 @@ export const api = {  tree: () => req('/api/tree') as Promise<{ files: string[] 
 
 /** 流式 AI：token 实时回调，结束时返回解析结果（SSE over fetch） */
 export async function streamAi(
-  body: { action: 'structure' | 'reason' | 'check'; blockMarkdown: string; targetText: string; annotations?: string[] },
+  body: { action: 'structure' | 'reason' | 'check'; blockMarkdown: string; targetText: string; annotations?: string[]; userPrompt?: string },
   onToken: (chunk: string) => void,
 ): Promise<{ ok: boolean; tree?: TreeSpec; candidates?: string[]; check?: string; error?: string }> {
   const res = await fetch('/api/ai/stream', {

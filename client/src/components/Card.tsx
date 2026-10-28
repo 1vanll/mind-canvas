@@ -15,6 +15,7 @@ import MoveNodeDialog from './MoveNodeDialog'
 import MergeNodeDialog from './MergeNodeDialog'
 import MarkdownText from './MarkdownText'
 import AnnotationPanel from './AnnotationPanel'
+import ReasonPromptDialog from './ReasonPromptDialog'
 
 export default function Card({
   node,
@@ -41,6 +42,7 @@ export default function Card({
   const [mergeOpen, setMergeOpen] = useState(false)
   const [splitConfirm, setSplitConfirm] = useState(false)
   const [annotationsOpen, setAnnotationsOpen] = useState(false)
+  const [reasonOpen, setReasonOpen] = useState(false)
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null)
   const isAdding = addingTo?.anchorId === node.id
 
@@ -149,7 +151,7 @@ export default function Card({
       {menuOpen && !isAdding && (
         <PlusMenu
           onManual={() => { setMenuOpen(false); beginAdd('child', node.id) }}
-          onReason={() => { setMenuOpen(false); void aiReason(node.id) }}
+          onReason={() => { setMenuOpen(false); setReasonOpen(true) }}
           onCheck={() => { setMenuOpen(false); void aiCheck(node.id) }}
           aiBusy={aiBusy}
         />
@@ -226,6 +228,9 @@ export default function Card({
       )}
       {annotationsOpen && (
         <AnnotationPanel nodeId={node.id} anchor={anchor ?? undefined} onClose={() => setAnnotationsOpen(false)} />
+      )}
+      {reasonOpen && (
+        <ReasonPromptDialog nodeId={node.id} anchor={anchor ?? undefined} onClose={() => setReasonOpen(false)} />
       )}
     </div>
   )

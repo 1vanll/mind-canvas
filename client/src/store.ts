@@ -97,7 +97,7 @@ interface AppState {
   submitTreeDraft(): Promise<boolean>
   setTreeDraft(text: string): void
   blockMarkdownOf(nodeId: string): string
-  aiReason(nodeId: string): Promise<void>
+  aiReason(nodeId: string, userPrompt?: string): Promise<void>
   aiCheck(nodeId: string): Promise<void>
   adoptCheck(): void
   editAnnotation(nodeId: string, lineIndex: number, text: string): void
@@ -514,7 +514,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     return pr ? blockMarkdownOf(pr, nodeId) : ''
   },
 
-  async aiReason(nodeId) {
+  async aiReason(nodeId, userPrompt) {
     const { pr, filePath } = get()
     const node = pr && getNode(pr, nodeId)
     if (!node || !filePath) return
@@ -530,6 +530,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           blockMarkdown: withoutAnnotationLines(get().blockMarkdownOf(nodeId)),
           targetText: targetText.replace(/^❓\s*/, ''),
           annotations: node.annotations.map((a) => a.text),
+          userPrompt: userPrompt?.trim() || undefined,
         },
         (chunk) => set((s) => ({ streamText: (s.streamText ?? '') + chunk })),
       )

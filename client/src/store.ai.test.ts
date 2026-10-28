@@ -76,6 +76,14 @@ describe('aiReason 流', () => {
     expect(s.error).toBe('ai:cli-missing')
     expect(s.lines).toEqual(before)
   })
+
+  it('主动提问进入请求体 userPrompt', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => sse([frame('done', { ok: true, candidates: ['候选'] })])))
+    const target = nodeOf('检查清单')
+    await useAppStore.getState().aiReason(target.id, '重点看成本端')
+    const body = JSON.parse((fetch as any).mock.calls[0][1].body)
+    expect(body.userPrompt).toBe('重点看成本端')
+  })
 })
 
 describe('aiCheck 流', () => {

@@ -21,7 +21,7 @@ const CASES_REL = 'context/cases.md'
 
 const INSTRUCTIONS: Record<AiAction, string> = {
   reason: `你的任务：从「目标卡片」往下继续推演。
-要求：用方法论的分叉三式（等价转换/分类讨论/剪枝）思考；只结合「当前这棵树」的上下文（不要引用或假设其他树的内容），找出目标卡片下尚未覆盖或有价值的分支方向；产出 2-5 条候选推理。如果下方提供了「目标卡片的附注」，必须针对附注中的意见重新推理（修正、补充或反驳），不要忽略附注。
+要求：用方法论的分叉三式（等价转换/分类讨论/剪枝）思考；只结合「当前这棵树」的上下文（不要引用或假设其他树的内容），找出目标卡片下尚未覆盖或有价值的分支方向；产出 2-5 条候选推理。如果下方提供了「目标卡片的附注」，必须针对附注中的意见重新推理（修正、补充或反驳），不要忽略附注。如果提供了「用户的针对性提问」，优先沿该方向推理。
 格式：每条一行，裸文本（可用 →/↓ 前缀表达推导），不要树符、不要编号、不要解释。
 只输出如下标记段，段外不要有任何内容：
 <CANDIDATES>
@@ -57,6 +57,7 @@ export interface PromptCtx {
   blockMarkdown: string
   targetText: string
   annotations?: string[]
+  userPrompt?: string
   caseSample?: string
 }
 
@@ -71,6 +72,9 @@ export function buildPrompt(layers: { methodology: string; style: string }, acti
   ]
   if (action === 'reason' && ctx.annotations && ctx.annotations.length > 0) {
     parts.push('\n【目标卡片的附注（请针对这些意见重新推理）】\n' + ctx.annotations.map((a) => `- ${a}`).join('\n'))
+  }
+  if (action === 'reason' && ctx.userPrompt?.trim()) {
+    parts.push('\n【用户的针对性提问（优先沿这个方向推理；若与卡片无关，先指出再回到卡片）】\n' + ctx.userPrompt.trim())
   }
   if (action === 'archive' && ctx.caseSample) parts.push('\n【案例样例（风格对齐它）】\n' + ctx.caseSample)
   parts.push('\n【第四层：任务指令】\n' + INSTRUCTIONS[action])
@@ -301,8 +305,8 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
   const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex')
 
   router.post('/api/ai/stream', async (req, res) => {
-    const { action, blockMarkdown, targetText, annotations } = req.body as {
-      action?: string; blockMarkdown?: string; targetText?: string; annotations?: string[]
+    const { action, blockMarkdown, targetText, annotations, userPrompt } = req.body as {
+      action?: string; blockMarkdown?: string; targetText?: string; annotations?: string[]; userPrompt?: string
     }
     const allowed = action === 'structure' || action === 'reason' || action === 'check'
     if (!allowed || typeof blockMarkdown !== 'string' || blockMarkdown.trim() === '') {
@@ -326,7 +330,7 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
       const prompt = buildPrompt(
         { methodology: method + '\n' + meta, style: std + '\n' + tpl },
         act,
-        { blockMarkdown, targetText: targetText ?? blockMarkdown, annotations: act === 'reason' ? annotations : undefined },
+        { blockMarkdown, targetText: targetText ?? blockMarkdown, annotations: act === 'reason' ? annotations : undefined, userPrompt: act === 'reason' ? userPrompt : undefined },
       )
       const raw = await streamRunner(prompt, config, (text) => send('token', { text }))
       if (act === 'structure') send('done', { ok: true, tree: parseTreeSpec(raw) })

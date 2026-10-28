@@ -67,6 +67,20 @@ describe('buildPrompt 四层 context', () => {
     expect(check).not.toContain('附注A')
     expect(check).toContain('控制篇幅不要太长，保持言简意赅')
   })
+
+  it('推理动作：用户主动提问进入独立段落；检验动作不进入', () => {
+    const reason = buildPrompt({ methodology: 'M', style: 'S' }, 'reason', {
+      blockMarkdown: 'T', targetText: 'X', userPrompt: '重点看成本端',
+    })
+    expect(reason).toContain('用户的针对性提问')
+    expect(reason).toContain('重点看成本端')
+
+    const check = buildPrompt({ methodology: 'M', style: 'S' }, 'check', {
+      blockMarkdown: 'T', targetText: 'X', userPrompt: '重点看成本端',
+    })
+    expect(check).not.toContain('用户的针对性提问')
+    expect(check).not.toContain('重点看成本端')
+  })
 })
 
 describe('输出解析', () => {
