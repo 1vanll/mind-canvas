@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
 import { useAppStore, focusCanvas } from '../store'
+import { getNode } from '../lib/tree'
 import { updateNodeText, deleteSubtree, toggleControllable } from '../lib/lineOps'
 import PlusMenu from './PlusMenu'
 import InlineAdd from './InlineAdd'
@@ -179,11 +180,15 @@ export default function Card({
   )
 }
 
-// 预览删除数量（纯计算，不落盘）
+// 预览删除数量（纯计算，不落盘；结点已失效时返回 0）
 function previewRemovalCount(nodeId: string): number {
   const { lines, pr } = useAppStore.getState()
-  if (!pr) return 0
-  return deleteSubtree(lines, pr, nodeId).removed
+  if (!pr || !getNode(pr, nodeId)) return 0
+  try {
+    return deleteSubtree(lines, pr, nodeId).removed
+  } catch {
+    return 0
+  }
 }
 
 // 就地编辑器：初始值=去标记文本；Enter 保存（补回标记），Esc 取消

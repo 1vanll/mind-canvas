@@ -213,7 +213,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   applyLines(mut, opts) {
     const { lines, pr, selectedId } = get()
     if (!pr) return
-    const next = mut(lines, pr)
+    let next: string[]
+    try {
+      next = mut(lines, pr)
+    } catch (e) {
+      // 失效 id / 非法移动等操作错误：给出提示，不让事件处理器抛成页面崩溃
+      set({ error: `op:${(e as Error).message}` })
+      return
+    }
     const nextPr = parseMd(serializeMd(pr, next))
     // 行号 id 会随编辑移动：按文本重定位；选中结点被删除则清空
     const nextSelected = relocateSelection(pr, nextPr, selectedId)
@@ -273,15 +280,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   beginAdd(mode, anchorId) {
+    const { pr } = get()
     const id = anchorId ?? get().selectedId
-    if (!id) return
+    if (!id || !pr || !getNode(pr, id)) return
     set({ addingTo: { anchorId: id, mode }, selectedId: id })
   },
   cancelAdd() { set({ addingTo: null }); focusCanvas() },
   submitAdd(text, fork) {
-    const { addingTo } = get()
-    if (!addingTo || !text.trim()) { set({ addingTo: null }); focusCanvas(); return }
-    const anchor = getNode(get().pr!, addingTo.anchorId)
+    const { addingTo, pr } = get()
+    if (!pr || !addingTo || !text.trim()) { set({ addingTo: null }); focusCanvas(); return }
+    const anchor = getNode(pr, addingTo.anchorId)
     if (!anchor) { set({ addingTo: null }); focusCanvas(); return }
     get().applyLines(
       (l, p) => (addingTo.mode === 'child' ? insertChild(l, p, anchor.id, text.trim(), fork) : insertSibling(l, p, anchor.id, text.trim(), fork)),
