@@ -77,6 +77,6 @@ describe('卡片编辑交互', () => {
     render(<Canvas />)
     const target = [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('A'))!
     const text = target.textContent!
-    expect(text).toContain('A\n→ B\n↓ C\n👉 D')
+    expect(text).toContain('A\n→ B\n↓\nC\n👉 D')
   })
 })

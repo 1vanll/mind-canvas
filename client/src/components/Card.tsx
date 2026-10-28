@@ -253,13 +253,22 @@ function previewMultiRemovalCount(ids: string[]): number {
 }
 
 // 就地编辑器：初始值=去标记文本；Enter 保存（补回标记），Esc 取消
-// 箭头/手势前插入换行（→ ↓ 👉 👇）
+// 箭头/手势前插入换行（→ ↓ 👉 👇）；↓ 右侧的内容也换到下一行
 function breakArrows(text: string): string {
-  return text
+  const parts = text
     .split(/(?=\s*(?:→|↓|👉|👇))/)
     .map((s) => s.trim())
     .filter(Boolean)
-    .join('\n')
+  const out: string[] = []
+  for (const seg of parts) {
+    const m = /^↓\s*(.*)$/.exec(seg)
+    if (m && m[1].trim()) {
+      out.push('↓', m[1].trim())
+    } else {
+      out.push(seg)
+    }
+  }
+  return out.join('\n')
 }
 
 function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: number; onDone: () => void }) {
