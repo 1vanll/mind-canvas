@@ -1,12 +1,8 @@
 // 连线层：SVG 贝塞尔 + 边徽章（edgeLabel → 分叉类型标注）
 import type { PositionedNode } from '../lib/layout'
 
-const FORK_COLORS: Record<string, string> = {
-  等价转换: '#3498db',
-  分类讨论: '#ff9f1c',
-  剪枝: '#9b59b6',
-  展开: '#2ec471',
-}
+// 关系标签统一使用橘黄色（分类讨论色）
+const LABEL_COLOR = '#ff9f1c'
 
 export interface EdgeSpec {
   from: string
@@ -92,8 +88,8 @@ export default function Edges({
                 }}
               >
                 <rect x={-e.label.length * 6 - 8} y={-10} rx={10} ry={10} width={e.label.length * 12 + 16} height={20}
-                  fill="rgba(52,152,219,.12)" stroke={FORK_COLORS[e.label] ?? 'rgba(52,152,219,.35)'} strokeWidth="1" />
-                <text textAnchor="middle" dominantBaseline="middle" fontSize="10.5" fill="#9fd0f0">
+                  fill="rgba(255,159,28,.12)" stroke={LABEL_COLOR} strokeWidth="1" />
+                <text textAnchor="middle" dominantBaseline="middle" fontSize="10.5" fill={LABEL_COLOR}>
                   {e.label}
                 </text>
               </g>
