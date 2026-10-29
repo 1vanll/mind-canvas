@@ -8,7 +8,7 @@ import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
 import { useAppStore, focusCanvas } from '../store'
 import { getNode } from '../lib/tree'
-import { updateNodeContent, deleteSubtree, deleteNodes, toggleControllable, FORK_LABELS, unprotectContentLine } from '../lib/lineOps'
+import { updateNodeContent, deleteSubtree, deleteNodes, toggleControllable, unprotectContentLine } from '../lib/lineOps'
 import type { CardColor, CardAlign } from '../lib/lineOps'
 import PlusMenu from './PlusMenu'
 import InlineAdd from './InlineAdd'
@@ -171,7 +171,7 @@ function Card({
         {editing ? (
           <CardEditor
             node={node}
-            minHeight={Math.max(54, pos.h - (node.depth >= 0 ? 110 : 76))}
+            minHeight={Math.max(54, pos.h - 76)}
             onDone={() => { stopEditing(); focusCanvas() }}
           />
         ) : (
@@ -371,18 +371,14 @@ function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: nu
     unprotectContentLine((lines[i]?.replace(/^[ \t│　]+/, '') ?? '').replace(/\s+$/, '')),
   )
   const initial = [main, ...cont].join('\n')
-  const initialLabel = node.edgeLabel ?? ''
   const initialAlign: CardAlign = node.flags.alignCenter ? 'center' : node.flags.alignRight ? 'right' : 'left'
   const [text, setText] = useState(initial)
-  const [label, setLabel] = useState(initialLabel)
   const [align, setAlign] = useState<CardAlign>(initialAlign)
-  const labelOptions = Array.from(new Set([...FORK_LABELS, ...(initialLabel ? [initialLabel] : [])]))
 
   const commit = () => {
-    const labelArg = label !== initialLabel ? (label || null) : undefined
     const alignArg = align !== initialAlign ? align : undefined
-    if ((text.trim() && text !== initial) || labelArg !== undefined || alignArg !== undefined) {
-      applyLines((l, pr) => updateNodeContent(l, pr, node.id, text, labelArg, alignArg), { autosave: true })
+    if ((text.trim() && text !== initial) || alignArg !== undefined) {
+      applyLines((l, pr) => updateNodeContent(l, pr, node.id, text, undefined, alignArg), { autosave: true })
     }
   }
 
@@ -450,19 +446,6 @@ function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: nu
           onDone()
         }}
       />
-      {node.depth >= 0 && (
-        <div className="edge-label-row">
-          <span>分叉标签</span>
-          <select
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            onBlur={() => commit()}
-          >
-            <option value="">无</option>
-            {labelOptions.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </div>
-      )}
       <div className="edge-label-row">
         <span>对齐</span>
         <select

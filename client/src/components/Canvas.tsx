@@ -8,6 +8,7 @@ import { layoutGraph, estimateSize, type PositionedNode } from '../lib/layout'
 import { nodeLabels } from '../lib/lineOps'
 import Card from './Card'
 import Edges, { type EdgeSpec } from './Edges'
+import EdgeLabelDialog from './EdgeLabelDialog'
 
 export default function Canvas() {
   const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing } = useAppStore(useShallow((s) => ({
@@ -25,6 +26,7 @@ export default function Canvas() {
   const [cardSizes, setCardSizes] = useState<Record<string, { w: number; h: number }>>({})
   const sizesRef = useRef<Record<string, { w: number; h: number }>>({})
   sizesRef.current = cardSizes
+  const [edgeLabelTarget, setEdgeLabelTarget] = useState<{ nodeId: string; anchor: { x: number; y: number } } | null>(null)
   const dragRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null)
   const dragBlockRef = useRef<number | null>(null)
   const blockStartRef = useRef({ x: 0, y: 0 })
@@ -186,7 +188,7 @@ export default function Canvas() {
       onMouseDown={(e) => {
         const target = e.target as HTMLElement
         // 输入/按钮/链接/弹窗内不启动拖动
-        if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu, .card-resize')) return
+        if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu, .card-resize, .edge-hit, .edge-label-badge')) return
         const card = target.closest('.card') as HTMLElement | null
         if (!card) {
           // 点空白画布：先让编辑框失焦保存，再退出编辑
@@ -251,7 +253,12 @@ export default function Canvas() {
             {b.heading && (
               <div className="block-heading" style={{ top: b.offsetY - 26 }}>{b.heading}</div>
             )}
-            <Edges positions={b.posMap} edges={b.edges} dir={dir} />
+            <Edges
+              positions={b.posMap}
+              edges={b.edges}
+              dir={dir}
+              onEditLabel={(toId, anchor) => setEdgeLabelTarget({ nodeId: toId, anchor })}
+            />
             {b.visible.map((n: TreeNode) => {
               const p = b.posMap[n.id]
               if (!p) return null
@@ -290,6 +297,13 @@ export default function Canvas() {
       >
         重置布局
       </button>
+      {edgeLabelTarget && (
+        <EdgeLabelDialog
+          nodeId={edgeLabelTarget.nodeId}
+          anchor={edgeLabelTarget.anchor}
+          onClose={() => setEdgeLabelTarget(null)}
+        />
+      )}
     </div>
   )
 }

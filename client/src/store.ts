@@ -4,7 +4,7 @@
 import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
-import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, type MoveSide, type MergeMode, type CardColor } from './lib/lineOps'
+import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setEdgeLabel as setEdgeLabelOp, type MoveSide, type MergeMode, type CardColor } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -104,6 +104,7 @@ interface AppState {
   editAnnotation(nodeId: string, lineIndex: number, text: string): void
   removeAnnotation(nodeId: string, lineIndex: number): void
   setColor(nodeId: string, color: CardColor): void
+  setRelationLabel(nodeId: string, label: string | null): void
   rejectCheck(): void
   startArchive(nodeId: string): Promise<boolean>
   submitArchive(): Promise<boolean>
@@ -632,6 +633,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setColor(nodeId, color) {
     get().applyLines((l, p) => setCardColor(l, p, nodeId, color), { autosave: true })
+  },
+
+  setRelationLabel(nodeId, label) {
+    get().applyLines((l, p) => setEdgeLabelOp(l, p, nodeId, label), { autosave: true })
   },
   rejectCheck() { set({ checkDraft: null }) },
 

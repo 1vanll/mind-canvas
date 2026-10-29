@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 编辑卡片：再次双击退出；点空白画布退出；编辑框高度跟卡片一致
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, fireEvent, cleanup, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
 import Canvas from './Canvas'
 import { useAppStore } from '../store'
 import { parseMd } from '../lib/tree'
@@ -119,27 +119,28 @@ describe('卡片编辑交互', () => {
     expect(target.textContent).toContain('→ 手动续行')
   })
 
-  it('编辑时设置/删除当前卡片的分叉标签（单选）', async () => {
+  it('双击箭头设置/删除当前卡片的入边标签（无标签也能添加）', async () => {
     render(<Canvas />)
-    const cardText = () => [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('卡片内容')) as HTMLElement
-    fireEvent.doubleClick(cardText())
-    let select = document.querySelector('.edge-label-row select') as HTMLSelectElement
-    expect(select).toBeTruthy()
-    fireEvent.change(select, { target: { value: '展开' } })
-    fireEvent.blur(select)
+    const edgeFor = (text: string) => {
+      const n = useAppStore.getState().pr!.blocks[0].nodes.find((x) => x.text.startsWith(text))!
+      return document.querySelector(`.edge-hit[data-edge-to="${n.id}"]`) as Element
+    }
+
+    fireEvent.doubleClick(edgeFor('卡片内容'), { clientX: 100, clientY: 100 })
+    expect(screen.getByText('分叉标签')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '展开' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => {
-      const node = useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.text === '卡片内容')!
-      expect(node.edgeLabel).toBe('展开')
+      const n = useAppStore.getState().pr!.blocks[0].nodes.find((x) => x.text.startsWith('卡片内容'))!
+      expect(n.edgeLabel).toBe('展开')
     })
 
-    fireEvent.doubleClick(cardText())
-    select = document.querySelector('.edge-label-row select') as HTMLSelectElement
-    expect(select.value).toBe('展开')
-    fireEvent.change(select, { target: { value: '' } })
-    fireEvent.blur(select)
+    fireEvent.doubleClick(edgeFor('卡片内容'), { clientX: 100, clientY: 100 })
+    fireEvent.click(screen.getByRole('button', { name: '无' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => {
-      const node = useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.text === '卡片内容')!
-      expect(node.edgeLabel).toBeUndefined()
+      const n = useAppStore.getState().pr!.blocks[0].nodes.find((x) => x.text.startsWith('卡片内容'))!
+      expect(n.edgeLabel).toBeUndefined()
     })
   })
 })

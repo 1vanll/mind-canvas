@@ -19,10 +19,12 @@ export default function Edges({
   positions,
   edges,
   dir,
+  onEditLabel,
 }: {
   positions: Record<string, PositionedNode>
   edges: (EdgeSpec & { labelFrom: string })[]
   dir: 'TB' | 'LR'
+  onEditLabel?: (toId: string, anchor: { x: number; y: number }) => void
 }) {
   const pathOf = (a: PositionedNode, b: PositionedNode) => {
     if (dir === 'TB') {
@@ -46,6 +48,9 @@ export default function Edges({
         const a = positions[e.from]
         const b = positions[e.to]
         if (!a || !b) return null
+        const showBadge = dir === 'TB'
+                  ? `translate(${(a.x + a.w / 2 + b.x + b.w / 2) / 2},${(a.y + a.h + b.y) / 2})`
+                  : `translate(${(a.x + a.w + b.x) / 2},${(a.y + a.h / 2 + b.y + b.h / 2) / 2})`
         return (
           <g key={`${e.from}->${e.to}`}>
             <path
@@ -57,6 +62,20 @@ export default function Edges({
               markerEnd="url(#arr)"
               style={e.dashed ? { filter: 'drop-shadow(0 0 4px rgba(155,89,182,.6))' } : undefined}
             />
+            {/* 透明加粗命中区：双击箭头编辑分叉标签（无标签也能加） */}
+            <path
+              d={pathOf(a, b)}
+              fill="none"
+              stroke="transparent"
+              strokeWidth={16}
+              className="edge-hit"
+              data-edge-to={e.to}
+              style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+              onDoubleClick={(ev) => {
+                ev.stopPropagation()
+                onEditLabel?.(e.to, { x: ev.clientX, y: ev.clientY })
+              }}
+            />
             {e.label && (
               <g
                 transform={
@@ -64,6 +83,13 @@ export default function Edges({
                     ? `translate(${(a.x + a.w / 2 + b.x + b.w / 2) / 2},${(a.y + a.h + b.y) / 2})`
                     : `translate(${(a.x + a.w + b.x) / 2},${(a.y + a.h / 2 + b.y + b.h / 2) / 2})`
                 }
+                className="edge-label-badge"
+                data-edge-to={e.to}
+                style={{ pointerEvents: 'auto', cursor: 'pointer' }}
+                onDoubleClick={(ev) => {
+                  ev.stopPropagation()
+                  onEditLabel?.(e.to, { x: ev.clientX, y: ev.clientY })
+                }}
               >
                 <rect x={-e.label.length * 6 - 8} y={-10} rx={10} ry={10} width={e.label.length * 12 + 16} height={20}
                   fill="rgba(52,152,219,.12)" stroke={FORK_COLORS[e.label] ?? 'rgba(52,152,219,.35)'} strokeWidth="1" />
