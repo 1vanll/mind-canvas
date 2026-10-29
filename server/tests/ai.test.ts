@@ -52,6 +52,15 @@ describe('buildPrompt 四层 context', () => {
     expect(p).toContain('减少不必要的数学符号')
   })
 
+  it('reason 指令精简：只保留推演任务+条数+方向多样，旧版方法论套话不再出现', () => {
+    const p = buildPrompt({ methodology: 'M', style: 'S' }, 'reason', {
+      blockMarkdown: 'T', targetText: 'X',
+    })
+    expect(p).toContain('从「目标卡片」往下继续推演，产出 2-5 条候选推理，每条候选推理代表不同方向')
+    expect(p).not.toContain('找出目标卡片下尚未覆盖或有价值的分支方向')
+    expect(p).not.toContain('必须针对附注中的意见重新推理') // 该 directive 由附注段落标题自带
+  })
+
   it('检查动作：附注不进入 prompt；推理动作：附注作为独立段落', () => {
     const reason = buildPrompt({ methodology: 'M', style: 'S' }, 'reason', {
       blockMarkdown: 'T', targetText: 'X', annotations: ['附注A', '附注B'],
