@@ -10,6 +10,18 @@ import Card from './Card'
 import Edges, { type EdgeSpec } from './Edges'
 import EdgeLabelDialog from './EdgeLabelDialog'
 
+function cardSizeKey(text: string): string {
+  return text
+    .replace(/^❓\s*/, '')
+    .replace(/\s*✦\s*/g, ' ')
+    .replace(/\s*✓可控\s*/g, ' ')
+    .replace(/\s*★待续\s*/g, ' ')
+    .replace(/\s*(?:🔴|🔵)/g, '')
+    .replace(/\s*〔居中〕/g, '')
+    .replace(/\s*〔右对齐〕/g, '')
+    .trim()
+}
+
 export default function Canvas() {
   const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing, clearSelectedIds } = useAppStore(useShallow((s) => ({
     pr: s.pr, filePath: s.filePath, dir: s.dir, align: s.align, collapsed: s.collapsed,
@@ -101,8 +113,8 @@ export default function Canvas() {
 
       const rootText = block.nodes.find((n) => n.id === block.roots[0])?.text ?? ''
       const items = visible.map((n) => {
-        const manual = cardSizes[`${rootText}||${n.text}`]
-        return { id: n.id, ...(manual ?? estimateSize(n)), key: `${rootText}||${n.text}` }
+        const manual = cardSizes[`${cardSizeKey(rootText)}||${cardSizeKey(n.text)}`]
+        return { id: n.id, ...(manual ?? estimateSize(n)), key: `${cardSizeKey(rootText)}||${cardSizeKey(n.text)}` }
       })
       const edges: (EdgeSpec & { labelFrom: string })[] = []
       for (const n of visible) {
@@ -279,7 +291,8 @@ export default function Canvas() {
                   descendantCount={countDescendants(b.block.nodes, n.id)}
                   onToggle={() => toggleCollapse(n.id)}
                   onResize={(size) => {
-                    const key = `${b.block.nodes.find((x) => x.id === b.block.roots[0])?.text ?? ''}||${n.text}`
+                    const root = b.block.nodes.find((x) => x.id === b.block.roots[0])?.text ?? ''
+                    const key = `${cardSizeKey(root)}||${cardSizeKey(n.text)}`
                     const next = { ...sizesRef.current, [key]: size }
                     sizesRef.current = next
                     setCardSizes(next)

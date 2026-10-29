@@ -50,7 +50,11 @@ export default function AnnotationPanel({
             </>
           ) : (
             <>
-              <div className="annotation-text"><MarkdownText text={a.text} /></div>
+              <div className="annotation-text">
+                {a.text.split(/；+/).map((s) => s.trim()).filter(Boolean).map((s, i) => (
+                  <div className="annotation-para" key={i}><MarkdownText text={s} /></div>
+                ))}
+              </div>
               <div className="annotation-actions">
                 <button onClick={() => { setEditing(a.lineIndex); setDraft(a.text) }}>编辑</button>
                 <button className="danger" onClick={() => removeAnnotation(node.id, a.lineIndex)}>删除</button>

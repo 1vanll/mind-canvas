@@ -124,6 +124,8 @@ function Card({
     .replace(/\s*〔右对齐〕/g, '')
     .trim())
   const textAlign: 'left' | 'center' | 'right' = f.alignCenter ? 'center' : f.alignRight ? 'right' : 'left'
+  const rect = cardRef.current?.getBoundingClientRect()
+  const popupAnchor = rect ? { x: rect.right + 14, y: rect.top } : undefined
 
   return (
     <div
@@ -238,10 +240,12 @@ function Card({
           onCheck={() => { setMenuOpen(false); void aiCheck(node.id) }}
           onClose={() => setMenuOpen(false)}
           aiBusy={aiBusy}
+          anchor={popupAnchor}
         />
       )}
       {isAdding && (
         <InlineAdd
+          anchor={popupAnchor}
           onSubmit={(text, fork) => submitAdd(text, fork)}
           onCancel={() => cancelAdd()}
         />

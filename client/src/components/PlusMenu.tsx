@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 
 // 「+」菜单：✍自己写一行 / ✚AI进一步推理 / 🔍AI检验此卡片（三者同入口）
 export default function PlusMenu({
@@ -7,12 +8,14 @@ export default function PlusMenu({
   onCheck,
   onClose,
   aiBusy,
+  anchor,
 }: {
   onManual: () => void
   onReason: () => void
   onCheck: () => void
   onClose: () => void
   aiBusy?: boolean
+  anchor?: { x: number; y: number }
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -23,8 +26,11 @@ export default function PlusMenu({
     return () => window.removeEventListener('mousedown', close)
   }, [onClose])
 
-  return (
-    <div className="popover-card" role="menu" ref={ref}>
+  const left = anchor ? Math.max(8, Math.min(anchor.x, window.innerWidth - 300)) : 40
+  const top = anchor ? Math.max(8, Math.min(anchor.y, window.innerHeight - 220)) : 40
+
+  return createPortal(
+    <div className="popover-card" role="menu" ref={ref} style={{ left, top }}>
       <div className="p-title">＋ 添加分叉</div>
       <button className="p-item manual" onClick={onManual}>
         <b>✍ 自己写一行</b>
@@ -38,6 +44,7 @@ export default function PlusMenu({
         <b>🔍 AI · 检验此卡片</b>
         <span>Step4 审查 + 反证法</span>
       </button>
-    </div>
+    </div>,
+    document.body,
   )
 }

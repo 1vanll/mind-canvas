@@ -39,5 +39,10 @@ describe('卡片手动调整宽高', () => {
     const entry = Object.values(saved)[0] as { w: number; h: number }
     expect(entry.w).toBe(360)
     expect(entry.h).toBeGreaterThan(60)
+
+    // 改颜色/对齐不应丢失手动尺寸（尺寸键忽略装饰标记）
+    const alignBtn = document.querySelector('.align-btn[title="居中"]') as HTMLElement
+    fireEvent.click(alignBtn)
+    await waitFor(() => expect(parseFloat((document.querySelector('.card') as HTMLElement).style.width)).toBe(360))
   })
 })

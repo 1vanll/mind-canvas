@@ -46,4 +46,12 @@ describe('卡片附注 UI', () => {
     rerender(<Card node={cardNode()} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
     expect(document.querySelector('.annotation-bubble')).toBeNull()
   })
+
+  it('长附注按分号分段显示', () => {
+    const pr = parseMd('```shell\n「根」\n└─ 卡片\n   ⚠ 第一段；第二段；第三段\n```\n')
+    useAppStore.setState({ pr, lines: pr.lines, filePath: 'a.md' })
+    render(<Card node={cardNode()} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+    fireEvent.click(document.querySelector('.annotation-bubble')!)
+    expect(document.querySelectorAll('.annotation-para').length).toBe(3)
+  })
 })
