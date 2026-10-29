@@ -126,7 +126,7 @@ button.primary {
 
 .card {
   position: absolute; background: var(--card); border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 10px; padding: 9px 12px; line-height: 1.5; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  border-radius: 10px; padding: 11px 14px; line-height: 1.65; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
   cursor: pointer; transition: box-shadow 0.15s;
   display: flex; flex-direction: column;
 }
@@ -141,8 +141,8 @@ button.primary {
 .card-warn { border-color: rgba(255, 159, 28, 0.6); }
 .card-red { border-color: #e74c3c !important; box-shadow: 0 0 14px rgba(231, 76, 60, 0.3); }
 .card-blue { border-color: #3498db !important; box-shadow: 0 0 14px rgba(52, 152, 219, 0.3); }
-.card .card-text { white-space: pre-line; word-break: break-word; }
-.card .card-text strong { color: #fff; font-weight: 650; }
+.card .card-text { white-space: pre-line; word-break: break-word; color: #b0b6c2; font-size: 13px; letter-spacing: 0.1px; }
+.card .card-text strong { color: #ffffff; font-weight: 650; }
 .card .card-text em { color: #e8d5ff; }
 .card .card-text u { text-decoration-color: var(--amber); text-underline-offset: 2px; }
 .card .card-text a { color: #6fb8e8; text-decoration: underline; }
@@ -153,9 +153,10 @@ button.primary {
 .card .card-text ul, .card .card-text ol { margin: 3px 0 0 16px; }
 .card .card-text li { margin: 1px 0; }
 .card .card-cont {
-  margin-top: 3px; padding-left: 2px; color: var(--dim); font-size: 11.5px; line-height: 1.55;
+  margin-top: 4px; padding-left: 2px; color: #9aa1ae; font-size: 12px; line-height: 1.6;
   border-left: 2px solid rgba(255, 255, 255, 0.08); padding-left: 7px;
 }
+.card .card-cont strong { color: #e8ebf0; }
 .card .controllable-tag { color: var(--emerald); font-size: 11px; font-weight: 600; margin-top: 4px; }
 .card .collapse-btn {
   position: absolute; left: 10px; bottom: -12px; padding: 1px 10px; font-size: 11px;

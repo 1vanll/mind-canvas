@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { layoutGraph } from './layout'
+import { layoutGraph, estimateSize } from './layout'
 
 const items = [
   { id: 'root', w: 230, h: 60 },
@@ -12,6 +12,14 @@ const edges = [
   { from: 'root', to: 'b' },
   { from: 'a', to: 'a1' },
 ]
+
+describe('estimateSize 卡片尺寸', () => {
+  it('短内容 280，长内容 320/360 自适应', () => {
+    expect(estimateSize({ text: '短内容', contLines: [] }).w).toBe(280)
+    expect(estimateSize({ text: 'x'.repeat(120), contLines: [] }).w).toBe(320)
+    expect(estimateSize({ text: 'x'.repeat(220), contLines: [] }).w).toBe(360)
+  })
+})
 
 describe('layoutGraph（dagre 封装）', () => {
   it('TB：父在子上方（parent.y+h ≤ child.y），兄弟不重叠', () => {

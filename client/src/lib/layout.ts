@@ -113,9 +113,12 @@ function layoutByDepth(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
   })
 }
 
-/** 卡片尺寸估算：宽固定 230，高按行数（含续行）估算 */
+/** 卡片尺寸估算：内容越长卡片越宽（280/320/360），高按行数估算 */
 export function estimateSize(node: { text: string; contLines: number[] }): { w: number; h: number } {
   const display = node.text.replace(/^❓\s*/, '')
-  const lines = Math.max(1, Math.ceil(display.length / 14)) + node.contLines.length
-  return { w: 230, h: Math.max(48, 40 + 20 * lines) }
+  const totalChars = display.length + node.contLines.length * 40
+  const w = totalChars > 180 ? 360 : totalChars > 90 ? 320 : 280
+  const perLine = Math.max(10, Math.floor((w - 30) / 13.5))
+  const lines = Math.max(1, Math.ceil(display.length / perLine)) + node.contLines.length
+  return { w, h: Math.max(54, 42 + 21 * lines) }
 }
