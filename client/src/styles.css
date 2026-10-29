@@ -213,6 +213,24 @@ button.primary {
   font: inherit; line-height: 1.6; resize: vertical; outline: none; margin-bottom: 14px;
 }
 .tool-btn.todo { color: var(--amber); border-color: rgba(255, 159, 28, 0.45); }
+.tool-btn.align-btn {
+  border: none; background: none; padding: 0 3px; opacity: 0.55;
+}
+.tool-btn.align-btn.active { opacity: 1; color: #9fd0f0; }
+.align-icon { display: inline-flex; flex-direction: column; gap: 2px; width: 12px; }
+.align-icon i { display: block; height: 2px; background: currentColor; border-radius: 1px; }
+.align-left { align-items: flex-start; }
+.align-left i:nth-child(1) { width: 12px; }
+.align-left i:nth-child(2) { width: 9px; }
+.align-left i:nth-child(3) { width: 6px; }
+.align-center { align-items: center; }
+.align-center i:nth-child(1) { width: 12px; }
+.align-center i:nth-child(2) { width: 8px; }
+.align-center i:nth-child(3) { width: 10px; }
+.align-right { align-items: flex-end; }
+.align-right i:nth-child(1) { width: 12px; }
+.align-right i:nth-child(2) { width: 9px; }
+.align-right i:nth-child(3) { width: 6px; }
 .tool-btn.color-red { border: none; background: none; padding: 0 4px; font-size: 11px; opacity: 0.5; }
 .tool-btn.color-blue { border: none; background: none; padding: 0 4px; font-size: 11px; opacity: 0.5; }
 .tool-btn.color-red.active { opacity: 1; }

@@ -4,7 +4,7 @@
 import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
-import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setEdgeLabel as setEdgeLabelOp, type MoveSide, type MergeMode, type CardColor } from './lib/lineOps'
+import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, type MoveSide, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -104,6 +104,7 @@ interface AppState {
   editAnnotation(nodeId: string, lineIndex: number, text: string): void
   removeAnnotation(nodeId: string, lineIndex: number): void
   setColor(nodeId: string, color: CardColor): void
+  setNodeAlign(nodeId: string, align: CardAlign): void
   setRelationLabel(nodeId: string, label: string | null): void
   rejectCheck(): void
   startArchive(nodeId: string): Promise<boolean>
@@ -140,7 +141,17 @@ function relocateSelection(prevPr: ParseResult, nextPr: ParseResult, selectedId:
   if (!block) return null
   const nextBlock = findSameBlock(nextPr, block.blockIndex, blockRootText(prevPr, block))
   if (!nextBlock) return null
-  const candidates = nextBlock.nodes.filter((n) => n.text === old.text)
+  const key = (t: string) => t
+    .replace(/^❓\s*/, '')
+    .replace(/\s*✦\s*/g, ' ')
+    .replace(/\s*✓可控\s*/g, ' ')
+    .replace(/\s*★待续\s*/g, ' ')
+    .replace(/\s*(?:🔴|🔵)/g, '')
+    .replace(/\s*〔居中〕/g, '')
+    .replace(/\s*〔右对齐〕/g, '')
+    .trim()
+  const targetKey = key(old.text)
+  const candidates = nextBlock.nodes.filter((n) => key(n.text) === targetKey)
   if (candidates.length === 0) return null
   candidates.sort((a, b) => Math.abs(a.lineIndex - old.lineIndex) - Math.abs(b.lineIndex - old.lineIndex))
   return candidates[0].id
@@ -633,6 +644,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setColor(nodeId, color) {
     get().applyLines((l, p) => setCardColor(l, p, nodeId, color), { autosave: true })
+  },
+
+  setNodeAlign(nodeId, align) {
+    get().applyLines((l, p) => setCardAlign(l, p, nodeId, align), { autosave: true })
   },
 
   setRelationLabel(nodeId, label) {

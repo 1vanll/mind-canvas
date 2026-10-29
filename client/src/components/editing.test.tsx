@@ -94,20 +94,24 @@ describe('卡片编辑交互', () => {
     expect(target.textContent).toContain('A\n→ B\n↓\nC\n👉 D')
   })
 
-  it('编辑时设置对齐：居中/居右写入标记并作用于正文', async () => {
+  it('悬停工具栏设置对齐：居中/居右写入标记并作用于正文', async () => {
     render(<Canvas />)
     const cardText = () => [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('卡片内容')) as HTMLElement
-    fireEvent.doubleClick(cardText())
-    const selects = document.querySelectorAll('.edge-label-row select')
-    const alignSelect = selects[selects.length - 1] as HTMLSelectElement
-    fireEvent.change(alignSelect, { target: { value: 'center' } })
-    fireEvent.blur(alignSelect)
+    const card = cardText().closest('.card') as HTMLElement
+    fireEvent.click(card.querySelector('.align-btn[title="居中"]')!)
 
     await waitFor(() => {
       const node = useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.text.startsWith('卡片内容'))!
       expect(node.flags.alignCenter).toBe(true)
-      const ct = [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('卡片内容')) as HTMLElement
-      expect(ct.style.textAlign).toBe('center')
+      expect(cardText().style.textAlign).toBe('center')
+    })
+
+    const card2 = cardText().closest('.card') as HTMLElement
+    fireEvent.click(card2.querySelector('.align-btn[title="居右"]')!)
+    await waitFor(() => {
+      const node = useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.text.startsWith('卡片内容'))!
+      expect(node.flags.alignRight).toBe(true)
+      expect(cardText().style.textAlign).toBe('right')
     })
   })
 

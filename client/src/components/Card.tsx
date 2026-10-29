@@ -9,7 +9,7 @@ import type { PositionedNode } from '../lib/layout'
 import { useAppStore, focusCanvas } from '../store'
 import { getNode } from '../lib/tree'
 import { updateNodeContent, deleteSubtree, deleteNodes, toggleControllable, unprotectContentLine } from '../lib/lineOps'
-import type { CardColor, CardAlign } from '../lib/lineOps'
+import type { CardColor } from '../lib/lineOps'
 import PlusMenu from './PlusMenu'
 import InlineAdd from './InlineAdd'
 import ConfirmDialog from './ConfirmDialog'
@@ -47,13 +47,13 @@ function Card({
   onToggle: () => void
   onResize?: (size: { w: number; h: number }) => void
 }) {
-  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor } = useAppStore(useShallow((s) => ({
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor, setNodeAlign } = useAppStore(useShallow((s) => ({
     applyLines: s.applyLines, aiReason: s.aiReason, aiCheck: s.aiCheck, aiBusy: s.aiBusy,
     selectedId: s.selectedId, selectedIds: s.selectedIds, setSelectedId: s.setSelectedId,
     toggleSelected: s.toggleSelected, editingId: s.editingId, startEditing: s.startEditing,
     stopEditing: s.stopEditing, addingTo: s.addingTo, beginAdd: s.beginAdd,
     cancelAdd: s.cancelAdd, submitAdd: s.submitAdd, toggleTodoNode: s.toggleTodoNode,
-    lines: s.lines, splitNodeToNewTree: s.splitNodeToNewTree, setColor: s.setColor,
+    lines: s.lines, splitNodeToNewTree: s.splitNodeToNewTree, setColor: s.setColor, setNodeAlign: s.setNodeAlign,
   })))
   const [menuOpen, setMenuOpen] = useState(false)
   const editing = editingId === node.id
@@ -149,6 +149,15 @@ function Card({
       }}
     >
       <div className="card-tools">
+        <button className={`tool-btn align-btn${textAlign === 'left' ? ' active' : ''}`} title="居左" onClick={() => setNodeAlign(node.id, 'left')}>
+          <span className="align-icon align-left"><i /><i /><i /></span>
+        </button>
+        <button className={`tool-btn align-btn${textAlign === 'center' ? ' active' : ''}`} title="居中" onClick={() => setNodeAlign(node.id, 'center')}>
+          <span className="align-icon align-center"><i /><i /><i /></span>
+        </button>
+        <button className={`tool-btn align-btn${textAlign === 'right' ? ' active' : ''}`} title="居右" onClick={() => setNodeAlign(node.id, 'right')}>
+          <span className="align-icon align-right"><i /><i /><i /></span>
+        </button>
         <button className={`tool-btn color-red${f.red ? ' active' : ''}`} title="红色边框" onClick={() => setColor(node.id, f.red ? 'none' : 'red')}>🔴</button>
         <button className={`tool-btn color-blue${f.blue ? ' active' : ''}`} title="蓝色边框" onClick={() => setColor(node.id, f.blue ? 'none' : 'blue')}>🔵</button>
         <button className="tool-btn todo" title="标记/取消 待续" onClick={() => toggleTodoNode(node.id)}>★</button>
@@ -171,7 +180,7 @@ function Card({
         {editing ? (
           <CardEditor
             node={node}
-            minHeight={Math.max(54, pos.h - 76)}
+            minHeight={Math.max(54, pos.h - 40)}
             onDone={() => { stopEditing(); focusCanvas() }}
           />
         ) : (
@@ -371,14 +380,11 @@ function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: nu
     unprotectContentLine((lines[i]?.replace(/^[ \t│　]+/, '') ?? '').replace(/\s+$/, '')),
   )
   const initial = [main, ...cont].join('\n')
-  const initialAlign: CardAlign = node.flags.alignCenter ? 'center' : node.flags.alignRight ? 'right' : 'left'
   const [text, setText] = useState(initial)
-  const [align, setAlign] = useState<CardAlign>(initialAlign)
 
   const commit = () => {
-    const alignArg = align !== initialAlign ? align : undefined
-    if ((text.trim() && text !== initial) || alignArg !== undefined) {
-      applyLines((l, pr) => updateNodeContent(l, pr, node.id, text, undefined, alignArg), { autosave: true })
+    if (text.trim() && text !== initial) {
+      applyLines((l, pr) => updateNodeContent(l, pr, node.id, text), { autosave: true })
     }
   }
 
@@ -416,48 +422,32 @@ function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: nu
     requestAnimationFrame(() => { ta.setSelectionRange(selStart, selEnd); ta.focus() })
   }
   return (
-    <>
-      <textarea
-        className="card-edit"
-        autoFocus
-        style={{ minHeight }}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onDoubleClick={(e) => { e.stopPropagation(); commit(); onDone() }} // 再次双击退出编辑
-        onKeyDown={(e) => {
-          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
-            e.preventDefault()
-            toggleBold(e.currentTarget)
-            return
-          }
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault()
-            commit()
-            onDone()
-          }
-          if (e.key === 'Escape') {
-            onDone()
-          }
-        }}
-        onBlur={(e) => {
-          // 焦点移到同一编辑区的分叉标签下拉框：不退出
-          if ((e.relatedTarget as HTMLElement | null)?.closest('.edge-label-row')) return
+    <textarea
+      className="card-edit"
+      autoFocus
+      style={{ minHeight }}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onDoubleClick={(e) => { e.stopPropagation(); commit(); onDone() }} // 再次双击退出编辑
+      onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+          e.preventDefault()
+          toggleBold(e.currentTarget)
+          return
+        }
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault()
           commit()
           onDone()
-        }}
-      />
-      <div className="edge-label-row">
-        <span>对齐</span>
-        <select
-          value={align}
-          onChange={(e) => setAlign(e.target.value as CardAlign)}
-          onBlur={() => commit()}
-        >
-          <option value="left">居左</option>
-          <option value="center">居中</option>
-          <option value="right">居右</option>
-        </select>
-      </div>
-    </>
+        }
+        if (e.key === 'Escape') {
+          onDone()
+        }
+      }}
+      onBlur={() => {
+        commit()
+        onDone()
+      }}
+    />
   )
 }
