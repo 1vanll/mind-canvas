@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 编辑卡片：再次双击退出；点空白画布退出；编辑框高度跟卡片一致
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, fireEvent, cleanup } from '@testing-library/react'
+import { render, fireEvent, cleanup, waitFor } from '@testing-library/react'
 import Canvas from './Canvas'
 import { useAppStore } from '../store'
 import { parseMd } from '../lib/tree'
@@ -45,6 +45,21 @@ describe('卡片编辑交互', () => {
     fireEvent.mouseDown(document.querySelector('.canvas-viewport')!, { clientX: 900, clientY: 700 })
     expect(editor()).toBeNull()
     expect(useAppStore.getState().editingId).toBeNull()
+  })
+
+  it('编辑时 Ctrl+B 对选中内容加粗；再按一次取消', async () => {
+    render(<Canvas />)
+    const textEl = [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('卡片内容')) as HTMLElement
+    fireEvent.doubleClick(textEl)
+    const ta = editor()!
+    ta.setSelectionRange(0, 4) // 选中「卡片内容」
+    fireEvent.keyDown(ta, { key: 'b', ctrlKey: true })
+    await waitFor(() => expect(ta.value).toContain('**卡片内容**'))
+
+    // 再按一次取消加粗（选中的是加粗内部文字）
+    ta.setSelectionRange(2, 6)
+    fireEvent.keyDown(ta, { key: 'b', ctrlKey: true })
+    await waitFor(() => expect(ta.value).toBe('卡片内容'))
   })
 
   it('编辑时滚轮滚动卡片内容，不平移画布', () => {

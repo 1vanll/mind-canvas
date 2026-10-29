@@ -369,6 +369,40 @@ function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: nu
       applyLines((l, pr) => updateNodeContent(l, pr, node.id, text), { autosave: true })
     }
   }
+
+  // Ctrl/Cmd+B：对选中内容加粗（再按一次取消）
+  const toggleBold = (ta: HTMLTextAreaElement) => {
+    const value = ta.value
+    const start = ta.selectionStart
+    const end = ta.selectionEnd
+    if (start === end) {
+      const next = value.slice(0, start) + '****' + value.slice(end)
+      setText(next)
+      requestAnimationFrame(() => { ta.setSelectionRange(start + 2, start + 2); ta.focus() })
+      return
+    }
+    const before = value.slice(0, start)
+    const selected = value.slice(start, end)
+    const after = value.slice(end)
+    let next: string
+    let selStart: number
+    let selEnd: number
+    if (before.endsWith('**') && after.startsWith('**')) {
+      next = before.slice(0, -2) + selected + after.slice(2)
+      selStart = start - 2
+      selEnd = end - 2
+    } else if (selected.startsWith('**') && selected.endsWith('**') && selected.length >= 4) {
+      next = before + selected.slice(2, -2) + after
+      selStart = start
+      selEnd = end - 4
+    } else {
+      next = before + '**' + selected + '**' + after
+      selStart = start + 2
+      selEnd = end + 2
+    }
+    setText(next)
+    requestAnimationFrame(() => { ta.setSelectionRange(selStart, selEnd); ta.focus() })
+  }
   return (
     <textarea
       className="card-edit"
@@ -378,6 +412,11 @@ function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: nu
       onChange={(e) => setText(e.target.value)}
       onDoubleClick={(e) => { e.stopPropagation(); commit(); onDone() }} // 再次双击退出编辑
       onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+          e.preventDefault()
+          toggleBold(e.currentTarget)
+          return
+        }
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault()
           commit()
