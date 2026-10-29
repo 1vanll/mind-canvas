@@ -9,6 +9,8 @@ import { DEFAULT_WORKSPACE_DIR, type AppConfig } from '../config'
 let vault = ''
 let server: import('http').Server
 let port = 0
+let customServer: import('http').Server
+let customPort = 0
 const base = 'http://127.0.0.1'
 
 beforeAll(async () => {
@@ -24,9 +26,16 @@ beforeAll(async () => {
   const config: AppConfig = { vaultRoot: vault, workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 5, claudeModel: '' }
   server = createApp(config).listen(0)
   port = (server.address() as { port: number }).port
+
+  // 第二个实例：自定义 workspaceDir，验证可配置性
+  const customConfig: AppConfig = { vaultRoot: vault, workspaceDir: '我的思考', aiTimeoutSec: 5, claudeModel: '' }
+  customServer = createApp(customConfig).listen(0)
+  customPort = (customServer.address() as { port: number }).port
 })
 
-afterAll(() => new Promise<void>((r) => server?.close(() => r())))
+afterAll(() => new Promise<void>((r) => {
+  server?.close(() => customServer?.close(() => r()))
+}))
 
 describe('GET /api/tree', () => {
   it('列出 .md 相对路径；跳过隐藏/开发目录；含中文路径', async () => {
@@ -37,6 +46,7 @@ describe('GET /api/tree', () => {
     expect(files.some((f) => f.includes('.superpowers'))).toBe(false)
     // 相对路径统一用 / 分隔（不得出现反斜杠，双平台一致）
     expect(files.every((f) => !f.includes('\\'))).toBe(true)
+    expect((await fetch(`${base}:${port}/api/tree`).then((r) => r.json())).workspaceDir).toBe('MindCanvas/workspace')
   })
 })
 
@@ -180,5 +190,22 @@ describe('路径守卫兜底', () => {
     })
     expect(res.status).toBe(400)
     expect(existsSync(join(vault, '../x.md'))).toBe(false)
+  })
+})
+
+describe('workspaceDir 可配置（实例二：我的思考）', () => {
+  it('/api/tree 带出配置的 workspaceDir', async () => {
+    const res = await fetch(`${base}:${customPort}/api/tree`)
+    expect((await res.json()).workspaceDir).toBe('我的思考')
+  })
+
+  it('裸文件名新建落到配置目录（目录按需创建）', async () => {
+    const res = await fetch(`${base}:${customPort}/api/file/new`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: '配置目录测试' }),
+    })
+    expect(res.status).toBe(200)
+    expect((await res.json()).path).toBe('我的思考/配置目录测试.md')
+    expect(existsSync(join(vault, '我的思考/配置目录测试.md'))).toBe(true)
   })
 })

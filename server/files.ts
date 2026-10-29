@@ -36,8 +36,6 @@ async function listMdFiles(root: string, base = ''): Promise<string[]> {
   return out.sort()
 }
 
-const DEFAULT_NEW_DIR = 'MindCanvas/workspace'
-
 function newFileTemplate(title: string): string {
   // 本地日期（UTC 会在凌晨写成前一天）
   const d = new Date()
@@ -56,7 +54,7 @@ function newFileTemplate(title: string): string {
 
 export function createFilesRouter(config: AppConfig): Router {
   const router = Router()
-  const { vaultRoot } = config
+  const { vaultRoot, workspaceDir } = config
 
   const guard = (req: Request, res: Response): string | null => {
     const rel = (req.query.path as string) ?? (req.body?.path as string) ?? ''
@@ -74,7 +72,7 @@ export function createFilesRouter(config: AppConfig): Router {
 
   router.get('/api/tree', async (_req, res, next) => {
     try {
-      res.json({ files: await listMdFiles(vaultRoot) })
+      res.json({ files: await listMdFiles(vaultRoot), workspaceDir })
     } catch (e) {
       next(e)
     }
@@ -119,9 +117,9 @@ export function createFilesRouter(config: AppConfig): Router {
         res.status(400).json({ error: '需要文件名' })
         return
       }
-      // 只给文件名：补 .md 并放到默认 workspace 目录
+      // 只给文件名：补 .md 并放到配置的 workspace 目录
       let rel = rawPath.trim().replace(/\\/g, '/')
-      if (!rel.includes('/')) rel = `${DEFAULT_NEW_DIR}/${rel}`
+      if (!rel.includes('/')) rel = `${workspaceDir}/${rel}`
       if (/\.[a-zA-Z0-9]+$/.test(rel)) {
         if (!rel.toLowerCase().endsWith('.md')) {
           res.status(400).json({ error: '仅支持 .md 文件' })
