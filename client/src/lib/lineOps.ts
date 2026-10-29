@@ -11,6 +11,19 @@ export type MergeMode = MoveSide | 'child'
 
 const UNIT_PIPE = '│  ' // 有弟妹的层级单位
 const UNIT_SPACE = '   ' // └─（末子）之下的层级单位
+const NBSP = ' '
+
+/** 保护行首空格与空行：空格转 NBSP，避免 Markdown/trim 吞掉；空行至少留一个 NBSP */
+export function protectContentLine(line: string): string {
+  const lead = /^[ \t]*/.exec(line)?.[0] ?? ''
+  if (line.trim() === '') return NBSP.repeat(Math.max(1, lead.length))
+  return line.replace(/^[ \t]+/, (s) => NBSP.repeat(s.length))
+}
+
+/** 编辑框展示时把 NBSP 还原成普通空格 */
+export function unprotectContentLine(line: string): string {
+  return line.replace(/ /g, ' ')
+}
 
 function nodeOf(pr: ParseResult, nodeId: string): TreeNode {
   const n = getNode(pr, nodeId)
@@ -67,11 +80,19 @@ function isLastChild(pr: ParseResult, node: TreeNode): boolean {
   return parent.children[parent.children.length - 1] === node.id
 }
 
-export function insertChild(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType): string[] {  const node = nodeOf(pr, nodeId)
-  let out = fixPrevLastChild(lines, pr, node)
+export function insertChild(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType): string[] {
+  const node = nodeOf(pr, nodeId)
+  const out = fixPrevLastChild(lines, pr, node)
   const prefix = childPrefix(pr, node)
   const at = insertPoint(pr, node)
-  const newLines = fork ? [`${prefix}↓ ${fork}`, `${prefix}└─ ${text}`] : [`${prefix}└─ ${text}`]
+  const parts = text.split(/\r?\n/)
+  const main = protectContentLine(parts[0] ?? '')
+  const cont = parts.slice(1).map((l) => `${prefix}   ${protectContentLine(l)}`)
+  const newLines = [
+    ...(fork ? [`${prefix}↓ ${fork}`] : []),
+    `${prefix}└─ ${main}`,
+    ...cont,
+  ]
   out.splice(at, 0, ...newLines)
   return out
 }
@@ -126,8 +147,28 @@ export function insertSibling(lines: string[], pr: ParseResult, nodeId: string, 
     }
   }
   const at = insertPoint(pr, node)
-  const newLines = fork ? [`${prefix}↓ ${fork}`, `${prefix}${glyph}${text}`] : [`${prefix}${glyph}${text}`]
+  const parts = text.split(/\r?\n/)
+  const main = protectContentLine(parts[0] ?? '')
+  const cont = parts.slice(1).map((l) => `${prefix}   ${protectContentLine(l)}`)
+  const newLines = [
+    ...(fork ? [`${prefix}↓ ${fork}`] : []),
+    `${prefix}${glyph}${main}`,
+    ...cont,
+  ]
   out.splice(at, 0, ...newLines)
+  return out
+}
+
+export type CardAlign = 'left' | 'center' | 'right'
+
+/** 设置卡片正文对齐；标记写进行尾，默认左对齐不加标记 */
+export function setCardAlign(lines: string[], pr: ParseResult, nodeId: string, align: CardAlign): string[] {
+  const node = nodeOf(pr, nodeId)
+  const out = lines.slice()
+  let line = out[node.lineIndex].replace(/\s*〔居中〕/g, '').replace(/\s*〔右对齐〕/g, '')
+  if (align === 'center') line = line.replace(/\s*$/, '') + ' 〔居中〕'
+  else if (align === 'right') line = line.replace(/\s*$/, '') + ' 〔右对齐〕'
+  out[node.lineIndex] = line
   return out
 }
 
@@ -156,10 +197,11 @@ export function updateNodeContent(
   nodeId: string,
   text: string,
   label?: string | null,
+  align?: CardAlign,
 ): string[] {
   const node = nodeOf(pr, nodeId)
   const parts = text.split(/\r?\n/).map((s) => s.replace(/\s+$/, ''))
-  const first = parts[0] ?? ''
+  const first = protectContentLine(parts[0] ?? '')
   const out = lines.slice()
 
   const keepAi = node.flags.aiOrigin ? ' ✦' : ''
@@ -168,21 +210,23 @@ export function updateNodeContent(
   const keepPending = node.flags.pending ? '❓ ' : ''
   const keepRed = node.flags.red ? ' 🔴' : ''
   const keepBlue = node.flags.blue ? ' 🔵' : ''
+  const alignMode = align ?? (node.flags.alignCenter ? 'center' : node.flags.alignRight ? 'right' : 'left')
+  const keepAlign = alignMode === 'center' ? ' 〔居中〕' : alignMode === 'right' ? ' 〔右对齐〕' : ''
   const old = out[node.lineIndex]
-  const m = /^([\s│　]*[├└][─—━]+)(\s?)(.*)$/.exec(old)
+  const m = /^([ \t│　]*[├└][─—━]+)(\s?)(.*)$/.exec(old)
   out[node.lineIndex] = m
-    ? `${m[1]} ${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}`
-    : `${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}`
+    ? `${m[1]} ${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}`
+    : `${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}`
 
   // 删掉旧续行（从后往前），再在主行后插入新续行
   for (const i of [...node.contLines].sort((a, b) => b - a)) out.splice(i, 1)
   const prefix = childPrefix(pr, node) + '   '
-  const cont = parts.slice(1).filter((l) => l.trim() !== '').map((l) => `${prefix}${l.trim()}`)
+  const cont = parts.slice(1).map((l) => `${prefix}${protectContentLine(l)}`)
   out.splice(node.lineIndex + 1, 0, ...cont)
 
   // 入边标签（可选）：与正文一起提交，避免编辑中插入/删除行导致卡片重挂
   if (label !== undefined) {
-    const mainPrefix = /^[\s│　]*/.exec(out[node.lineIndex])?.[0] ?? ''
+    const mainPrefix = /^[ \t│　]*/.exec(out[node.lineIndex])?.[0] ?? ''
     const value = label?.trim()
     if (!value) {
       if (node.edgeLabelLine !== undefined) out.splice(node.edgeLabelLine, 1)

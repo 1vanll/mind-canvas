@@ -102,4 +102,17 @@ describe('卡片入边标签', () => {
     expect(a2.edgeLabel).toBe('展开')
     expect(a2.contLines.length).toBe(1)
   })
+
+  it('空行与前导空格保留（NBSP 保护）', () => {
+    let pr = apply(md)
+    const a = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    const lines = updateNodeContent(pr.lines, pr, a.id, '第一行\n\n  缩进行')
+    pr = apply(serializeMd(pr, lines))
+    const a2 = pr.blocks[0].nodes.find((n) => n.text === '第一行')!
+    expect(a2.contLines.length).toBe(2)
+    const blank = pr.lines[a2.contLines[0]]
+    const indented = pr.lines[a2.contLines[1]]
+    expect(blank).toContain(' ')
+    expect(indented).toContain('  缩进行')
+  })
 })

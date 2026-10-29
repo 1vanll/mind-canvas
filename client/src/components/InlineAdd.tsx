@@ -1,5 +1,5 @@
 // 行内输入：分叉类型选择（决定 ↓ 标注行与边徽章）+ 体例输入，回车提交 / Esc 取消
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FORK_LABELS, type ForkType } from '../lib/lineOps'
 
 const FORKS: (ForkType | null)[] = [null, ...FORK_LABELS]
@@ -13,9 +13,19 @@ export default function InlineAdd({
 }) {
   const [fork, setFork] = useState<ForkType | null>(null)
   const [text, setText] = useState('')
+  const ref = useRef<HTMLDivElement>(null)
+
+  // 点外部关闭：误触也能退出
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onCancel()
+    }
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [onCancel])
 
   return (
-    <div className="inline-add">
+    <div className="inline-add" ref={ref}>
       <div className="ia-row">
         <span className="ia-label">分叉类型</span>
         {FORKS.map((f) => (
@@ -28,16 +38,29 @@ export default function InlineAdd({
           </button>
         ))}
       </div>
-      <input
+      <textarea
         autoFocus
+        rows={2}
         value={text}
-        placeholder="按你的体例写一行（↓/→/【】），回车提交，Esc 取消"
+        placeholder="按你的体例写一行（Enter 添加，Shift+Enter 换行，Esc 取消）"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && text.trim()) onSubmit(text.trim(), fork ?? undefined)
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault()
+            if (text.trim()) onSubmit(text.replace(/\s+$/, ''), fork ?? undefined)
+          }
           if (e.key === 'Escape') onCancel()
         }}
       />
+      <div className="ia-actions">
+        <button onClick={onCancel}>取消</button>
+        <button
+          className="primary"
+          onClick={() => { if (text.trim()) onSubmit(text.replace(/\s+$/, ''), fork ?? undefined) }}
+        >
+          添加
+        </button>
+      </div>
     </div>
   )
 }

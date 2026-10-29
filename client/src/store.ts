@@ -379,14 +379,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!pr || !addingTo || !text.trim()) { set({ addingTo: null }); focusCanvas(); return }
     const anchor = getNode(pr, addingTo.anchorId)
     if (!anchor) { set({ addingTo: null }); focusCanvas(); return }
+    const content = text.replace(/\s+$/, '')
     get().applyLines(
-      (l, p) => (addingTo.mode === 'child' ? insertChild(l, p, anchor.id, text.trim(), fork) : insertSibling(l, p, anchor.id, text.trim(), fork)),
+      (l, p) => (addingTo.mode === 'child' ? insertChild(l, p, anchor.id, content, fork) : insertSibling(l, p, anchor.id, content, fork)),
       { autosave: true },
     )
     set({ addingTo: null })
-    // 选中新卡片：按文本找到它
-    const prAfter = get().pr!
-    const created = prAfter.blocks[anchor.blockIndex].nodes.find((n) => n.text === text.trim())
+    // 选中新卡片：按首行文本找到它
+    const firstLine = content.split(/\r?\n/)[0]
+    const created = get().pr!.blocks[anchor.blockIndex].nodes.find((n) => n.text.startsWith(firstLine))
     if (created) get().setSelectedId(created.id)
     focusCanvas()
   },

@@ -15,6 +15,8 @@ export interface TreeNodeFlags {
   todo?: boolean
   red?: boolean
   blue?: boolean
+  alignCenter?: boolean
+  alignRight?: boolean
 }
 
 export interface TreeNode {
@@ -67,6 +69,8 @@ function parseFlags(text: string): TreeNodeFlags {
   if (text.includes('★待续')) flags.todo = true
   if (text.includes('🔴')) flags.red = true
   if (text.includes('🔵')) flags.blue = true
+  if (text.includes('〔居中〕')) flags.alignCenter = true
+  if (text.includes('〔右对齐〕')) flags.alignRight = true
   return flags
 }
 
@@ -126,14 +130,20 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
   let pendingLabelLine: number | undefined
   let lastNode: TreeNode | undefined // 续行归属目标（最近创建的结点）
 
-  const isBarePipe = (t: string) => t.length > 0 && /^[\s│　]+$/.test(t) && t.includes('│')
+  const isBarePipe = (t: string) => t.length > 0 && /^[\s│　]+$/.test(t) && t.includes('│') && !t.includes(' ')
   // 剥掉行首的 │/空白前缀，续行、标签、注释、根的判定都看剥掉后的内容
-  const rest = (line: string) => line.replace(/^[\s│　]+/, '')
+  // 注意：只剥普通空格/Tab，不剥 NBSP——NBSP 是行首缩进内容的一部分
+  const rest = (line: string) => line.replace(/^[ \t│　]+/, '')
 
   for (let i = startLine + 1; i < endLine; i++) {
     const line = lines[i]
     const t = line.trim()
-    if (t === '' || isBarePipe(line)) continue // 空行/裸│：跳过，不重置续行上下文
+    if (t === '') {
+      // 受保护的空白行（至少含一个 NBSP）保留为上一卡片的续行
+      if (lastNode && line.includes(' ')) lastNode.contLines.push(i)
+      continue
+    }
+    if (isBarePipe(line)) continue // 裸│：跳过，不重置续行上下文
     const r = rest(line)
 
     if (r.startsWith('#')) {
@@ -148,7 +158,7 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
 
     // 树符行：深度 = round(前缀长度/3)。树符单位宽 3（"│  " 或 └─ 之后的 "   "），
     // 兼容全角空格（宽≈2 计 1 单位）；树序性质保证新结点深度 ≤ 上一结点深度+1，做钳制。
-    const m = /^([\s│　]*)([├└])([─—━]+)\s?(.*)$/.exec(line)
+    const m = /^([ \t│　]*)([├└])([─—━]+)\s?(.*)$/.exec(line)
     if (m) {
       let depth = Math.round(m[1].length / 3)
       if (lastNode) depth = Math.min(depth, lastNode.depth + 1)
@@ -190,7 +200,7 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
     // 无树符行：续行 or 新根。
     // 判定：只要行首有缩进前缀（空白/│/全角空格），或列 0 以续行符号开头，就是上一结点的续行；
     // 只有列 0 且不带续行符号的行才是新根（真实体例里换行正文常带缩进但没有 → 前缀）。
-    const hasIndent = /^[\s│　]+/.test(line)
+    const hasIndent = /^[ \t│　]+/.test(line)
     if (lastNode && (hasIndent || CONTINUATION_STARTERS.some((s) => r.startsWith(s)))) {
       // 独立 ⚠ 行 = 卡片附注（AI 检验结果），不进入 contLines / 子结点
       if (r.startsWith('⚠')) {

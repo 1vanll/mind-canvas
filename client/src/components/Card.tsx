@@ -8,8 +8,8 @@ import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
 import { useAppStore, focusCanvas } from '../store'
 import { getNode } from '../lib/tree'
-import { updateNodeContent, deleteSubtree, deleteNodes, toggleControllable, FORK_LABELS } from '../lib/lineOps'
-import type { CardColor } from '../lib/lineOps'
+import { updateNodeContent, deleteSubtree, deleteNodes, toggleControllable, FORK_LABELS, unprotectContentLine } from '../lib/lineOps'
+import type { CardColor, CardAlign } from '../lib/lineOps'
 import PlusMenu from './PlusMenu'
 import InlineAdd from './InlineAdd'
 import ConfirmDialog from './ConfirmDialog'
@@ -120,7 +120,10 @@ function Card({
     .replace(/\s*✦\s*/g, ' ')
     .replace(/\s*✓可控\s*/g, ' ')
     .replace(/\s*★待续\s*/g, ' ')
+    .replace(/\s*〔居中〕/g, '')
+    .replace(/\s*〔右对齐〕/g, '')
     .trim())
+  const textAlign: 'left' | 'center' | 'right' = f.alignCenter ? 'center' : f.alignRight ? 'right' : 'left'
 
   return (
     <div
@@ -153,7 +156,7 @@ function Card({
         <button className="tool-btn del" title="删除整棵子树" onClick={() => setConfirmDel(true)}>✕</button>
       </div>
 
-      <div className="card-text" onClick={(e) => {
+      <div className="card-text" style={{ textAlign }} onClick={(e) => {
           if (e.ctrlKey || e.metaKey || e.shiftKey) {
             toggleSelected(node.id)
             return
@@ -168,7 +171,7 @@ function Card({
         {editing ? (
           <CardEditor
             node={node}
-            minHeight={Math.max(54, pos.h - (node.depth >= 0 ? 76 : 40))}
+            minHeight={Math.max(54, pos.h - (node.depth >= 0 ? 110 : 76))}
             onDone={() => { stopEditing(); focusCanvas() }}
           />
         ) : (
@@ -176,7 +179,7 @@ function Card({
         )}
         {!editing && node.contLines.map((i) => (
           <div className="card-cont" key={i}>
-            <MarkdownText text={breakArrows((lines[i]?.replace(/^[\s│　]+/, '') ?? '').replace(/\s*✦\s*/g, ' '))} />
+            <MarkdownText text={breakArrows((lines[i]?.replace(/^[ \t│　]+/, '') ?? '').replace(/\s*✦\s*/g, ' '))} />
           </div>
         ))}
       </div>
@@ -217,6 +220,7 @@ function Card({
           onManual={() => { setMenuOpen(false); beginAdd('child', node.id) }}
           onReason={() => { setMenuOpen(false); setReasonOpen(true) }}
           onCheck={() => { setMenuOpen(false); void aiCheck(node.id) }}
+          onClose={() => setMenuOpen(false)}
           aiBusy={aiBusy}
         />
       )}
@@ -354,24 +358,31 @@ function splitLineArrows(line: string): string[] {
 
 function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: number; onDone: () => void }) {
   const { applyLines, lines } = useAppStore(useShallow((s) => ({ applyLines: s.applyLines, lines: s.lines })))
-  const main = node.text
+  const main = unprotectContentLine(node.text
     .replace(/^❓\s*/, '')
     .replace(/\s*(?:🔴|🔵)/g, '')
     .replace(/\s*✦\s*/g, ' ')
     .replace(/\s*✓可控\s*/g, ' ')
     .replace(/\s*★待续\s*/g, ' ')
-    .trim()
-  const cont = node.contLines.map((i) => lines[i]?.replace(/^[\s│　]+/, '') ?? '')
+    .replace(/\s*〔居中〕/g, '')
+    .replace(/\s*〔右对齐〕/g, '')
+    .replace(/\s+$/, ''))
+  const cont = node.contLines.map((i) =>
+    unprotectContentLine((lines[i]?.replace(/^[ \t│　]+/, '') ?? '').replace(/\s+$/, '')),
+  )
   const initial = [main, ...cont].join('\n')
   const initialLabel = node.edgeLabel ?? ''
+  const initialAlign: CardAlign = node.flags.alignCenter ? 'center' : node.flags.alignRight ? 'right' : 'left'
   const [text, setText] = useState(initial)
   const [label, setLabel] = useState(initialLabel)
+  const [align, setAlign] = useState<CardAlign>(initialAlign)
   const labelOptions = Array.from(new Set([...FORK_LABELS, ...(initialLabel ? [initialLabel] : [])]))
 
   const commit = () => {
     const labelArg = label !== initialLabel ? (label || null) : undefined
-    if ((text.trim() && text.trim() !== initial) || labelArg !== undefined) {
-      applyLines((l, pr) => updateNodeContent(l, pr, node.id, text, labelArg), { autosave: true })
+    const alignArg = align !== initialAlign ? align : undefined
+    if ((text.trim() && text !== initial) || labelArg !== undefined || alignArg !== undefined) {
+      applyLines((l, pr) => updateNodeContent(l, pr, node.id, text, labelArg, alignArg), { autosave: true })
     }
   }
 
@@ -452,6 +463,18 @@ function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: nu
           </select>
         </div>
       )}
+      <div className="edge-label-row">
+        <span>对齐</span>
+        <select
+          value={align}
+          onChange={(e) => setAlign(e.target.value as CardAlign)}
+          onBlur={() => commit()}
+        >
+          <option value="left">居左</option>
+          <option value="center">居中</option>
+          <option value="right">居右</option>
+        </select>
+      </div>
     </>
   )
 }

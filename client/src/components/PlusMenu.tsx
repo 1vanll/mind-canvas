@@ -1,17 +1,30 @@
+import { useEffect, useRef } from 'react'
+
 // 「+」菜单：✍自己写一行 / ✚AI进一步推理 / 🔍AI检验此卡片（三者同入口）
 export default function PlusMenu({
   onManual,
   onReason,
   onCheck,
+  onClose,
   aiBusy,
 }: {
   onManual: () => void
   onReason: () => void
   onCheck: () => void
+  onClose: () => void
   aiBusy?: boolean
 }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onClose()
+    }
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [onClose])
+
   return (
-    <div className="popover-card" role="menu">
+    <div className="popover-card" role="menu" ref={ref}>
       <div className="p-title">＋ 添加分叉</div>
       <button className="p-item manual" onClick={onManual}>
         <b>✍ 自己写一行</b>

@@ -280,10 +280,12 @@ button.primary {
   border-color: var(--blue); color: #9fd0f0; background: rgba(52, 152, 219, 0.15);
   box-shadow: 0 0 8px rgba(52, 152, 219, 0.35);
 }
-.inline-add input {
+.inline-add input, .inline-add textarea {
   width: 100%; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 7px; color: var(--txt); padding: 6px 9px; font-size: 12.5px; outline: none;
+  font-family: inherit; line-height: 1.5; resize: vertical;
 }
+.ia-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 7px; }
 .modal-overlay {
   position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 100;
   display: flex; align-items: center; justify-content: center;
