@@ -31,7 +31,8 @@ describe('卡片编辑交互', () => {
     fireEvent.doubleClick(text)
     const ta = editor()!
     expect(ta).toBeTruthy()
-    expect(parseFloat(ta.style.minHeight)).toBeGreaterThanOrEqual(54)
+    expect(ta.style.height).toBe('100%')
+    expect(ta.style.minHeight).toBe('0')
 
     fireEvent.doubleClick(ta)
     expect(editor()).toBeNull()

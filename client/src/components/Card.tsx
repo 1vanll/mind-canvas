@@ -112,6 +112,7 @@ function Card({
     f.red ? 'card-red' : '',
     f.blue ? 'card-blue' : '',
     selectedId === node.id || selectedIds.includes(node.id) ? 'card-selected' : '',
+    editing ? 'card-editing' : '',
   ].filter(Boolean).join(' ')
   // 展示文本：去掉行内标记；箭头开启下一行（手动换行不合并、不改写）
   const display = breakArrows(node.text
@@ -182,7 +183,6 @@ function Card({
         {editing ? (
           <CardEditor
             node={node}
-            minHeight={Math.max(54, pos.h - 40)}
             onDone={() => { stopEditing(); focusCanvas() }}
           />
         ) : (
@@ -376,7 +376,7 @@ function splitLineArrows(line: string): string[] {
   return out
 }
 
-function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: number; onDone: () => void }) {
+function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
   const { applyLines, lines } = useAppStore(useShallow((s) => ({ applyLines: s.applyLines, lines: s.lines })))
   const main = unprotectContentLine(node.text
     .replace(/^❓\s*/, '')
@@ -436,7 +436,7 @@ function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: nu
     <textarea
       className="card-edit"
       autoFocus
-      style={{ minHeight }}
+      style={{ height: '100%', minHeight: 0 }}
       value={text}
       onChange={(e) => setText(e.target.value)}
       onDoubleClick={(e) => { e.stopPropagation(); commit(); onDone() }} // 再次双击退出编辑
