@@ -1,15 +1,12 @@
-// 新建树文档：默认存到 MindCanvas/workspace/；只填文件名（自动 .md），不自动建根结点
+// 新建树文档：默认存到配置的 workspace 目录（store.workspaceDir）；只填文件名（自动 .md），不自动建根结点
 import { useState } from 'react'
 import { useAppStore } from '../store'
 import { api } from '../api'
-import { WORKSPACE_DIR } from '../lib/workspace'
-
-const DEFAULT_DIR = WORKSPACE_DIR
 
 export default function NewFileDialog() {
-  const { setDialog, openFile, loadFiles } = useAppStore()
+  const { setDialog, openFile, loadFiles, workspaceDir } = useAppStore()
   const [name, setName] = useState('')
-  const [dir, setDir] = useState(DEFAULT_DIR)
+  const [dir, setDir] = useState(workspaceDir)
   const [err, setErr] = useState('')
 
   const submit = async () => {
@@ -37,8 +34,8 @@ export default function NewFileDialog() {
         <div className="newf-form">
           <label>文件名（自动补 .md）</label>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：要不要跳槽" autoFocus />
-          <label>存放目录（默认 MindCanvas/workspace）</label>
-          <input value={dir} onChange={(e) => setDir(e.target.value)} placeholder={DEFAULT_DIR} />
+          <label>存放目录（默认 {workspaceDir}）</label>
+          <input value={dir} onChange={(e) => setDir(e.target.value)} placeholder={workspaceDir} />
           {err && <div className="newf-err">{err}</div>}
         </div>
         <div className="modal-actions">

@@ -23,7 +23,7 @@ beforeEach(() => {
     }
     return jsonRes({ files })
   }))
-  useAppStore.setState({ files, filePath: null, lastFile: null })
+  useAppStore.setState({ files, workspaceDir: 'MindCanvas/workspace', filePath: null, lastFile: null })
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
@@ -73,5 +73,13 @@ describe('FileSidebar 只显示 workspace', () => {
       expect(body.path).toBe('MindCanvas/workspace/a.md')
       expect(body.newName).toBe('新a')
     })
+  })
+
+  it('自定义 workspaceDir：只显示配置目录下的文件', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ files: ['我的思考/独立.md', 'Other/outside.md'] })))
+    useAppStore.setState({ workspaceDir: '我的思考', files: ['我的思考/独立.md'] })
+    render(<FileSidebar />)
+    expect(await screen.findByText('独立')).toBeTruthy()
+    expect(screen.queryByText('outside')).toBeNull() // 配置目录之外不显示
   })
 })

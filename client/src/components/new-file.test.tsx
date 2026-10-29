@@ -14,7 +14,7 @@ beforeEach(() => {
     if (url.includes('/api/file?')) return jsonRes({ content: '# 我的思考\n', hash: 'h' })
     return jsonRes({ ok: true, hash: 'h' })
   }))
-  useAppStore.setState({ files: [], filePath: null, pr: null, lines: [], dialog: 'new' })
+  useAppStore.setState({ files: [], workspaceDir: 'MindCanvas/workspace', filePath: null, pr: null, lines: [], dialog: 'new' })
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
@@ -41,5 +41,11 @@ describe('NewFileDialog', () => {
       const call = (fetch as any).mock.calls.find((c: any[]) => String(c[0]).includes('/api/file/new'))
       expect(JSON.parse(call[1].body).path).toBe('MindCanvas/workspace/带后缀.md')
     })
+  })
+
+  it('自定义 workspaceDir 成为存放目录默认值', () => {
+    useAppStore.setState({ workspaceDir: '我的思考' })
+    render(<NewFileDialog />)
+    expect(screen.getByDisplayValue('我的思考')).toBeTruthy()
   })
 })
