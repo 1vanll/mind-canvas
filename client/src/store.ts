@@ -180,6 +180,39 @@ function withoutAnnotationLines(markdown: string): string {
   return markdown.split(/\r?\n/).filter((l) => !/^[\s│　]*⚠/.test(l)).join('\n')
 }
 
+/**
+ * AI 返回时用户已切到别的文件：把候选写回发起时的文件。
+ * 重新读盘再定位，避免覆盖等待期间的外部修改；conflict 重试一次。
+ */
+async function writeCandidatesToFile(
+  filePath: string,
+  blockIndex: number,
+  rootText: string,
+  targetText: string,
+  candidates: string[],
+): Promise<'ok' | 'stale' | 'conflict'> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { content, hash } = await api.file(filePath)
+    const pr = parseMd(content)
+    const block = findSameBlock(pr, blockIndex, rootText)
+    const current = block?.nodes.find((n) => n.text === targetText)
+    if (!current) return 'stale'
+    const lines = insertCandidates(pr.lines, pr, current.id, candidates)
+    const nextPr = parseMd(serializeMd(pr, lines))
+    try {
+      await api.putFile(filePath, serializeMd(nextPr, lines), hash)
+      return 'ok'
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'conflict') {
+        if (attempt === 0) continue
+        return 'conflict'
+      }
+      throw e
+    }
+  }
+  return 'conflict'
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   files: [],
   filePath: null,
@@ -585,14 +618,24 @@ export const useAppStore = create<AppState>((set, get) => ({
           annotations: node.annotations.map((a) => a.text),
           userPrompt: userPrompt?.trim() || undefined,
         },
-        (chunk) => set((s) => ({ streamText: (s.streamText ?? '') + chunk })),
+        (chunk) => {
+          // 已切到别的文件：后台继续生成，但不把原文件的 token 混进当前文件
+          if (get().filePath !== filePath) return
+          set((s) => ({ streamText: (s.streamText ?? '') + chunk, streamAction: 'reason' }))
+        },
       )
       if (!res.ok || !res.candidates) {
         set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
         return
       }
       if (get().filePath !== filePath) {
-        set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:file-changed' })
+        // 切走了：把结果写回发起时的文件；不碰当前文件的 AI 状态
+        try {
+          const outcome = await writeCandidatesToFile(filePath, blockIndex, rootText, targetText, res.candidates)
+          if (outcome !== 'ok') set({ error: outcome === 'stale' ? 'ai:stale' : 'ai:write-failed' })
+        } catch {
+          set({ error: 'ai:write-failed' })
+        }
         return
       }
       // 只在发起时那棵树内重新定位；绝不把候选写进另一棵树
