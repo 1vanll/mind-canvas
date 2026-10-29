@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../index'
-import type { AppConfig } from '../config'
+import { DEFAULT_WORKSPACE_DIR, type AppConfig } from '../config'
 import { buildPrompt, parseCandidates, parseCheck, parseCase, parseTreeSpec, runClaude, runClaudeStreamJson } from '../ai'
 
 // 临时 vault：四层 context 文件 + 案例库
@@ -27,7 +27,7 @@ beforeAll(async () => {
     'utf8',
   )
 
-  const config: AppConfig = { vaultRoot: vault, aiTimeoutSec: 1, claudeModel: '' }
+  const config: AppConfig = { vaultRoot: vault, workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 1, claudeModel: '' }
   server = createApp(config, { runClaude: async () => '<CANDIDATES>\n候选甲\n候选乙\n</CANDIDATES>' }).listen(0)
   port = (server.address() as { port: number }).port
 })
@@ -116,7 +116,7 @@ describe('runClaude（注入 fakeSpawn）', () => {
       setTimeout(() => ee.emit('error', Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' })), 1)
       return () => ee
     })() as unknown as () => any
-    await expect(runClaude('p', { vaultRoot: '', aiTimeoutSec: 1, claudeModel: '' }, fakeSpawn)).rejects.toThrow('cli-missing')
+    await expect(runClaude('p', { vaultRoot: '', workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 1, claudeModel: '' }, fakeSpawn)).rejects.toThrow('cli-missing')
   })
   it('超时 → timeout', async () => {
     const fakeSpawn = (() => {
@@ -127,7 +127,7 @@ describe('runClaude（注入 fakeSpawn）', () => {
       ee.kill = () => {}
       return () => ee
     }) as unknown as () => any
-    await expect(runClaude('p', { vaultRoot: '', aiTimeoutSec: 0.05, claudeModel: '' }, fakeSpawn)).rejects.toThrow('timeout')
+    await expect(runClaude('p', { vaultRoot: '', workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 0.05, claudeModel: '' }, fakeSpawn)).rejects.toThrow('timeout')
   })
 })
 
@@ -149,7 +149,7 @@ describe('runClaudeStreamJson（stream-json 增量）', () => {
     })() as unknown as () => any
 
     const tokens: string[] = []
-    const out = await runClaudeStreamJson('p', { vaultRoot: '', aiTimeoutSec: 1, claudeModel: '' }, (t) => tokens.push(t), fakeSpawn)
+    const out = await runClaudeStreamJson('p', { vaultRoot: '', workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 1, claudeModel: '' }, (t) => tokens.push(t), fakeSpawn)
     expect(tokens.join('')).toBe('你好')
     expect(out).toBe('你好')
   })
@@ -167,7 +167,7 @@ describe('POST /api/ai（注入 fake runner）', () => {
   })
 
   it('runner 抛 cli-missing → ok:false 降级（非 5xx）', async () => {
-    const cfg: AppConfig = { vaultRoot: vault, aiTimeoutSec: 1, claudeModel: '' }
+    const cfg: AppConfig = { vaultRoot: vault, workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 1, claudeModel: '' }
     const s2 = createApp(cfg, { runClaude: async () => { throw new Error('cli-missing') } }).listen(0)
     const p2 = (s2.address() as { port: number }).port
     const res = await fetch(`${base}:${p2}/api/ai`, {
@@ -181,7 +181,7 @@ describe('POST /api/ai（注入 fake runner）', () => {
   })
 
   it('structure 动作返回树 JSON（选区 → 树结构）', async () => {
-    const cfg: AppConfig = { vaultRoot: vault, aiTimeoutSec: 1, claudeModel: '' }
+    const cfg: AppConfig = { vaultRoot: vault, workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 1, claudeModel: '' }
     const s2 = createApp(cfg, {
       runClaude: async () => '<TREE>{"root":"根问题","children":[{"root":"子1"},{"root":"子2"}]}</TREE>',
     }).listen(0)
@@ -198,7 +198,7 @@ describe('POST /api/ai（注入 fake runner）', () => {
   })
 
   it('POST /api/ai/stream：reason / check 也走流式并返回解析结果', async () => {
-    const cfg: AppConfig = { vaultRoot: vault, aiTimeoutSec: 1, claudeModel: '' }
+    const cfg: AppConfig = { vaultRoot: vault, workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 1, claudeModel: '' }
     const s2 = createApp(cfg, {
       runClaudeStream: async (_p, _c, onToken) => {
         onToken('x')
@@ -217,7 +217,7 @@ describe('POST /api/ai（注入 fake runner）', () => {
   })
 
   it('POST /api/ai/stream：token 逐段推送，最后给 done 树 JSON', async () => {
-    const cfg: AppConfig = { vaultRoot: vault, aiTimeoutSec: 1, claudeModel: '' }
+    const cfg: AppConfig = { vaultRoot: vault, workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 1, claudeModel: '' }
     const s2 = createApp(cfg, {
       runClaudeStream: async (_p, _c, onToken) => {
         onToken('<TREE>')

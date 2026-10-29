@@ -1,5 +1,6 @@
 {
-  "vaultRoot": "C:\\path\\to\\your\\vault",
+  "vaultRoot": "/path/to/your/vault",
+  "workspaceDir": "MindCanvas/workspace",
   "aiTimeoutSec": 600,
   "claudeModel": ""
 }

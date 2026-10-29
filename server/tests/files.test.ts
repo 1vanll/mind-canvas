@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, sep } from 'node:path'
+import { join } from 'node:path'
 import { createApp } from '../index'
-import type { AppConfig } from '../config'
+import { DEFAULT_WORKSPACE_DIR, type AppConfig } from '../config'
 
 // 临时 vault：覆盖中文路径/隐藏目录跳过/冲突保护/穿越守卫/新建模板
 let vault = ''
@@ -21,7 +21,7 @@ beforeAll(async () => {
   writeFileSync(join(vault, '.superpowers/hidden.md'), '# hidden\n', 'utf8')
   writeFileSync(join(vault, '外部.md'), 'outside\n', 'utf8')
 
-  const config: AppConfig = { vaultRoot: vault, aiTimeoutSec: 5, claudeModel: '' }
+  const config: AppConfig = { vaultRoot: vault, workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 5, claudeModel: '' }
   server = createApp(config).listen(0)
   port = (server.address() as { port: number }).port
 })
@@ -35,8 +35,8 @@ describe('GET /api/tree', () => {
     expect(files).toContain('notes/assets/示例计划.md')
     expect(files).toContain('notes/GTD.md')
     expect(files.some((f) => f.includes('.superpowers'))).toBe(false)
-    // 相对路径用 / 分隔
-    expect(files.every((f) => !f.includes(sep))).toBe(true)
+    // 相对路径统一用 / 分隔（不得出现反斜杠，双平台一致）
+    expect(files.every((f) => !f.includes('\\'))).toBe(true)
   })
 })
 
