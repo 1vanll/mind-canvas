@@ -4,7 +4,10 @@
 import type { ParseResult, TreeNode } from './tree'
 import { getNode, parseMd } from './tree'
 
-export type ForkType = '等价转换' | '分类讨论' | '剪枝'
+export const FORK_LABELS = ['等价转换', '分类讨论', '剪枝', '展开'] as const
+export type ForkType = typeof FORK_LABELS[number]
+export type MoveSide = 'left' | 'right'
+export type MergeMode = MoveSide | 'child'
 
 const UNIT_PIPE = '│  ' // 有弟妹的层级单位
 const UNIT_SPACE = '   ' // └─（末子）之下的层级单位
@@ -64,8 +67,7 @@ function isLastChild(pr: ParseResult, node: TreeNode): boolean {
   return parent.children[parent.children.length - 1] === node.id
 }
 
-export function insertChild(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType): string[] {
-  const node = nodeOf(pr, nodeId)
+export function insertChild(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType): string[] {  const node = nodeOf(pr, nodeId)
   let out = fixPrevLastChild(lines, pr, node)
   const prefix = childPrefix(pr, node)
   const at = insertPoint(pr, node)
@@ -129,8 +131,32 @@ export function insertSibling(lines: string[], pr: ParseResult, nodeId: string, 
   return out
 }
 
+/** 设置/删除卡片的入边标签（卡片上方那条 ↓ 行）；label=null 表示删除 */
+export function setEdgeLabel(lines: string[], pr: ParseResult, nodeId: string, label: string | null): string[] {
+  const node = nodeOf(pr, nodeId)
+  const out = lines.slice()
+  const value = label?.trim()
+  const prefix = /^[\s│　]*/.exec(out[node.lineIndex])?.[0] ?? ''
+  if (!value) {
+    if (node.edgeLabelLine !== undefined) out.splice(node.edgeLabelLine, 1)
+    return out
+  }
+  if (node.edgeLabelLine !== undefined) {
+    out[node.edgeLabelLine] = `${prefix}↓ ${value}`
+  } else {
+    out.splice(node.lineIndex, 0, `${prefix}↓ ${value}`)
+  }
+  return out
+}
+
 /** 编辑卡片正文（支持多行）：首行进主行，其余行写成续行，避免换行内容丢失 */
-export function updateNodeContent(lines: string[], pr: ParseResult, nodeId: string, text: string): string[] {
+export function updateNodeContent(
+  lines: string[],
+  pr: ParseResult,
+  nodeId: string,
+  text: string,
+  label?: string | null,
+): string[] {
   const node = nodeOf(pr, nodeId)
   const parts = text.split(/\r?\n/).map((s) => s.replace(/\s+$/, ''))
   const first = parts[0] ?? ''
@@ -153,6 +179,19 @@ export function updateNodeContent(lines: string[], pr: ParseResult, nodeId: stri
   const prefix = childPrefix(pr, node) + '   '
   const cont = parts.slice(1).filter((l) => l.trim() !== '').map((l) => `${prefix}${l.trim()}`)
   out.splice(node.lineIndex + 1, 0, ...cont)
+
+  // 入边标签（可选）：与正文一起提交，避免编辑中插入/删除行导致卡片重挂
+  if (label !== undefined) {
+    const mainPrefix = /^[\s│　]*/.exec(out[node.lineIndex])?.[0] ?? ''
+    const value = label?.trim()
+    if (!value) {
+      if (node.edgeLabelLine !== undefined) out.splice(node.edgeLabelLine, 1)
+    } else if (node.edgeLabelLine !== undefined) {
+      out[node.edgeLabelLine] = `${mainPrefix}↓ ${value}`
+    } else {
+      out.splice(node.lineIndex, 0, `${mainPrefix}↓ ${value}`)
+    }
+  }
   return out
 }
 
@@ -375,9 +414,6 @@ function isDescendant(pr: ParseResult, ancestorId: string, id: string): boolean 
 export function isDescendantOf(pr: ParseResult, ancestorId: string, id: string): boolean {
   return isDescendant(pr, ancestorId, id)
 }
-
-export type MoveSide = 'left' | 'right'
-export type MergeMode = MoveSide | 'child'
 
 /**
  * 移动结点：targetId 为空 → 作为根追加到块末；否则插入到 target 左边/右边。

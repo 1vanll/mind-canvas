@@ -1,8 +1,8 @@
 // 行内输入：分叉类型选择（决定 ↓ 标注行与边徽章）+ 体例输入，回车提交 / Esc 取消
 import { useState } from 'react'
-import type { ForkType } from '../lib/lineOps'
+import { FORK_LABELS, type ForkType } from '../lib/lineOps'
 
-const FORKS: (ForkType | null)[] = [null, '等价转换', '分类讨论', '剪枝']
+const FORKS: (ForkType | null)[] = [null, ...FORK_LABELS]
 
 export default function InlineAdd({
   onSubmit,

@@ -5,6 +5,7 @@ const FORK_COLORS: Record<string, string> = {
   等价转换: '#3498db',
   分类讨论: '#ff9f1c',
   剪枝: '#9b59b6',
+  展开: '#2ec471',
 }
 
 export interface EdgeSpec {

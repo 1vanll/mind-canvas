@@ -8,7 +8,7 @@ import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
 import { useAppStore, focusCanvas } from '../store'
 import { getNode } from '../lib/tree'
-import { updateNodeContent, deleteSubtree, deleteNodes, toggleControllable } from '../lib/lineOps'
+import { updateNodeContent, deleteSubtree, deleteNodes, toggleControllable, FORK_LABELS } from '../lib/lineOps'
 import type { CardColor } from '../lib/lineOps'
 import PlusMenu from './PlusMenu'
 import InlineAdd from './InlineAdd'
@@ -168,7 +168,7 @@ function Card({
         {editing ? (
           <CardEditor
             node={node}
-            minHeight={Math.max(54, pos.h - 40)}
+            minHeight={Math.max(54, pos.h - (node.depth >= 0 ? 76 : 40))}
             onDone={() => { stopEditing(); focusCanvas() }}
           />
         ) : (
@@ -363,10 +363,15 @@ function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: nu
     .trim()
   const cont = node.contLines.map((i) => lines[i]?.replace(/^[\s│　]+/, '') ?? '')
   const initial = [main, ...cont].join('\n')
+  const initialLabel = node.edgeLabel ?? ''
   const [text, setText] = useState(initial)
+  const [label, setLabel] = useState(initialLabel)
+  const labelOptions = Array.from(new Set([...FORK_LABELS, ...(initialLabel ? [initialLabel] : [])]))
+
   const commit = () => {
-    if (text.trim() && text.trim() !== initial) {
-      applyLines((l, pr) => updateNodeContent(l, pr, node.id, text), { autosave: true })
+    const labelArg = label !== initialLabel ? (label || null) : undefined
+    if ((text.trim() && text.trim() !== initial) || labelArg !== undefined) {
+      applyLines((l, pr) => updateNodeContent(l, pr, node.id, text, labelArg), { autosave: true })
     }
   }
 
@@ -404,32 +409,49 @@ function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: nu
     requestAnimationFrame(() => { ta.setSelectionRange(selStart, selEnd); ta.focus() })
   }
   return (
-    <textarea
-      className="card-edit"
-      autoFocus
-      style={{ minHeight }}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onDoubleClick={(e) => { e.stopPropagation(); commit(); onDone() }} // 再次双击退出编辑
-      onKeyDown={(e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
-          e.preventDefault()
-          toggleBold(e.currentTarget)
-          return
-        }
-        if (e.key === 'Enter' && !e.shiftKey) {
-          e.preventDefault()
+    <>
+      <textarea
+        className="card-edit"
+        autoFocus
+        style={{ minHeight }}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onDoubleClick={(e) => { e.stopPropagation(); commit(); onDone() }} // 再次双击退出编辑
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+            e.preventDefault()
+            toggleBold(e.currentTarget)
+            return
+          }
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault()
+            commit()
+            onDone()
+          }
+          if (e.key === 'Escape') {
+            onDone()
+          }
+        }}
+        onBlur={(e) => {
+          // 焦点移到同一编辑区的分叉标签下拉框：不退出
+          if ((e.relatedTarget as HTMLElement | null)?.closest('.edge-label-row')) return
           commit()
           onDone()
-        }
-        if (e.key === 'Escape') {
-          onDone()
-        }
-      }}
-      onBlur={() => {
-        commit()
-        onDone()
-      }}
-    />
+        }}
+      />
+      {node.depth >= 0 && (
+        <div className="edge-label-row">
+          <span>分叉标签</span>
+          <select
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            onBlur={() => commit()}
+          >
+            <option value="">无</option>
+            {labelOptions.map((o) => <option key={o} value={o}>{o}</option>)}
+          </select>
+        </div>
+      )}
+    </>
   )
 }

@@ -101,4 +101,28 @@ describe('卡片编辑交互', () => {
     const target = [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('A'))!
     expect(target.textContent).toContain('→ 手动续行')
   })
+
+  it('编辑时设置/删除当前卡片的分叉标签（单选）', async () => {
+    render(<Canvas />)
+    const cardText = () => [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('卡片内容')) as HTMLElement
+    fireEvent.doubleClick(cardText())
+    let select = document.querySelector('.edge-label-row select') as HTMLSelectElement
+    expect(select).toBeTruthy()
+    fireEvent.change(select, { target: { value: '展开' } })
+    fireEvent.blur(select)
+    await waitFor(() => {
+      const node = useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.text === '卡片内容')!
+      expect(node.edgeLabel).toBe('展开')
+    })
+
+    fireEvent.doubleClick(cardText())
+    select = document.querySelector('.edge-label-row select') as HTMLSelectElement
+    expect(select.value).toBe('展开')
+    fireEvent.change(select, { target: { value: '' } })
+    fireEvent.blur(select)
+    await waitFor(() => {
+      const node = useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.text === '卡片内容')!
+      expect(node.edgeLabel).toBeUndefined()
+    })
+  })
 })

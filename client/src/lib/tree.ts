@@ -28,6 +28,7 @@ export interface TreeNode {
   parent: string | null
   children: string[]
   edgeLabel?: string // 由上方最近的 ↓ 注释行提供
+  edgeLabelLine?: number // ↓ 标签所在行号
   flags: TreeNodeFlags
 }
 
@@ -122,6 +123,7 @@ export function parseMd(text: string): ParseResult {
 function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, lines: string[]): TreeBlock {
   const block: TreeBlock = { blockIndex, startLine, endLine, nodes: [], roots: [] }
   let pendingLabel: string | undefined
+  let pendingLabelLine: number | undefined
   let lastNode: TreeNode | undefined // 续行归属目标（最近创建的结点）
 
   const isBarePipe = (t: string) => t.length > 0 && /^[\s│　]+$/.test(t) && t.includes('│')
@@ -140,6 +142,7 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
     }
     if (r.startsWith('↓')) {
       pendingLabel = r.slice(1).trim()
+      pendingLabelLine = i
       continue
     }
 
@@ -160,9 +163,11 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
         parent: null,
         children: [],
         edgeLabel: pendingLabel,
+        edgeLabelLine: pendingLabelLine,
         flags: parseFlags(m[4]),
       }
       pendingLabel = undefined
+      pendingLabelLine = undefined
       if (depth === 0) {
         const rootId = block.roots[block.roots.length - 1]
         node.parent = rootId ?? null
@@ -210,8 +215,12 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
       depth: -1,
       parent: null,
       children: [],
+      edgeLabel: pendingLabel,
+      edgeLabelLine: pendingLabelLine,
       flags: parseFlags(r),
     }
+    pendingLabel = undefined
+    pendingLabelLine = undefined
     block.nodes.push(root)
     block.roots.push(root.id)
     lastNode = root

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { parseMd, serializeMd } from './tree'
-import { addAnnotation, updateAnnotation, deleteAnnotation, moveNode, deleteSubtree, updateNodeContent } from './lineOps'
+import { addAnnotation, updateAnnotation, deleteAnnotation, moveNode, deleteSubtree, updateNodeContent, setEdgeLabel } from './lineOps'
 
 const md = '```shell\n「根」\n├─ A\n│  └─ A1\n└─ B\n```\n'
 const apply = (text: string) => parseMd(text)
@@ -66,5 +66,40 @@ describe('卡片附注', () => {
     expect(a2.text).toBe('第一行')
     expect(a2.contLines.map((i) => pr.lines[i].replace(/^[\s│　]+/, ''))).toEqual(['第二行', '第三行'])
     expect(a2.children.length).toBe(1) // A1 仍在
+  })
+})
+
+describe('卡片入边标签', () => {
+  it('添加/修改/删除标签：卡片上方只有一条 ↓ 行', () => {
+    let pr = apply(md)
+    const a = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+
+    let lines = setEdgeLabel(pr.lines, pr, a.id, '展开')
+    pr = apply(serializeMd(pr, lines))
+    let a2 = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    expect(a2.edgeLabel).toBe('展开')
+    expect(a2.edgeLabelLine).toBe(a2.lineIndex - 1)
+
+    lines = setEdgeLabel(lines, pr, a2.id, '剪枝')
+    pr = apply(serializeMd(pr, lines))
+    a2 = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    expect(a2.edgeLabel).toBe('剪枝')
+    expect(pr.lines.filter((l) => /↓/.test(l)).length).toBe(1) // 仍然只有一个标签
+
+    lines = setEdgeLabel(lines, pr, a2.id, null)
+    pr = apply(serializeMd(pr, lines))
+    a2 = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    expect(a2.edgeLabel).toBeUndefined()
+    expect(pr.lines.some((l) => /↓/.test(l))).toBe(false)
+  })
+
+  it('多行编辑时同时设置标签：一次提交完成', () => {
+    let pr = apply(md)
+    const a = pr.blocks[0].nodes.find((n) => n.text === 'A')!
+    const lines = updateNodeContent(pr.lines, pr, a.id, '新内容\n续行', '展开')
+    pr = apply(serializeMd(pr, lines))
+    const a2 = pr.blocks[0].nodes.find((n) => n.text === '新内容')!
+    expect(a2.edgeLabel).toBe('展开')
+    expect(a2.contLines.length).toBe(1)
   })
 })
