@@ -22,7 +22,7 @@ describe('Edges 关系标签', () => {
     )
     const rect = container.querySelector('.edge-label-badge rect')!
     const text = container.querySelector('.edge-label-badge text')!
-    expect(rect.getAttribute('stroke')).toBe('#ff9f1c')
-    expect(text.getAttribute('fill')).toBe('#ff9f1c')
+    expect(rect.getAttribute('stroke')).toBe('#c28f4a')
+    expect(text.getAttribute('fill')).toBe('#c28f4a')
   })
 })

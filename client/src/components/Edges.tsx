@@ -1,8 +1,8 @@
 // 连线层：SVG 贝塞尔 + 边徽章（edgeLabel → 分叉类型标注）
 import type { PositionedNode } from '../lib/layout'
 
-// 关系标签统一使用橘黄色（分类讨论色）
-const LABEL_COLOR = '#ff9f1c'
+// 关系标签统一使用橘黄色（分类讨论色），整体调淡、调暗
+const LABEL_COLOR = '#c28f4a'
 
 export interface EdgeSpec {
   from: string
@@ -88,7 +88,7 @@ export default function Edges({
                 }}
               >
                 <rect x={-e.label.length * 6 - 8} y={-10} rx={10} ry={10} width={e.label.length * 12 + 16} height={20}
-                  fill="rgba(255,159,28,.12)" stroke={LABEL_COLOR} strokeWidth="1" />
+                  fill="rgba(194,143,74,.10)" stroke={LABEL_COLOR} strokeWidth="1" />
                 <text textAnchor="middle" dominantBaseline="middle" fontSize="10.5" fill={LABEL_COLOR}>
                   {e.label}
                 </text>
