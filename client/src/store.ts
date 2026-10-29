@@ -240,7 +240,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         if (target) set({ selectedId: target.id, selectedIds: [target.id], focusRequest: get().focusRequest + 1 })
       }
     } catch {
-      set({ error: 'open-failed' })
+      // 上次文件已不存在/不可读：清掉恢复记录，避免每次回到前台反复失败
+      try { localStorage.removeItem(LAST_FILE_KEY) } catch { /* 忽略 */ }
+      set({ error: 'open-failed', lastFile: null })
     }
   },
 

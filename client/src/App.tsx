@@ -1,5 +1,5 @@
 // 应用壳：侧栏 + 顶栏 + 内容（画布 Task 7 填充 / Markdown 视图）
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from './store'
 import FileSidebar from './components/FileSidebar'
@@ -45,6 +45,25 @@ export default function App() {
     window.addEventListener('beforeunload', handler)
     return () => window.removeEventListener('beforeunload', handler)
   }, [dirty])
+
+  // 浏览器后台挂起/丢弃标签页后回来：自动恢复上次文件
+  const restoredRef = useRef(false)
+  useEffect(() => {
+    if (restoredRef.current) return
+    restoredRef.current = true
+    const s = useAppStore.getState()
+    if (!s.filePath && s.lastFile) void s.openFile(s.lastFile)
+  }, [])
+
+  useEffect(() => {
+    const restore = () => {
+      if (document.visibilityState !== 'visible') return
+      const s = useAppStore.getState()
+      if (!s.filePath && s.lastFile) void s.openFile(s.lastFile)
+    }
+    document.addEventListener('visibilitychange', restore)
+    return () => document.removeEventListener('visibilitychange', restore)
+  }, [])
 
   return (
     <div className="layout">
