@@ -94,6 +94,17 @@ describe('卡片编辑交互', () => {
     expect(target.textContent).toContain('A\n→ B\n↓\nC\n👉 D')
   })
 
+  it('空白行在卡片里保留为独立空行', () => {
+    const pr = parseMd('```shell\n「根」\n└─ 第一行\n    \n   第二行\n```\n')
+    useAppStore.setState({ pr, lines: pr.lines })
+    render(<Canvas />)
+    const card = [...document.querySelectorAll('.card')].find((c) => c.textContent?.includes('第一行'))!
+    const conts = card.querySelectorAll('.card-cont')
+    expect(conts.length).toBe(2)
+    expect(conts[0].textContent).toContain(' ')
+    expect(conts[1].textContent).toContain('第二行')
+  })
+
   it('悬停工具栏设置对齐：居中/居右写入标记并作用于正文', async () => {
     render(<Canvas />)
     const cardText = () => [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('卡片内容')) as HTMLElement

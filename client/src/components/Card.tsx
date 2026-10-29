@@ -186,11 +186,18 @@ function Card({
         ) : (
           <MarkdownText text={display} />
         )}
-        {!editing && node.contLines.map((i) => (
-          <div className="card-cont" key={i}>
-            <MarkdownText text={breakArrows((lines[i]?.replace(/^[ \t│　]+/, '') ?? '').replace(/\s*✦\s*/g, ' '))} />
-          </div>
-        ))}
+        {!editing && node.contLines.map((i) => {
+          const raw = (lines[i]?.replace(/^[ \t│　]+/, '') ?? '').replace(/\s*✦\s*/g, ' ')
+          // 空白行（NBSP 保护）原样保留，避免 trim 后高度归零
+          if (/^[  ]*$/.test(raw)) {
+            return <div className="card-cont" key={i}>{' '}</div>
+          }
+          return (
+            <div className="card-cont" key={i}>
+              <MarkdownText text={breakArrows(raw)} />
+            </div>
+          )
+        })}
       </div>
 
       {node.children.length > 0 && (
@@ -349,7 +356,7 @@ function breakArrows(text: string): string {
 
 function splitLineArrows(line: string): string[] {
   const trimmed = line.trim()
-  if (!trimmed) return ['']
+  if (!trimmed) return [line] // 空白行原样保留（含 NBSP），不要 trim 成空串
   // 行首已经是箭头：保持原样（用户自己排的）
   if (/^(?:→|↓|👉|👇)/.test(trimmed)) {
     const m = /^↓\s*(.*)$/.exec(trimmed)
