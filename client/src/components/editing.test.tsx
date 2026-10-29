@@ -71,12 +71,19 @@ describe('卡片编辑交互', () => {
     expect(document.querySelector('.card-text')!.textContent).toContain('第二行')
   })
 
-  it('不自动改写换行：箭头保持原文，换行只来自用户输入', () => {
+  it('箭头开启下一行；↓ 右侧内容再下一行；手动换行不被合并', () => {
     const pr = parseMd('```shell\n「根」\n└─ A → B ↓ C 👉 D\n```\n')
     useAppStore.setState({ pr, lines: pr.lines })
     render(<Canvas />)
     const target = [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('A'))!
-    expect(target.textContent).toContain('A → B ↓ C 👉 D')
-    expect(target.textContent).not.toContain('A\n→ B')
+    expect(target.textContent).toContain('A\n→ B\n↓\nC\n👉 D')
+  })
+
+  it('已经以箭头开头的行保持原样，不重复断行', () => {
+    const pr = parseMd('```shell\n「根」\n└─ A → B\n   → 手动续行\n```\n')
+    useAppStore.setState({ pr, lines: pr.lines })
+    render(<Canvas />)
+    const target = [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('A'))!
+    expect(target.textContent).toContain('→ 手动续行')
   })
 })

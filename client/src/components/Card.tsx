@@ -113,14 +113,14 @@ function Card({
     f.blue ? 'card-blue' : '',
     selectedId === node.id || selectedIds.includes(node.id) ? 'card-selected' : '',
   ].filter(Boolean).join(' ')
-  // 展示文本：去掉行内标记；不自定义换行，按原文展示
-  const display = node.text
+  // 展示文本：去掉行内标记；箭头开启下一行（手动换行不合并、不改写）
+  const display = breakArrows(node.text
     .replace(/^❓\s*/, '')
     .replace(/\s*(?:🔴|🔵)/g, '')
     .replace(/\s*✦\s*/g, ' ')
     .replace(/\s*✓可控\s*/g, ' ')
     .replace(/\s*★待续\s*/g, ' ')
-    .trim()
+    .trim())
 
   return (
     <div
@@ -179,7 +179,7 @@ function Card({
         )}
         {!editing && node.contLines.map((i) => (
           <div className="card-cont" key={i}>
-            <MarkdownText text={lines[i]?.replace(/^[\s│　]+/, '') ?? ''} />
+            <MarkdownText text={breakArrows(lines[i]?.replace(/^[\s│　]+/, '') ?? '')} />
           </div>
         ))}
       </div>
@@ -320,6 +320,36 @@ function previewMultiRemovalCount(ids: string[]): number {
 }
 
 // 就地编辑器：初始值=去标记文本；Enter 保存（补回标记），Esc 取消
+/**
+ * 箭头开启下一行：A → B 显示为 A / → B。
+ * ↓ 右侧内容再下一行：↓ C 显示为 ↓ / C。
+ * 只对「行内」箭头插入断行：已经以箭头开头的行原样保留；手动换行不会被合并。
+ */
+function breakArrows(text: string): string {
+  return text
+    .split(/\r?\n/) // 先尊重用户已有换行
+    .flatMap((line) => splitLineArrows(line))
+    .join('\n')
+}
+
+function splitLineArrows(line: string): string[] {
+  const trimmed = line.trim()
+  if (!trimmed) return ['']
+  // 行首已经是箭头：保持原样（用户自己排的）
+  if (/^(?:→|↓|👉|👇)/.test(trimmed)) {
+    const m = /^↓\s*(.*)$/.exec(trimmed)
+    return m && m[1].trim() ? ['↓', m[1].trim()] : [trimmed]
+  }
+  const parts = trimmed.split(/(?=\s*(?:→|↓|👉|👇))/).map((s) => s.trim()).filter(Boolean)
+  const out: string[] = []
+  for (const seg of parts) {
+    const m = /^↓\s*(.*)$/.exec(seg)
+    if (m && m[1].trim()) out.push('↓', m[1].trim())
+    else out.push(seg)
+  }
+  return out
+}
+
 function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: number; onDone: () => void }) {
   const { applyLines, lines } = useAppStore(useShallow((s) => ({ applyLines: s.applyLines, lines: s.lines })))
   const main = node.text
