@@ -71,12 +71,12 @@ describe('卡片编辑交互', () => {
     expect(document.querySelector('.card-text')!.textContent).toContain('第二行')
   })
 
-  it('含箭头的卡片内容在卡片内换行显示', () => {
+  it('不自动改写换行：箭头保持原文，换行只来自用户输入', () => {
     const pr = parseMd('```shell\n「根」\n└─ A → B ↓ C 👉 D\n```\n')
     useAppStore.setState({ pr, lines: pr.lines })
     render(<Canvas />)
     const target = [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('A'))!
-    const text = target.textContent!
-    expect(text).toContain('A\n→ B\n↓\nC\n👉 D')
+    expect(target.textContent).toContain('A → B ↓ C 👉 D')
+    expect(target.textContent).not.toContain('A\n→ B')
   })
 })

@@ -153,8 +153,8 @@ button.primary {
 .card .card-text ul, .card .card-text ol { margin: 3px 0 0 16px; }
 .card .card-text li { margin: 1px 0; }
 .card .card-cont {
-  margin-top: 4px; padding-left: 2px; color: #9aa1ae; font-size: 12px; line-height: 1.6;
-  border-left: 2px solid rgba(255, 255, 255, 0.08); padding-left: 7px;
+  margin: 0; padding: 0; color: inherit; font-size: inherit; line-height: inherit;
+  border: none;
 }
 .card .card-cont strong { color: #e8ebf0; }
 .card .controllable-tag { color: var(--emerald); font-size: 11px; font-weight: 600; margin-top: 4px; }

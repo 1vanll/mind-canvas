@@ -113,14 +113,14 @@ function Card({
     f.blue ? 'card-blue' : '',
     selectedId === node.id || selectedIds.includes(node.id) ? 'card-selected' : '',
   ].filter(Boolean).join(' ')
-  // 展示文本：去掉行内标记；箭头/手势前自动换行
-  const display = breakArrows(node.text
+  // 展示文本：去掉行内标记；不自定义换行，按原文展示
+  const display = node.text
     .replace(/^❓\s*/, '')
     .replace(/\s*(?:🔴|🔵)/g, '')
     .replace(/\s*✦\s*/g, ' ')
     .replace(/\s*✓可控\s*/g, ' ')
     .replace(/\s*★待续\s*/g, ' ')
-    .trim())
+    .trim()
 
   return (
     <div
@@ -179,7 +179,7 @@ function Card({
         )}
         {!editing && node.contLines.map((i) => (
           <div className="card-cont" key={i}>
-            <MarkdownText text={breakArrows(lines[i]?.replace(/^[\s│　]+/, '') ?? '')} />
+            <MarkdownText text={lines[i]?.replace(/^[\s│　]+/, '') ?? ''} />
           </div>
         ))}
       </div>
@@ -320,24 +320,6 @@ function previewMultiRemovalCount(ids: string[]): number {
 }
 
 // 就地编辑器：初始值=去标记文本；Enter 保存（补回标记），Esc 取消
-// 箭头/手势前插入换行（→ ↓ 👉 👇）；↓ 右侧的内容也换到下一行
-function breakArrows(text: string): string {
-  const parts = text
-    .split(/(?=\s*(?:→|↓|👉|👇))/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-  const out: string[] = []
-  for (const seg of parts) {
-    const m = /^↓\s*(.*)$/.exec(seg)
-    if (m && m[1].trim()) {
-      out.push('↓', m[1].trim())
-    } else {
-      out.push(seg)
-    }
-  }
-  return out.join('\n')
-}
-
 function CardEditor({ node, minHeight, onDone }: { node: TreeNode; minHeight: number; onDone: () => void }) {
   const { applyLines, lines } = useAppStore(useShallow((s) => ({ applyLines: s.applyLines, lines: s.lines })))
   const main = node.text
