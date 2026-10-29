@@ -351,7 +351,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ selectedIds: next, selectedId: exists ? (next[next.length - 1] ?? null) : id })
   },
 
-  clearSelectedIds() { set({ selectedIds: [], selectedId: null }) },
+  clearSelectedIds() { set({ selectedIds: [], selectedId: null, editingId: null }) },
   startEditing(id) {
     const { pr } = get()
     if (pr && getNode(pr, id)) set({ editingId: id, selectedId: id, selectedIds: [id] })

@@ -11,11 +11,11 @@ import Edges, { type EdgeSpec } from './Edges'
 import EdgeLabelDialog from './EdgeLabelDialog'
 
 export default function Canvas() {
-  const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing } = useAppStore(useShallow((s) => ({
+  const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing, clearSelectedIds } = useAppStore(useShallow((s) => ({
     pr: s.pr, filePath: s.filePath, dir: s.dir, align: s.align, collapsed: s.collapsed,
     toggleCollapse: s.toggleCollapse, selectedId: s.selectedId, focusRequest: s.focusRequest,
     beginAdd: s.beginAdd, cancelAdd: s.cancelAdd, selectParent: s.selectParent,
-    selectSibling: s.selectSibling, stopEditing: s.stopEditing,
+    selectSibling: s.selectSibling, stopEditing: s.stopEditing, clearSelectedIds: s.clearSelectedIds,
   })))
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -187,8 +187,11 @@ export default function Canvas() {
       onKeyDown={onKeyDown}
       onMouseDown={(e) => {
         const target = e.target as HTMLElement
-        // 输入/按钮/链接/弹窗内不启动拖动
-        if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu, .card-resize, .edge-hit, .edge-label-badge')) return
+        // 输入/按钮/链接/弹窗内不启动拖动，也不把这次操作当成“点击空白”
+        if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu, .card-resize, .edge-hit, .edge-label-badge')) {
+          dragBlockRef.current = -1
+          return
+        }
         const card = target.closest('.card') as HTMLElement | null
         if (!card) {
           // 点空白画布：先让编辑框失焦保存，再退出编辑
@@ -226,9 +229,13 @@ export default function Canvas() {
         }
       }}
       onMouseUp={() => {
+        const blankClick = dragBlockRef.current === null && !movedRef.current
         if (dragBlockRef.current !== null && filePath) persistOffsets(filePath, offsetsRef.current)
         dragRef.current = null
         dragBlockRef.current = null
+        movedRef.current = false
+        // 点击空白画布：取消选中
+        if (blankClick) clearSelectedIds()
       }}
       onMouseLeave={() => {
         if (dragBlockRef.current !== null && filePath) persistOffsets(filePath, offsetsRef.current)

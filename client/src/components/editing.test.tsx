@@ -94,6 +94,18 @@ describe('卡片编辑交互', () => {
     expect(target.textContent).toContain('A\n→ B\n↓\nC\n👉 D')
   })
 
+  it('点击空白画布取消选中', () => {
+    render(<Canvas />)
+    const text = document.querySelector('.card-text') as HTMLElement
+    fireEvent.click(text)
+    expect(useAppStore.getState().selectedId).toBeTruthy()
+    const vp = document.querySelector('.canvas-viewport') as HTMLElement
+    fireEvent.mouseDown(vp, { clientX: 900, clientY: 700 })
+    fireEvent.mouseUp(vp)
+    expect(useAppStore.getState().selectedId).toBeNull()
+    expect(document.querySelector('.card-selected')).toBeNull()
+  })
+
   it('空白行在卡片里保留为独立空行', () => {
     const pr = parseMd('```shell\n「根」\n└─ 第一行\n    \n   第二行\n```\n')
     useAppStore.setState({ pr, lines: pr.lines })

@@ -324,6 +324,15 @@ button.danger { border-color: rgba(255, 120, 120, 0.5); background: rgba(255, 12
 
 /* ===== AI 流组件 ===== */
 .card-selected { outline: 2px solid rgba(255, 159, 28, 0.55); }
+.card-selected::after {
+  content: ''; position: absolute; inset: -4px; border-radius: 12px; pointer-events: none;
+  box-shadow: 0 0 6px rgba(255, 159, 28, 0.18);
+  animation: selected-glow 2.4s ease-in-out infinite;
+}
+@keyframes selected-glow {
+  0%, 100% { box-shadow: 0 0 5px rgba(255, 159, 28, 0.12); opacity: 0.6; }
+  50% { box-shadow: 0 0 14px rgba(255, 159, 28, 0.32); opacity: 1; }
+}
 .cand-panel {
   position: absolute; right: 14px; top: 58px; width: 320px; max-height: 70%; overflow-y: auto; z-index: 40;
   background: rgba(30, 26, 38, 0.95); border: 1.5px dashed var(--purple); border-radius: 12px; padding: 12px;
