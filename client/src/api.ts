@@ -19,7 +19,7 @@ async function req(path: string, init?: RequestInit): Promise<any> {
   return json
 }
 
-export const api = {  tree: () => req('/api/tree') as Promise<{ files: string[] }>,
+export const api = {  tree: () => req('/api/tree') as Promise<{ files: string[]; workspaceDir?: string }>,
   file: (path: string) => req(`/api/file?path=${encodeURIComponent(path)}`) as Promise<{ content: string; hash: string }>,
   putFile: (path: string, content: string, baseHash: string) =>
     req('/api/file', {

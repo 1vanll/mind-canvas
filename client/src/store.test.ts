@@ -96,3 +96,21 @@ describe('store', () => {
     expect(s.pr).not.toBeNull()
   })
 })
+
+describe('loadFiles 捕获 workspaceDir', () => {
+  it('响应带 workspaceDir 时写入状态', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/api/tree')) return jsonRes({ files: ['a.md'], workspaceDir: '我的思考' })
+      throw new Error('unexpected url ' + url)
+    }))
+    await useAppStore.getState().loadFiles()
+    expect(useAppStore.getState().workspaceDir).toBe('我的思考')
+    expect(useAppStore.getState().files).toEqual(['a.md'])
+  })
+
+  it('响应缺 workspaceDir 时保持现值（兼容旧 mock/旧 server）', async () => {
+    useAppStore.setState({ workspaceDir: '我的思考' })
+    await useAppStore.getState().loadFiles() // mockFetchOk 的 tree 响应无 workspaceDir 字段
+    expect(useAppStore.getState().workspaceDir).toBe('我的思考')
+  })
+})

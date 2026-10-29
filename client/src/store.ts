@@ -4,6 +4,7 @@
 import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
+import { WORKSPACE_DIR } from './lib/workspace'
 import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, type MoveSide, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
@@ -40,6 +41,7 @@ export function focusCanvas(): void {
 
 interface AppState {
   files: string[]
+  workspaceDir: string
   filePath: string | null
   pr: ParseResult | null
   lines: string[]
@@ -180,6 +182,7 @@ function withoutAnnotationLines(markdown: string): string {
 export const useAppStore = create<AppState>((set, get) => ({
   files: [],
   filePath: null,
+  workspaceDir: WORKSPACE_DIR,
   pr: null,
   lines: [],
   hash: null,
@@ -208,8 +211,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   async loadFiles() {
     try {
-      const { files } = await api.tree()
-      set({ files })
+      const { files, workspaceDir } = await api.tree()
+      // workspaceDir 缺字段（旧 server / 旧 mock）时保持现值
+      set({ files, workspaceDir: workspaceDir ?? get().workspaceDir })
     } catch (e) {
       set({ error: 'load-files-failed' })
     }
