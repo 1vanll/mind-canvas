@@ -1,5 +1,5 @@
 {
-  "name": "think-dashboard",
+  "name": "mind-canvas",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -36,5 +36,6 @@
     "typescript": "^5.7.2",
     "vite": "^6.0.3",
     "vitest": "^3.0.9"
-  }
+  },
+  "description": "MindCanvas · 方法论的思考工作台"
 }
