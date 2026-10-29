@@ -143,6 +143,10 @@ button.primary {
 .card-blue { border-color: #3498db !important; box-shadow: 0 0 14px rgba(52, 152, 219, 0.3); }
 .card .card-text { flex: 1; min-height: 0; overflow-y: auto; white-space: pre-line; word-break: break-word; color: #b0b6c2; font-size: 13px; letter-spacing: 0.1px; }
 .card .card-text strong { color: #ffffff; font-weight: 650; }
+/* 自动高度卡片：正文不内部滚动，卡片整体随内容长高 */
+.card.card-auto .card-text { flex: 0 0 auto; overflow: visible; }
+.card-cand-actions { display: flex; gap: 8px; margin-top: 8px; flex: none; }
+.card-cand-actions button { font-size: 11px; padding: 2px 9px; border-radius: 6px; }
 .card .card-text em { color: #e8d5ff; }
 .card .card-text u { text-decoration-color: var(--amber); text-underline-offset: 2px; }
 .card .card-text a { color: #6fb8e8; text-decoration: underline; }

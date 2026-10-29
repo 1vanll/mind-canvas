@@ -602,7 +602,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         return
       }
       get().applyLines((l, p) => insertCandidates(l, p, current.id, res.candidates!), { autosave: true })
-      set({ aiBusy: false, streamText: null, streamAction: null, showCandidates: true })
+      set({ aiBusy: false, streamText: null, streamAction: null })
     } catch (e) {
       set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
     }

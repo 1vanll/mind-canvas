@@ -1,7 +1,7 @@
 // 卡片：一个推理步骤。
 // 交互：hover 显示「+」（加分叉）与「✕」（删除整子树，需确认）；点文本就地编辑（保留行尾标记）；
 // 角标 ✓ 切换可控环节；折叠钮收起/展开子树。
-import { useState, useEffect, useRef, memo } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, memo } from 'react'
 import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import type { TreeNode } from '../lib/tree'
@@ -24,6 +24,7 @@ const MemoCard = memo(Card, (a, b) =>
   a.node === b.node &&
   a.label === b.label &&
   a.collapsed === b.collapsed &&
+  a.autoFit === b.autoFit &&
   a.descendantCount === b.descendantCount &&
   a.pos.x === b.pos.x && a.pos.y === b.pos.y &&
   a.pos.w === b.pos.w && a.pos.h === b.pos.h,
@@ -38,6 +39,8 @@ function Card({
   descendantCount,
   onToggle,
   onResize,
+  autoFit,
+  onAutoSize,
 }: {
   node: TreeNode
   pos: PositionedNode
@@ -46,14 +49,18 @@ function Card({
   descendantCount: number
   onToggle: () => void
   onResize?: (size: { w: number; h: number }) => void
+  /** 未手动调尺寸：卡片高度随内容自然增长，由 onAutoSize 回报布局 */
+  autoFit?: boolean
+  onAutoSize?: (h: number) => void
 }) {
-  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, addBlankChild, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor, setNodeAlign } = useAppStore(useShallow((s) => ({
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, addBlankChild, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor, setNodeAlign, adoptCandidateNode, rejectCandidateNode } = useAppStore(useShallow((s) => ({
     applyLines: s.applyLines, aiReason: s.aiReason, aiCheck: s.aiCheck, aiBusy: s.aiBusy,
     selectedId: s.selectedId, selectedIds: s.selectedIds, setSelectedId: s.setSelectedId,
     toggleSelected: s.toggleSelected, editingId: s.editingId, startEditing: s.startEditing,
     stopEditing: s.stopEditing, addingTo: s.addingTo, beginAdd: s.beginAdd, addBlankChild: s.addBlankChild,
     cancelAdd: s.cancelAdd, submitAdd: s.submitAdd, toggleTodoNode: s.toggleTodoNode,
     lines: s.lines, splitNodeToNewTree: s.splitNodeToNewTree, setColor: s.setColor, setNodeAlign: s.setNodeAlign,
+    adoptCandidateNode: s.adoptCandidateNode, rejectCandidateNode: s.rejectCandidateNode,
   })))
   const [menuOpen, setMenuOpen] = useState(false)
   const editing = editingId === node.id
@@ -69,6 +76,25 @@ function Card({
   const [liveSize, setLiveSize] = useState<{ w: number; h: number } | null>(null)
   const liveRef = useRef<{ w: number; h: number } | null>(null)
   const isAdding = addingTo?.anchorId === node.id
+  const autoHeight = !!autoFit && !liveSize
+  const autoSizeRef = useRef(onAutoSize)
+  autoSizeRef.current = onAutoSize
+
+  // 自动高度：内容变化/字体回流后把实测高度回报给画布，由布局重新排位
+  useLayoutEffect(() => {
+    if (!autoFit) return
+    const el = cardRef.current
+    if (!el) return
+    const report = () => {
+      const h = el.offsetHeight
+      if (h > 0) autoSizeRef.current?.(h)
+    }
+    report()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(report)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [autoFit, node])
 
   const startResize = (e: React.MouseEvent) => {
     if (!onResize) return
@@ -105,6 +131,7 @@ function Card({
   const f = node.flags
   const cls = [
     'card',
+    autoHeight ? 'card-auto' : '',
     node.depth < 0 ? 'card-root' : '',
     f.pending ? 'card-pending' : '',
     f.controllable ? 'card-controllable' : '',
@@ -136,7 +163,7 @@ function Card({
         left: pos.x,
         top: pos.y,
         width: liveSize?.w ?? pos.w,
-        height: liveSize?.h ?? pos.h,
+        height: autoHeight ? 'auto' : liveSize?.h ?? pos.h,
       }}
       data-node-id={node.id}
       onContextMenu={(e) => {
@@ -201,6 +228,13 @@ function Card({
           )
         })}
       </div>
+
+      {f.pending && (
+        <div className="card-cand-actions">
+          <button className="ok" onClick={(e) => { e.stopPropagation(); adoptCandidateNode(node.id) }}>✓ 采纳</button>
+          <button className="no" onClick={(e) => { e.stopPropagation(); rejectCandidateNode(node.id) }}>✕ 不采纳</button>
+        </div>
+      )}
 
       {node.children.length > 0 && (
         <button className="collapse-btn" onClick={onToggle} title={collapsed ? '展开' : '折叠'}>

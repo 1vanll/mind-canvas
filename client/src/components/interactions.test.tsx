@@ -83,6 +83,28 @@ describe('+ 直接新增空白子卡', () => {
   })
 })
 
+describe('AI 候选卡片上直接处理', () => {
+  it('点击卡片上的「采纳」→ 去掉 ❓ 并留 ✦', () => {
+    const node = findNodeByText('候选：被更高优先级事项挤出')
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '✓ 采纳' }))
+
+    const line = useAppStore.getState().lines.find((l) => l.includes('候选：被更高优先级事项挤出'))!
+    expect(line).not.toContain('❓')
+    expect(line).toContain('✦')
+  })
+
+  it('点击卡片上的「不采纳」→ 候选行消失', () => {
+    const node = findNodeByText('候选：被更高优先级事项挤出')
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '✕ 不采纳' }))
+
+    expect(useAppStore.getState().lines.some((l) => l.includes('候选：被更高优先级事项挤出'))).toBe(false)
+  })
+})
+
 describe('删除整子树', () => {
   it('确认后子树消失；取消不动', () => {
     const node = findNodeByText('「方案 B」') // 有子树

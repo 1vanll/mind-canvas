@@ -38,6 +38,8 @@ export default function Canvas() {
   const [cardSizes, setCardSizes] = useState<Record<string, { w: number; h: number }>>({})
   const sizesRef = useRef<Record<string, { w: number; h: number }>>({})
   sizesRef.current = cardSizes
+  // 未手动调尺寸的卡片：实测内容高度（按结点 id，随文件重建）
+  const [autoSizes, setAutoSizes] = useState<Record<string, number>>({})
   const [edgeLabelTarget, setEdgeLabelTarget] = useState<{ nodeId: string; anchor: { x: number; y: number } } | null>(null)
   const dragRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null)
   const dragBlockRef = useRef<number | null>(null)
@@ -55,9 +57,14 @@ export default function Canvas() {
   const persistSizes = (path: string, value: Record<string, { w: number; h: number }>) => {
     try { localStorage.setItem(sizesKey(path), JSON.stringify(value)) } catch { /* 忽略 */ }
   }
+  const reportAutoSize = (id: string, h: number) => {
+    const rounded = Math.max(1, Math.round(h))
+    setAutoSizes((prev) => (prev[id] === rounded ? prev : { ...prev, [id]: rounded }))
+  }
 
   // 切换文件：载入该文件的独立树位置与卡片尺寸
   useEffect(() => {
+    setAutoSizes({})
     if (!filePath) { setBlockOffsets({}); setCardSizes({}); return }
     try {
       const raw = localStorage.getItem(offsetsKey(filePath))
@@ -113,8 +120,15 @@ export default function Canvas() {
 
       const rootText = block.nodes.find((n) => n.id === block.roots[0])?.text ?? ''
       const items = visible.map((n) => {
-        const manual = cardSizes[`${cardSizeKey(rootText)}||${cardSizeKey(n.text)}`]
-        return { id: n.id, ...(manual ?? estimateSize(n)), key: `${cardSizeKey(rootText)}||${cardSizeKey(n.text)}` }
+        const key = `${cardSizeKey(rootText)}||${cardSizeKey(n.text)}`
+        const manual = cardSizes[key]
+        const estimate = estimateSize(n)
+        return {
+          id: n.id,
+          w: manual?.w ?? estimate.w,
+          h: manual?.h ?? autoSizes[n.id] ?? estimate.h,
+          key,
+        }
       })
       const edges: (EdgeSpec & { labelFrom: string })[] = []
       for (const n of visible) {
@@ -133,7 +147,7 @@ export default function Canvas() {
       const h = Math.max(...positions.map((p) => p.y + p.h), 100)
       return { block, visible, posMap, edges, positions, heading: heading?.text, w, h }
     })
-  }, [pr, dir, align, collapsed, cardSizes])
+  }, [pr, dir, align, collapsed, cardSizes, autoSizes])
 
   if (!pr) return null
   const totalH = blocksLayout.reduce((acc, b) => acc + b.h + 80, 40)
@@ -281,6 +295,8 @@ export default function Canvas() {
             {b.visible.map((n: TreeNode) => {
               const p = b.posMap[n.id]
               if (!p) return null
+              const rootText = b.block.nodes.find((x) => x.id === b.block.roots[0])?.text ?? ''
+              const sizeKey = `${cardSizeKey(rootText)}||${cardSizeKey(n.text)}`
               return (
                 <Card
                   key={n.id}
@@ -290,10 +306,10 @@ export default function Canvas() {
                   collapsed={collapsed.has(n.id)}
                   descendantCount={countDescendants(b.block.nodes, n.id)}
                   onToggle={() => toggleCollapse(n.id)}
+                  autoFit={!cardSizes[sizeKey]}
+                  onAutoSize={(h) => reportAutoSize(n.id, h)}
                   onResize={(size) => {
-                    const root = b.block.nodes.find((x) => x.id === b.block.roots[0])?.text ?? ''
-                    const key = `${cardSizeKey(root)}||${cardSizeKey(n.text)}`
-                    const next = { ...sizesRef.current, [key]: size }
+                    const next = { ...sizesRef.current, [sizeKey]: size }
                     sizesRef.current = next
                     setCardSizes(next)
                     if (filePath) persistSizes(filePath, next)
@@ -310,6 +326,7 @@ export default function Canvas() {
         onClick={() => {
           setBlockOffsets({})
           setCardSizes({})
+          setAutoSizes({})
           sizesRef.current = {}
           if (filePath) { persistOffsets(filePath, {}); persistSizes(filePath, {}) }
         }}
