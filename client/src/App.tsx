@@ -25,6 +25,7 @@ const ERROR_TEXT: Record<string, string> = {
   'ai:internal': '⚠ AI 调用失败——可重试；手动路径不受影响。',
   'ai:file-changed': '⚠ 等待 AI 期间已切换到其他文件——结果已丢弃，未写入任何文件。',
   'ai:stale': '⚠ AI 返回时原卡片已不存在（可能被编辑/删除）——结果已丢弃。',
+  'ai:write-failed': '⚠ AI 已完成，但写回原文件失败（文件被外部修改或网络异常）——请回到该文件重新触发。',
   'open-failed': '⚠ 打开文件失败（文件可能已删除或路径不可读）。',
 }
 

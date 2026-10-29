@@ -126,17 +126,18 @@ describe('aiCheck 流', () => {
     expect(node.annotations[0].text).toContain('第一行结论；第二行理由；→ 第三行证据')
   })
 
-  it('AI 返回前切换文件：结果丢弃，不写入新文件', async () => {
+  it('AI 返回前切换文件：结果写回原文件，不污染当前文件', async () => {
     let resolveAi!: (v: Response) => void
     const aiPromise = new Promise<Response>((r) => { resolveAi = r })
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes('/api/file?')) {
         const p = decodeURIComponent(url.split('path=')[1])
-        return jsonRes({ content: p === 'A.md' ? raw : '# B 文件\n', hash: 'h' })
+        return jsonRes({ content: p === 'A.md' ? raw : '# B 文件\n', hash: p === 'A.md' ? 'hA' : 'hB' })
       }
       if (url.includes('/api/ai')) return aiPromise
-      return jsonRes({ ok: true })
-    }))
+      return jsonRes({ ok: true, hash: 'hA2' })
+    })
+    vi.stubGlobal('fetch', fetchMock)
 
     await useAppStore.getState().openFile('A.md')
     const target = nodeOf('检查清单')
@@ -148,8 +149,15 @@ describe('aiCheck 流', () => {
 
     const s = useAppStore.getState()
     expect(s.filePath).toBe('B.md')
-    expect(s.lines.some((l) => l.includes('跨文件候选'))).toBe(false)
-    expect(s.error).toBe('ai:file-changed')
+    expect(s.lines.some((l) => l.includes('跨文件候选'))).toBe(false) // 当前文件不被污染
+    expect(s.error).toBeNull()
+
+    const put = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')!
+    expect(put).toBeTruthy()
+    const body = JSON.parse((put[1] as RequestInit).body as string)
+    expect(body.path).toBe('A.md')
+    expect(body.baseHash).toBe('hA')
+    expect(body.content).toContain('❓ 跨文件候选')
   })
 
   it('拒绝=清空暂存，不落盘', async () => {
