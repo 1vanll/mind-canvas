@@ -153,9 +153,7 @@ function Card({
         <button className="tool-btn del" title="删除整棵子树" onClick={() => setConfirmDel(true)}>✕</button>
       </div>
 
-      <div
-        className="card-text"
-        onClick={(e) => {
+      <div className="card-text" onClick={(e) => {
           if (e.ctrlKey || e.metaKey || e.shiftKey) {
             toggleSelected(node.id)
             return
@@ -165,7 +163,6 @@ function Card({
         onDoubleClick={() => startEditing(node.id)} // 双击才进入编辑
       >
         {f.pending && <span className="chip chip-ai">AI候选</span>}
-        {f.aiOrigin && <span className="chip chip-origin">✦</span>}
         {f.backref && <span className="chip chip-backref">↩</span>}
         {f.todo && <span className="chip chip-todo">★待续</span>}
         {editing ? (
@@ -179,7 +176,7 @@ function Card({
         )}
         {!editing && node.contLines.map((i) => (
           <div className="card-cont" key={i}>
-            <MarkdownText text={breakArrows(lines[i]?.replace(/^[\s│　]+/, '') ?? '')} />
+            <MarkdownText text={breakArrows((lines[i]?.replace(/^[\s│　]+/, '') ?? '').replace(/\s*✦\s*/g, ' '))} />
           </div>
         ))}
       </div>
@@ -190,7 +187,12 @@ function Card({
         </button>
       )}
       {f.controllable && !editing && <div className="controllable-tag">✓ 可控环节</div>}
-      {label && <div className="card-label">{label}</div>}
+      {label && (
+        <div className="card-label">
+          {f.aiOrigin && <span className="label-ai">✦</span>}
+          {label}
+        </div>
+      )}
       {!editing && onResize && (
         <div className="card-resize" title="拖动调整卡片宽高" onMouseDown={startResize} />
       )}

@@ -126,7 +126,7 @@ button.primary {
 
 .card {
   position: absolute; background: var(--card); border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 10px; padding: 11px 14px; line-height: 1.65; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  border-radius: 10px; padding: 11px 14px 7px; line-height: 1.65; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
   cursor: pointer; transition: box-shadow 0.15s;
   display: flex; flex-direction: column;
 }
@@ -170,8 +170,12 @@ button.primary {
 .chip-backref { background: rgba(52, 152, 219, 0.15); color: #9fd0f0; border: 1px solid rgba(52, 152, 219, 0.4); }
 .chip-todo { background: rgba(255, 159, 28, 0.14); color: var(--amber); border: 1px solid rgba(255, 159, 28, 0.5); }
 .card-label {
-  margin-top: auto; padding-top: 6px; text-align: center; color: var(--dim); font-size: 10.5px;
+  margin-top: auto; padding-top: 3px; line-height: 1.2; text-align: center; color: var(--dim); font-size: 10.5px;
   font-family: Consolas, 'Courier New', monospace; letter-spacing: 1px; opacity: 0.75;
+}
+.card-label .label-ai {
+  color: var(--amber); margin-right: 4px; opacity: 1;
+  font-size: 21px; line-height: 1; display: inline-block; vertical-align: middle;
 }
 .annotation-bubble {
   position: absolute; right: 20px; bottom: 4px; padding: 1px 7px;
