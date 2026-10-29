@@ -22,6 +22,9 @@ export default function Canvas() {
   const [blockOffsets, setBlockOffsets] = useState<Record<number, { x: number; y: number }>>({})
   const offsetsRef = useRef<Record<number, { x: number; y: number }>>({})
   offsetsRef.current = blockOffsets
+  const [cardSizes, setCardSizes] = useState<Record<string, { w: number; h: number }>>({})
+  const sizesRef = useRef<Record<string, { w: number; h: number }>>({})
+  sizesRef.current = cardSizes
   const dragRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null)
   const dragBlockRef = useRef<number | null>(null)
   const blockStartRef = useRef({ x: 0, y: 0 })
@@ -31,18 +34,28 @@ export default function Canvas() {
   const labels = useMemo(() => (pr ? nodeLabels(pr) : new Map<string, string>()), [pr])
 
   const offsetsKey = (path: string) => `td:blockOffsets:${path}`
+  const sizesKey = (path: string) => `td:cardSizes:${path}`
   const persistOffsets = (path: string, value: Record<number, { x: number; y: number }>) => {
     try { localStorage.setItem(offsetsKey(path), JSON.stringify(value)) } catch { /* 忽略 */ }
   }
+  const persistSizes = (path: string, value: Record<string, { w: number; h: number }>) => {
+    try { localStorage.setItem(sizesKey(path), JSON.stringify(value)) } catch { /* 忽略 */ }
+  }
 
-  // 切换文件：载入该文件的独立树位置
+  // 切换文件：载入该文件的独立树位置与卡片尺寸
   useEffect(() => {
-    if (!filePath) { setBlockOffsets({}); return }
+    if (!filePath) { setBlockOffsets({}); setCardSizes({}); return }
     try {
       const raw = localStorage.getItem(offsetsKey(filePath))
       setBlockOffsets(raw ? JSON.parse(raw) : {})
     } catch {
       setBlockOffsets({})
+    }
+    try {
+      const raw = localStorage.getItem(sizesKey(filePath))
+      setCardSizes(raw ? JSON.parse(raw) : {})
+    } catch {
+      setCardSizes({})
     }
   }, [filePath])
 
@@ -84,7 +97,11 @@ export default function Canvas() {
       for (const n of block.nodes) if (collapsed.has(n.id)) hideSubtree(n.id)
       const visible = block.nodes.filter((n) => !hidden.has(n.id))
 
-      const items = visible.map((n) => ({ id: n.id, ...estimateSize(n) }))
+      const rootText = block.nodes.find((n) => n.id === block.roots[0])?.text ?? ''
+      const items = visible.map((n) => {
+        const manual = cardSizes[`${rootText}||${n.text}`]
+        return { id: n.id, ...(manual ?? estimateSize(n)), key: `${rootText}||${n.text}` }
+      })
       const edges: (EdgeSpec & { labelFrom: string })[] = []
       for (const n of visible) {
         for (const c of n.children) {
@@ -102,7 +119,7 @@ export default function Canvas() {
       const h = Math.max(...positions.map((p) => p.y + p.h), 100)
       return { block, visible, posMap, edges, positions, heading: heading?.text, w, h }
     })
-  }, [pr, dir, align, collapsed])
+  }, [pr, dir, align, collapsed, cardSizes])
 
   if (!pr) return null
   const totalH = blocksLayout.reduce((acc, b) => acc + b.h + 80, 40)
@@ -169,7 +186,7 @@ export default function Canvas() {
       onMouseDown={(e) => {
         const target = e.target as HTMLElement
         // 输入/按钮/链接/弹窗内不启动拖动
-        if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu')) return
+        if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu, .card-resize')) return
         const card = target.closest('.card') as HTMLElement | null
         if (!card) {
           // 点空白画布：先让编辑框失焦保存，再退出编辑
@@ -247,6 +264,13 @@ export default function Canvas() {
                   collapsed={collapsed.has(n.id)}
                   descendantCount={countDescendants(b.block.nodes, n.id)}
                   onToggle={() => toggleCollapse(n.id)}
+                  onResize={(size) => {
+                    const key = `${b.block.nodes.find((x) => x.id === b.block.roots[0])?.text ?? ''}||${n.text}`
+                    const next = { ...sizesRef.current, [key]: size }
+                    sizesRef.current = next
+                    setCardSizes(next)
+                    if (filePath) persistSizes(filePath, next)
+                  }}
                 />
               )
             })}
@@ -258,11 +282,13 @@ export default function Canvas() {
         className="reset-pos-btn"
         onClick={() => {
           setBlockOffsets({})
-          if (filePath) persistOffsets(filePath, {})
+          setCardSizes({})
+          sizesRef.current = {}
+          if (filePath) { persistOffsets(filePath, {}); persistSizes(filePath, {}) }
         }}
-        title="把当前文件里所有被拖动的树恢复到自动布局位置"
+        title="把当前文件里所有拖动的树、手动调整的卡片尺寸恢复到自动布局"
       >
-        重置树位置
+        重置布局
       </button>
     </div>
   )

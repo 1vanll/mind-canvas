@@ -37,6 +37,7 @@ function Card({
   collapsed,
   descendantCount,
   onToggle,
+  onResize,
 }: {
   node: TreeNode
   pos: PositionedNode
@@ -44,6 +45,7 @@ function Card({
   collapsed: boolean
   descendantCount: number
   onToggle: () => void
+  onResize?: (size: { w: number; h: number }) => void
 }) {
   const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor } = useAppStore(useShallow((s) => ({
     applyLines: s.applyLines, aiReason: s.aiReason, aiCheck: s.aiCheck, aiBusy: s.aiBusy,
@@ -64,7 +66,34 @@ function Card({
   const [annotationsOpen, setAnnotationsOpen] = useState(false)
   const [reasonOpen, setReasonOpen] = useState(false)
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null)
+  const [liveSize, setLiveSize] = useState<{ w: number; h: number } | null>(null)
+  const liveRef = useRef<{ w: number; h: number } | null>(null)
   const isAdding = addingTo?.anchorId === node.id
+
+  const startResize = (e: React.MouseEvent) => {
+    if (!onResize) return
+    e.preventDefault()
+    e.stopPropagation()
+    const start = { x: e.clientX, y: e.clientY, w: pos.w, h: pos.h }
+    const move = (ev: MouseEvent) => {
+      const size = {
+        w: Math.max(180, Math.round(start.w + ev.clientX - start.x)),
+        h: Math.max(60, Math.round(start.h + ev.clientY - start.y)),
+      }
+      liveRef.current = size
+      setLiveSize(size)
+    }
+    const up = () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      const size = liveRef.current
+      liveRef.current = null
+      setLiveSize(null)
+      if (size) onResize(size)
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
 
   useEffect(() => {
     if (!ctx) return
@@ -97,7 +126,12 @@ function Card({
     <div
       ref={cardRef}
       className={cls}
-      style={{ left: pos.x, top: pos.y, width: pos.w, minHeight: pos.h }}
+      style={{
+        left: pos.x,
+        top: pos.y,
+        width: liveSize?.w ?? pos.w,
+        height: liveSize?.h ?? pos.h,
+      }}
       data-node-id={node.id}
       onContextMenu={(e) => {
         e.preventDefault()
@@ -157,6 +191,9 @@ function Card({
       )}
       {f.controllable && !editing && <div className="controllable-tag">✓ 可控环节</div>}
       {label && <div className="card-label">{label}</div>}
+      {!editing && onResize && (
+        <div className="card-resize" title="拖动调整卡片宽高" onMouseDown={startResize} />
+      )}
       {node.annotations.length > 0 && (
         <button
           className="annotation-bubble"

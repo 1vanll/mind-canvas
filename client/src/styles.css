@@ -141,7 +141,7 @@ button.primary {
 .card-warn { border-color: rgba(255, 159, 28, 0.6); }
 .card-red { border-color: #e74c3c !important; box-shadow: 0 0 14px rgba(231, 76, 60, 0.3); }
 .card-blue { border-color: #3498db !important; box-shadow: 0 0 14px rgba(52, 152, 219, 0.3); }
-.card .card-text { white-space: pre-line; word-break: break-word; color: #b0b6c2; font-size: 13px; letter-spacing: 0.1px; }
+.card .card-text { flex: 1; min-height: 0; overflow-y: auto; white-space: pre-line; word-break: break-word; color: #b0b6c2; font-size: 13px; letter-spacing: 0.1px; }
 .card .card-text strong { color: #ffffff; font-weight: 650; }
 .card .card-text em { color: #e8d5ff; }
 .card .card-text u { text-decoration-color: var(--amber); text-underline-offset: 2px; }
@@ -174,11 +174,17 @@ button.primary {
   font-family: Consolas, 'Courier New', monospace; letter-spacing: 1px; opacity: 0.75;
 }
 .annotation-bubble {
-  position: absolute; right: 8px; bottom: 4px; padding: 1px 7px;
+  position: absolute; right: 20px; bottom: 4px; padding: 1px 7px;
   font-size: 10.5px; border-radius: 10px; color: #cfa8e3;
   border-color: rgba(155, 89, 182, 0.45); background: rgba(155, 89, 182, 0.12);
 }
 .annotation-bubble:hover { border-color: rgba(155, 89, 182, 0.9); }
+.card-resize {
+  position: absolute; right: 3px; bottom: 3px; width: 13px; height: 13px;
+  cursor: nwse-resize; opacity: 0; transition: opacity 0.15s;
+  background: linear-gradient(135deg, transparent 42%, rgba(255, 255, 255, 0.35) 43%, rgba(255, 255, 255, 0.35) 55%, transparent 56%);
+}
+.card:hover .card-resize { opacity: 1; }
 .annotation-modal { width: 440px; }
 .annotation-item {
   border: 1px solid rgba(155, 89, 182, 0.3); border-radius: 9px; padding: 9px 11px;
