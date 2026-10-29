@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 分叉输入：可关闭、Shift+Enter 多行
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react'
 import Card from './Card'
 import { useAppStore } from '../store'
 import { parseMd } from '../lib/tree'
@@ -28,11 +28,15 @@ function cardNode() {
   return useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.text === '卡片')!
 }
 
+function openAdd() {
+  const node = cardNode()
+  act(() => useAppStore.getState().beginAdd('child', node.id))
+}
+
 describe('创建分叉输入框', () => {
   it('点击外部可关闭', () => {
     render(<Card node={cardNode()} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: '+' }))
-    fireEvent.click(screen.getByText('✍ 自己写一行'))
+    openAdd()
     expect(screen.getByPlaceholderText(/按你的体例/)).toBeTruthy()
 
     fireEvent.mouseDown(document.body)
@@ -41,8 +45,7 @@ describe('创建分叉输入框', () => {
 
   it('多行输入：首行进主行，其余行成为续行', async () => {
     render(<Card node={cardNode()} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: '+' }))
-    fireEvent.click(screen.getByText('✍ 自己写一行'))
+    openAdd()
     const input = screen.getByPlaceholderText(/按你的体例/)
     fireEvent.change(input, { target: { value: '第一行\n第二行' } })
     fireEvent.keyDown(input, { key: 'Enter' })
@@ -57,8 +60,7 @@ describe('创建分叉输入框', () => {
 
   it('Shift+Enter 不提交（保留给换行）', () => {
     render(<Card node={cardNode()} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: '+' }))
-    fireEvent.click(screen.getByText('✍ 自己写一行'))
+    openAdd()
     const input = screen.getByPlaceholderText(/按你的体例/)
     fireEvent.change(input, { target: { value: '第一行' } })
     const before = useAppStore.getState().lines.length

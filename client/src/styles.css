@@ -254,12 +254,19 @@ button.primary {
 
 /* ===== 卡片交互 ===== */
 .card .plus-btn {
-  position: absolute; right: -13px; top: 50%; transform: translateY(-50%);
+  position: absolute; left: 50%; bottom: -11px; transform: translateX(-50%);
   width: 22px; height: 22px; padding: 0; border-radius: 50%;
   background: var(--amber); color: #12141a; font-weight: 800; font-size: 15px; line-height: 1;
   box-shadow: 0 0 12px rgba(255, 159, 28, 0.7); display: none; align-items: center; justify-content: center;
 }
-.card:hover .plus-btn, .card .plus-btn:focus { display: flex; }
+.card .ai-btn {
+  position: absolute; right: -13px; top: 50%; transform: translateY(-50%);
+  width: 22px; height: 22px; padding: 0; border-radius: 50%;
+  background: var(--purple); color: #fff; font-weight: 700; font-size: 13px; line-height: 1;
+  box-shadow: 0 0 12px rgba(155, 89, 182, 0.7); display: none; align-items: center; justify-content: center;
+}
+.card:hover .plus-btn, .card .plus-btn:focus,
+.card:hover .ai-btn, .card .ai-btn:focus { display: flex; }
 .card .card-tools { position: absolute; top: 4px; right: 6px; display: none; gap: 4px; }
 .card:hover .card-tools { display: flex; }
 .tool-btn { padding: 0 6px; font-size: 11px; border-radius: 6px; }

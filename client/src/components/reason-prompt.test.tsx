@@ -36,8 +36,8 @@ describe('AI 推理主动提问', () => {
     const node = useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.text === '卡片')!
     render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
 
-    fireEvent.click(screen.getByRole('button', { name: '+' }))
-    fireEvent.click(screen.getByText('✚ AI · 进一步推理'))
+    fireEvent.click(screen.getByRole('button', { name: '✦ AI' }))
+    fireEvent.click(screen.getByText('✚ 进一步推理'))
     expect(screen.getByText('AI 进一步推理')).toBeTruthy()
 
     const input = screen.getByPlaceholderText(/你想让 AI 往哪个方向推理/)

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// 卡片交互：+菜单 → 自己写一行（分叉选择+体例输入+回车）；删除整子树确认；点击编辑保留行尾标记
+// 卡片交互：+ 直接加空白子卡；✦ 打开 AI 菜单；删除整子树确认；点击编辑保留行尾标记
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import Card from './Card'
 import { useAppStore } from '../store'
 import { parseMd } from '../lib/tree'
@@ -29,14 +29,28 @@ function findNodeByText(part: string) {
   return pr.blocks[0].nodes.find((n) => n.text.includes(part))!
 }
 
-describe('+菜单 → 自己写一行', () => {
-  it('选分叉类型+输入+回车：插入 ↓标注行 与子行，置 dirty 并自动保存', () => {
+describe('+ 直接新增空白子卡', () => {
+  it('点击 + 立即新增一张空白子卡并选中', () => {
+    const node = findNodeByText('「新功能上线计划」')
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+    const before = node.children.length
+
+    fireEvent.click(screen.getByRole('button', { name: '+' }))
+
+    const s = useAppStore.getState()
+    const parent = s.pr!.blocks[0].nodes.find((n) => n.id === node.id)!
+    expect(parent.children.length).toBe(before + 1)
+    const created = s.pr!.blocks[0].nodes.find((n) => n.id === parent.children[parent.children.length - 1])!
+    expect(s.selectedId).toBe(created.id)
+    expect(s.pr!.blocks[0].nodes.filter((n) => n.text.trim() === '' || n.text.trim() === ' ').length).toBeGreaterThan(0)
+  })
+
+  it('键盘 Tab 仍可打开输入框，选择分叉类型后插入 ↓ 标注行', () => {
     const node = findNodeByText('「新功能上线计划」')
     useAppStore.getState().setSelectedId(node.id)
     render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+    act(() => useAppStore.getState().beginAdd('child', node.id))
 
-    fireEvent.click(screen.getByRole('button', { name: '+' }))
-    fireEvent.click(screen.getByText('✍ 自己写一行'))
     fireEvent.click(screen.getByText('分类讨论'))
     const input = screen.getByPlaceholderText(/按你的体例/)
     fireEvent.change(input, { target: { value: '新分支思考' } })
@@ -48,32 +62,24 @@ describe('+菜单 → 自己写一行', () => {
     expect(s.lines.some((l) => l.includes('新分支思考'))).toBe(true)
   })
 
-  it('未预选卡片时点 + → 自己写一行：仍在被点击卡片上打开输入并写入', () => {
-    const node = findNodeByText('「新功能上线计划」')
-    useAppStore.setState({ selectedId: null })
-    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: '+' }))
-    fireEvent.click(screen.getByText('✍ 自己写一行'))
-    const input = screen.getByPlaceholderText(/按你的体例/)
-    fireEvent.change(input, { target: { value: '未预选子卡' } })
-    fireEvent.keyDown(input, { key: 'Enter' })
-
-    const s = useAppStore.getState()
-    const created = s.pr!.blocks[0].nodes.find((n) => n.text.includes('未预选子卡'))!
-    expect(created.parent).toBe(node.id)
-  })
-
-  it('Esc 取消：行不变', () => {
+  it('输入框 Esc 取消：行不变', () => {
     const node = findNodeByText('「新功能上线计划」')
     useAppStore.getState().setSelectedId(node.id)
     const before = useAppStore.getState().lines.length
     render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: '+' }))
-    fireEvent.click(screen.getByText('✍ 自己写一行'))
+    act(() => useAppStore.getState().beginAdd('child', node.id))
     const input = screen.getByPlaceholderText(/按你的体例/)
     fireEvent.change(input, { target: { value: 'X' } })
     fireEvent.keyDown(input, { key: 'Escape' })
     expect(useAppStore.getState().lines.length).toBe(before)
+  })
+
+  it('✦ AI 按钮打开 AI 菜单（推理/检验）', () => {
+    const node = findNodeByText('「新功能上线计划」')
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: '✦ AI' }))
+    expect(screen.getByText('✚ 进一步推理')).toBeTruthy()
+    expect(screen.getByText('🔍 检验此卡片')).toBeTruthy()
   })
 })
 

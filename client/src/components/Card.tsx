@@ -47,11 +47,11 @@ function Card({
   onToggle: () => void
   onResize?: (size: { w: number; h: number }) => void
 }) {
-  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor, setNodeAlign } = useAppStore(useShallow((s) => ({
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, addBlankChild, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor, setNodeAlign } = useAppStore(useShallow((s) => ({
     applyLines: s.applyLines, aiReason: s.aiReason, aiCheck: s.aiCheck, aiBusy: s.aiBusy,
     selectedId: s.selectedId, selectedIds: s.selectedIds, setSelectedId: s.setSelectedId,
     toggleSelected: s.toggleSelected, editingId: s.editingId, startEditing: s.startEditing,
-    stopEditing: s.stopEditing, addingTo: s.addingTo, beginAdd: s.beginAdd,
+    stopEditing: s.stopEditing, addingTo: s.addingTo, beginAdd: s.beginAdd, addBlankChild: s.addBlankChild,
     cancelAdd: s.cancelAdd, submitAdd: s.submitAdd, toggleTodoNode: s.toggleTodoNode,
     lines: s.lines, splitNodeToNewTree: s.splitNodeToNewTree, setColor: s.setColor, setNodeAlign: s.setNodeAlign,
   })))
@@ -232,10 +232,10 @@ function Card({
         </button>
       )}
 
-      <button className="plus-btn" aria-label="+" onClick={() => setMenuOpen((v) => !v)}>+</button>
+      <button className="plus-btn" aria-label="+" title="新增子卡片" onClick={() => { setMenuOpen(false); addBlankChild(node.id) }}>+</button>
+      <button className="ai-btn" aria-label="✦ AI" title="AI 思考" onClick={() => setMenuOpen((v) => !v)}>✦</button>
       {menuOpen && !isAdding && (
         <PlusMenu
-          onManual={() => { setMenuOpen(false); beginAdd('child', node.id) }}
           onReason={() => { setMenuOpen(false); setReasonOpen(true) }}
           onCheck={() => { setMenuOpen(false); void aiCheck(node.id) }}
           onClose={() => setMenuOpen(false)}

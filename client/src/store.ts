@@ -87,6 +87,7 @@ interface AppState {
   selectParent(): void
   selectSibling(delta: number): void
   beginAdd(mode: AddMode, anchorId?: string): void
+  addBlankChild(nodeId: string): void
   cancelAdd(): void
   submitAdd(text: string, fork?: import('./lib/lineOps').ForkType): void
   toggleTodoNode(id: string): void
@@ -390,6 +391,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     const id = anchorId ?? get().selectedId
     if (!id || !pr || !getNode(pr, id)) return
     set({ addingTo: { anchorId: id, mode }, selectedId: id })
+  },
+
+  /** 直接新增一张空白子卡（不弹输入框）；关系标签之后双击箭头设置 */
+  addBlankChild(nodeId) {
+    const { pr } = get()
+    if (!pr || !getNode(pr, nodeId)) return
+    get().applyLines((l, p) => insertChild(l, p, nodeId, ''), { autosave: true })
+    const nextPr = get().pr!
+    const parent = getNode(nextPr, nodeId)
+    const createdId = parent?.children[parent.children.length - 1]
+    if (createdId) set({ selectedId: createdId, selectedIds: [createdId], focusRequest: get().focusRequest + 1 })
   },
   cancelAdd() { set({ addingTo: null }); focusCanvas() },
   submitAdd(text, fork) {

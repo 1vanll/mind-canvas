@@ -1,16 +1,14 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 
-// 「+」菜单：✍自己写一行 / ✚AI进一步推理 / 🔍AI检验此卡片（三者同入口）
+// AI 思考菜单：进一步推理 / 检验此卡片
 export default function PlusMenu({
-  onManual,
   onReason,
   onCheck,
   onClose,
   aiBusy,
   anchor,
 }: {
-  onManual: () => void
   onReason: () => void
   onCheck: () => void
   onClose: () => void
@@ -31,18 +29,14 @@ export default function PlusMenu({
 
   return createPortal(
     <div className="popover-card" role="menu" ref={ref} style={{ left, top }}>
-      <div className="p-title">＋ 添加分叉</div>
-      <button className="p-item manual" onClick={onManual}>
-        <b>✍ 自己写一行</b>
-        <span>按体例输入（↓/→/【】），回车提交</span>
-      </button>
+      <div className="p-title">✦ AI 思考</div>
       <button className="p-item" disabled={aiBusy} onClick={onReason}>
-        <b>✚ AI · 进一步推理</b>
-        <span>{aiBusy ? 'AI 思考中…' : '分叉三式从此卡片往下推（context=全树+方法论）'}</span>
+        <b>✚ 进一步推理</b>
+        <span>{aiBusy ? 'AI 思考中…' : '从此卡片往下推演，产出候选'}</span>
       </button>
       <button className="p-item" disabled={aiBusy} onClick={onCheck}>
-        <b>🔍 AI · 检验此卡片</b>
-        <span>Step4 审查 + 反证法</span>
+        <b>🔍 检验此卡片</b>
+        <span>Step4 审查 + 反证法，结果作为附注</span>
       </button>
     </div>,
     document.body,
