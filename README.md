@@ -18,9 +18,12 @@ copy config.example.json config.json   # macOS: cp
 #   编辑 config.json 的 vaultRoot 指向你的 vault：
 #   Windows: "C:\\path\\to\\your\\vault"
 #   macOS:   "/path/to/your/vault"
+#   可选：workspaceDir 指定侧栏显示/新建默认目录（相对 vault 根，缺省 MindCanvas/workspace）
 npm run dev
 # 浏览器打开 http://localhost:5173
 ```
+
+`workspaceDir` 可选：决定侧栏显示范围与「＋ 新建」的默认目录，须为 vault 内相对子目录（不能是绝对路径或含 `..`），留空报错、删除该字段则用默认值；多设备可各配各的。
 
 依赖：Node ≥ 20；AI 功能需本机已安装并登录 **claude CLI**（未登录时 AI 按钮降级提示，手动思考不受影响）。
 
