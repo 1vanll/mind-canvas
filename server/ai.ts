@@ -3,11 +3,12 @@
 
 import { Router } from 'express'
 import { spawn } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
 import type { AppConfig } from './config'
+import { withFileLocks, writeFileAtomic } from './fsSafe'
 
 export type AiAction = 'reason' | 'check' | 'archive' | 'structure'
 
@@ -155,6 +156,8 @@ export async function runClaude(
 
     let out = ''
     let errOut = ''
+    const outDecoder = new TextDecoder('utf-8')
+    const errDecoder = new TextDecoder('utf-8')
     let settled = false
     const fail = (code: string) => {
       if (settled) return
@@ -184,14 +187,16 @@ export async function runClaude(
 
     child.on?.('error', (err: NodeJS.ErrnoException) => fail(err?.code === 'ENOENT' ? 'cli-missing' : 'cli-missing'))
     child.stdout?.on('data', (d: Buffer) => {
-      const s = d.toString('utf8')
+      const s = outDecoder.decode(d, { stream: true })
       out += s
       onToken?.(s)
     })
-    child.stderr?.on('data', (d: Buffer) => { errOut += d.toString('utf8') })
+    child.stderr?.on('data', (d: Buffer) => { errOut += errDecoder.decode(d, { stream: true }) })
     // stdin 的 error 必须监听：CLI 提前退出时写大 prompt 会触发未捕获异常，拖垮整个服务
     child.stdin?.on?.('error', () => { /* 忽略，由 close/error 分支归类 */ })
     child.on?.('close', (code?: number) => {
+      out += outDecoder.decode()
+      errOut += errDecoder.decode()
       if (!out.trim() && code !== 0 && /not found|不是内部或外部命令|no such file|command not found/i.test(errOut)) {
         fail('cli-missing')
         return
@@ -229,6 +234,8 @@ export function runClaudeStreamJson(
     let deltaText = ''
     let finalText = ''
     let errOut = ''
+    const outDecoder = new TextDecoder('utf-8')
+    const errDecoder = new TextDecoder('utf-8')
     let settled = false
 
     const fail = (code: string) => {
@@ -272,7 +279,7 @@ export function runClaudeStreamJson(
 
     child.on?.('error', () => fail('cli-missing'))
     child.stdout?.on('data', (d: Buffer) => {
-      lineBuf += d.toString('utf8')
+      lineBuf += outDecoder.decode(d, { stream: true })
       let idx: number
       while ((idx = lineBuf.indexOf('\n')) >= 0) {
         const line = lineBuf.slice(0, idx)
@@ -280,9 +287,11 @@ export function runClaudeStreamJson(
         handleLine(line)
       }
     })
-    child.stderr?.on('data', (d: Buffer) => { errOut += d.toString('utf8') })
+    child.stderr?.on('data', (d: Buffer) => { errOut += errDecoder.decode(d, { stream: true }) })
     child.stdin?.on?.('error', () => { /* 忽略 */ })
     child.on?.('close', (code?: number) => {
+      lineBuf += outDecoder.decode()
+      errOut += errDecoder.decode()
       if (lineBuf.trim()) handleLine(lineBuf)
       if (!deltaText && !finalText && code !== 0 && /not found|不是内部或外部命令|no such file|command not found/i.test(errOut)) {
         fail('cli-missing')
@@ -398,16 +407,24 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
         res.status(400).json({ ok: false, error: 'caseMd 为空' })
         return
       }
+      if (typeof baseHash !== 'string') {
+        res.status(400).json({ ok: false, error: '缺少 baseHash' })
+        return
+      }
       const abs = join(config.vaultRoot, CASES_REL)
-      const disk = await readFile(abs, 'utf8')
-      if (typeof baseHash === 'string' && sha(disk) !== baseHash) {
+      const result = await withFileLocks([abs], async () => {
+        const disk = await readFile(abs, 'utf8')
+        if (sha(disk) !== baseHash) return { conflict: true as const }
+        const fixed = renumberCase(caseMd.trim(), disk)
+        const next = (disk.endsWith('\n') ? disk : disk + '\n') + '\n' + fixed + '\n'
+        await writeFileAtomic(abs, next)
+        return { conflict: false as const, hash: sha(next) }
+      })
+      if (result.conflict) {
         res.status(409).json({ ok: false, error: 'conflict' })
         return
       }
-      const fixed = renumberCase(caseMd.trim(), disk)
-      const next = (disk.endsWith('\n') ? disk : disk + '\n') + '\n' + fixed + '\n'
-      await writeFile(abs, next, 'utf8')
-      res.json({ ok: true, hash: sha(next) })
+      res.json({ ok: true, hash: result.hash })
     } catch (e) {
       console.error('[archive] 内部错误:', e)
       res.status(500).json({ ok: false, error: 'internal' })

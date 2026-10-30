@@ -1,8 +1,9 @@
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { createHash } from 'node:crypto'
-import { readdir, readFile, writeFile, mkdir, rename } from 'node:fs/promises'
-import { resolve, relative, join, dirname } from 'node:path'
+import { readdir, readFile, writeFile, mkdir, rename, realpath } from 'node:fs/promises'
+import { resolve, relative, join, dirname, basename, isAbsolute } from 'node:path'
 import type { AppConfig } from './config'
+import { withFileLocks, writeFileAtomic } from './fsSafe'
 
 // 文件 API：限定 vaultRoot 内的 .md；写入前哈希校验（防 同步盘/其他编辑器/另一台机并发覆盖）
 // 路径统一用 / 分隔的相对路径（URL 友好，双平台一致）
@@ -13,12 +14,40 @@ function sha256(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
 }
 
-/** 相对路径 → 绝对路径；越界返回 null（守卫：resolve 后必须仍在 vaultRoot 内） */
+/** 相对路径 → 绝对路径；越界/Windows 非法名返回 null（守卫：resolve 后必须仍在 vaultRoot 内） */
 function safePath(vaultRoot: string, rel: string): string | null {
   const abs = resolve(vaultRoot, rel)
   const relChecked = relative(vaultRoot, abs)
   if (!relChecked || relChecked.startsWith('..') || resolve(relChecked) === relChecked) return null
+  const bad = rel.split('/').some((s) =>
+    !s || s.includes(':') || /[. ]$/.test(s) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(s))
+  if (bad) return null
   return abs
+}
+
+/** 解析 symlink/junction 后再确认仍在 vaultRoot 内（不存在的尾部按最近存在祖先解析） */
+async function realPathInside(vaultRoot: string, abs: string): Promise<boolean> {
+  try {
+    const rootReal = await realpath(vaultRoot)
+    let probe = abs
+    const tail: string[] = []
+    for (;;) {
+      try {
+        const real = await realpath(probe)
+        const full = tail.length ? join(real, ...tail.reverse()) : real
+        const checked = relative(rootReal, full)
+        return !!checked && !checked.startsWith('..') && !isAbsolute(checked)
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return false
+        const parent = dirname(probe)
+        if (parent === probe) return false
+        tail.push(basename(probe))
+        probe = parent
+      }
+    }
+  } catch {
+    return false
+  }
 }
 
 async function listMdFiles(root: string, base = ''): Promise<string[]> {
@@ -29,7 +58,7 @@ async function listMdFiles(root: string, base = ''): Promise<string[]> {
     if (e.isDirectory()) {
       if (SKIP_DIRS.has(e.name)) continue
       out.push(...(await listMdFiles(join(root, e.name), rel)))
-    } else if (e.isFile() && e.name.endsWith('.md')) {
+    } else if (e.isFile() && e.name.toLowerCase().endsWith('.md')) {
       out.push(rel)
     }
   }
@@ -58,7 +87,7 @@ export function createFilesRouter(config: AppConfig): Router {
 
   const guard = (req: Request, res: Response): string | null => {
     const rel = (req.query.path as string) ?? (req.body?.path as string) ?? ''
-    if (!rel.endsWith('.md')) {
+    if (!rel.toLowerCase().endsWith('.md')) {
       res.status(400).json({ error: '仅支持 .md 文件' })
       return null
     }
@@ -82,6 +111,10 @@ export function createFilesRouter(config: AppConfig): Router {
     try {
       const abs = guard(req, res)
       if (!abs) return
+      if (!(await realPathInside(vaultRoot, abs))) {
+        res.status(400).json({ error: '路径越界' })
+        return
+      }
       const content = await readFile(abs, 'utf8')
       res.json({ content, hash: sha256(content) })
     } catch (e) {
@@ -93,17 +126,25 @@ export function createFilesRouter(config: AppConfig): Router {
     try {
       const abs = guard(req, res)
       if (!abs) return
+      if (!(await realPathInside(vaultRoot, abs))) {
+        res.status(400).json({ error: '路径越界' })
+        return
+      }
       const { content, baseHash } = req.body as { content?: string; baseHash?: string }
       if (typeof content !== 'string' || typeof baseHash !== 'string') {
         res.status(400).json({ error: '缺少 content/baseHash' })
         return
       }
-      const disk = await readFile(abs, 'utf8')
-      if (sha256(disk) !== baseHash) {
-        res.status(409).json({ error: 'conflict', hash: sha256(disk) })
+      const disk = await withFileLocks([abs], async () => {
+        const current = await readFile(abs, 'utf8')
+        if (sha256(current) !== baseHash) return { conflict: true as const, hash: sha256(current) }
+        await writeFileAtomic(abs, content)
+        return { conflict: false as const }
+      })
+      if (disk.conflict) {
+        res.status(409).json({ error: 'conflict', hash: disk.hash })
         return
       }
-      await writeFile(abs, content, 'utf8')
       res.json({ ok: true, hash: sha256(content) })
     } catch (e) {
       next(e)
@@ -133,18 +174,31 @@ export function createFilesRouter(config: AppConfig): Router {
         res.status(400).json({ error: '路径越界' })
         return
       }
-      const exists = await readFile(abs, 'utf8').then(
-        () => true,
-        () => false,
-      )
-      if (exists) {
+      if (!(await realPathInside(vaultRoot, abs))) {
+        res.status(400).json({ error: '路径越界' })
+        return
+      }
+      const stem = rel.split('/').pop()!.replace(/\.md$/, '')
+      const content = newFileTemplate((rawTitle ?? '').trim() || stem)
+      const created = await withFileLocks([abs], async () => {
+        const exists = await readFile(abs, 'utf8').then(
+          () => true,
+          () => false,
+        )
+        if (exists) return false
+        await mkdir(dirname(abs), { recursive: true })
+        try {
+          await writeFile(abs, content, { encoding: 'utf8', flag: 'wx' })
+          return true
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false
+          throw e
+        }
+      })
+      if (!created) {
         res.status(409).json({ error: '文件已存在' })
         return
       }
-      await mkdir(dirname(abs), { recursive: true })
-      const stem = rel.split('/').pop()!.replace(/\.md$/, '')
-      const content = newFileTemplate((rawTitle ?? '').trim() || stem)
-      await writeFile(abs, content, 'utf8')
       res.json({ ok: true, path: rel, hash: sha256(content) })
     } catch (e) {
       next(e)
@@ -160,6 +214,10 @@ export function createFilesRouter(config: AppConfig): Router {
       }
       const abs = safePath(vaultRoot, rel)
       if (!abs) {
+        res.status(400).json({ error: '路径越界' })
+        return
+      }
+      if (!(await realPathInside(vaultRoot, abs))) {
         res.status(400).json({ error: '路径越界' })
         return
       }
@@ -184,16 +242,26 @@ export function createFilesRouter(config: AppConfig): Router {
         return
       }
       const targetAbs = safePath(vaultRoot, targetRel)
-      if (!targetAbs) {
+      if (!targetAbs || !(await realPathInside(vaultRoot, targetAbs))) {
         res.status(400).json({ error: '路径越界' })
         return
       }
-      const exists = await readFile(targetAbs, 'utf8').then(() => true, () => false)
-      if (exists) {
+      const moved = await withFileLocks([abs, targetAbs], async () => {
+        const sourceOk = await readFile(abs, 'utf8').then(() => true, () => false)
+        if (!sourceOk) return 'missing'
+        const exists = await readFile(targetAbs, 'utf8').then(() => true, () => false)
+        if (exists) return 'exists'
+        await rename(abs, targetAbs)
+        return 'ok'
+      })
+      if (moved === 'missing') {
+        res.status(404).json({ error: '文件不存在' })
+        return
+      }
+      if (moved === 'exists') {
         res.status(409).json({ error: '同名文件已存在' })
         return
       }
-      await rename(abs, targetAbs)
       res.json({ ok: true, path: targetRel })
     } catch (e) {
       next(e)

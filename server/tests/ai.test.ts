@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { EventEmitter } from 'node:events'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -147,6 +148,25 @@ describe('runClaude（注入 fakeSpawn）', () => {
     expect(captured?.opts.cwd).toBe(tmpdir())
   })
 
+  it('stdout 多字节 UTF-8 被分块读取时不产生替换字符', async () => {
+    const payload = Buffer.from('你好世界', 'utf8')
+    const fakeSpawn = (() => {
+      const ee = new EventEmitter() as any
+      ee.stdout = new EventEmitter()
+      ee.stderr = new EventEmitter()
+      ee.stdin = { write() {}, end() {}, on() {} }
+      setTimeout(() => {
+        ee.stdout.emit('data', payload.subarray(0, 4)) // 在“好”的字节中间切开
+        ee.stdout.emit('data', payload.subarray(4))
+        ee.emit('close', 0)
+      }, 1)
+      return () => ee
+    })() as unknown as () => any
+    const out = await runClaude('p', { vaultRoot: '', workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 1, claudeModel: '' }, fakeSpawn)
+    expect(out).toBe('你好世界')
+    expect(out).not.toContain('�')
+  })
+
   it('超时 → timeout', async () => {
     const fakeSpawn = (() => {
       const ee = new EventEmitter() as any
@@ -278,7 +298,7 @@ describe('POST /api/archive', () => {
     const caseMd = '### #案例3：测试归档（演示：转写）\n\n```shell\n#案例3：测试归档（演示：转写）\nA\n↓\nB\n```\n'
     const res = await fetch(`${base}:${port}/api/archive`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ caseMd }),
+      body: JSON.stringify({ caseMd, baseHash: createHash('sha256').update(diskBefore).digest('hex') }),
     })
     expect(res.status).toBe(200)
     const disk = readFileSync(join(vault, casesRel), 'utf8')

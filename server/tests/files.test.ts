@@ -91,6 +91,16 @@ describe('PUT /api/file', () => {
     expect(res.status).toBe(409)
     expect(readFileSync(abs(), 'utf8')).toBe(disk) // 未落盘
   })
+  it('并发同 baseHash：只允许一个写入，另一个 409', async () => {
+    const g = await fetch(`${base}:${port}/api/file?path=${encodeURIComponent(rel)}`).then((r) => r.json())
+    const put = (content: string) => fetch(`${base}:${port}/api/file`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: rel, content, baseHash: g.hash }),
+    })
+    const [a, b] = await Promise.all([put('# A\n'), put('# B\n')])
+    expect([a.status, b.status].sort()).toEqual([200, 409])
+    expect(['# A\n', '# B\n']).toContain(readFileSync(abs(), 'utf8'))
+  })
 })
 
 describe('POST /api/file/new', () => {
