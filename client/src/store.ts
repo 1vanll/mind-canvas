@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
 import { WORKSPACE_DIR } from './lib/workspace'
-import { insertCandidates, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
+import { insertCandidates, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblingsWithInfo, splitNodeToNewBlock, mergeNodeToBlockWithInfo, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -615,14 +615,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     const node = pr && getNode(pr, nodeId)
     if (!node) return
     const blockIndex = node.blockIndex
-    const text = node.text
+    let movedLine: number | undefined
     try {
-      get().applyLines((l, p) => absorbSiblings(l, p, nodeId), { autosave: true })
+      get().applyLines((l, p) => {
+        const res = absorbSiblingsWithInfo(l, p, nodeId)
+        movedLine = res.lineIndex
+        return res.lines
+      }, { autosave: true })
     } catch (e) {
       set({ error: `move:${(e as Error).message}` })
       return
     }
-    const moved = get().pr?.blocks.find((b) => b.blockIndex === blockIndex)?.nodes.find((n) => n.text === text)
+    const moved = movedLine !== undefined ? getNode(get().pr!, `${blockIndex}:${movedLine}`) : undefined
     if (moved) set({ selectedId: moved.id, selectedIds: [moved.id], focusRequest: get().focusRequest + 1 })
   },
 
@@ -650,14 +654,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     const target = pr && getNode(pr, targetId)
     if (!node || !target) return
     const targetBlock = target.blockIndex
-    const text = node.text
+    let movedLine: number | undefined
     try {
-      get().applyLines((l, p) => mergeNodeToBlock(l, p, nodeId, targetId, mode), { autosave: true })
+      get().applyLines((l, p) => {
+        const res = mergeNodeToBlockWithInfo(l, p, nodeId, targetId, mode)
+        movedLine = res.lineIndex
+        return res.lines
+      }, { autosave: true })
     } catch (e) {
       set({ error: `move:${(e as Error).message}` })
       return
     }
-    const moved = get().pr?.blocks.find((b) => b.blockIndex === targetBlock)?.nodes.find((n) => n.text === text)
+    const moved = movedLine !== undefined ? getNode(get().pr!, `${targetBlock}:${movedLine}`) : undefined
     if (moved) set({ selectedId: moved.id, selectedIds: [moved.id], focusRequest: get().focusRequest + 1 })
   },
 

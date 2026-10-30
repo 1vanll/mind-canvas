@@ -646,11 +646,15 @@ export function moveNodeWithInfo(
 
 /** 增加一层：X 留在原父结点下，把原兄弟全部收为 X 的子结点（X 原有子结点保留在前） */
 export function absorbSiblings(lines: string[], pr: ParseResult, nodeId: string): string[] {
+  return absorbSiblingsWithInfo(lines, pr, nodeId).lines
+}
+
+export function absorbSiblingsWithInfo(lines: string[], pr: ParseResult, nodeId: string): { lines: string[]; lineIndex: number } {
   const node = nodeOf(pr, nodeId)
-  if (!node.parent) return lines
+  if (!node.parent) return { lines, lineIndex: node.lineIndex }
   const parent = nodeOf(pr, node.parent)
   const siblingIds = parent.children.filter((id) => id !== node.id)
-  if (siblingIds.length === 0) return lines
+  if (siblingIds.length === 0) return { lines, lineIndex: node.lineIndex }
 
   const nodeSubStart = node.edgeLabelLine ?? node.lineIndex
   const nodeSubEnd = Math.max(...subtreeLineIndexes(pr, node))
@@ -676,7 +680,8 @@ export function absorbSiblings(lines: string[], pr: ParseResult, nodeId: string)
 
   const out = lines.filter((_, i) => !removeSet.has(i))
   const prefix = childPrefix(pr, parent)
-  const rendered: string[] = reindentSpan(lines, pr, node, nodeSubStart, nodeSubEnd, prefix, false, true).rendered
+  const nodeRendered = reindentSpan(lines, pr, node, nodeSubStart, nodeSubEnd, prefix, false, true)
+  const rendered: string[] = [...nodeRendered.rendered]
   const childBase = childPrefix(pr, node)
   siblingSpans.forEach((s, i) => {
     rendered.push(...reindentSpan(
@@ -685,7 +690,7 @@ export function absorbSiblings(lines: string[], pr: ParseResult, nodeId: string)
     ).rendered)
   })
   out.splice(first, 0, ...rendered)
-  return normalizeGlyphs(out, pr.eol)
+  return { lines: normalizeGlyphs(out, pr.eol), lineIndex: first + (nodeRendered.hasLabel ? 1 : 0) }
 }
 
 /** 分离：非根结点从当前树脱离，成为文末新树块的根（子树跟随） */
@@ -712,10 +717,21 @@ export function mergeNodeToBlock(
   targetId: string,
   mode: MergeMode = 'left',
 ): string[] {
+  return mergeNodeToBlockWithInfo(lines, pr, nodeId, targetId, mode).lines
+}
+
+export function mergeNodeToBlockWithInfo(
+  lines: string[],
+  pr: ParseResult,
+  nodeId: string,
+  targetId: string,
+  mode: MergeMode = 'left',
+): { lines: string[]; lineIndex: number } {
   const node = nodeOf(pr, nodeId)
   const target = nodeOf(pr, targetId)
   if (node.blockIndex === target.blockIndex) {
-    return moveNode(lines, pr, nodeId, targetId, mode)
+    const r = moveNodeWithInfo(lines, pr, nodeId, targetId, mode)
+    return { lines: r.lines, lineIndex: r.movedLine }
   }
   if (isDescendant(pr, node.id, target.id)) throw new Error('不能移动到自身子树')
 
@@ -745,9 +761,9 @@ export function mergeNodeToBlock(
         : ''
   const targetIsLast = !target.parent || nodeOf(pr, target.parent).children.slice(-1)[0] === target.id
   const newNodeLast = isRoot ? false : mode === 'child' ? true : mode === 'right' ? targetIsLast : false
-  const { rendered } = reindentSpan(lines, pr, node, start, end, prefix, isRoot, newNodeLast)
-  out.splice(insertAt, 0, ...rendered)
-  return normalizeGlyphs(out, pr.eol)
+  const moved = reindentSpan(lines, pr, node, start, end, prefix, isRoot, newNodeLast)
+  out.splice(insertAt, 0, ...moved.rendered)
+  return { lines: normalizeGlyphs(out, pr.eol), lineIndex: insertAt + (moved.hasLabel ? 1 : 0) }
 }
 
 /** 多选删除：删除多个结点的整棵子树；若同时选中祖先后代，只删祖先一次 */

@@ -24,6 +24,41 @@ function cardSizeKey(text: string): string {
     .trim()
 }
 
+function parseOffsets(raw: string | null): Record<number, { x: number; y: number }> {
+  if (!raw) return {}
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: Record<number, { x: number; y: number }> = {}
+    for (const [k, v] of Object.entries(parsed)) {
+      const n = Number(k)
+      const p = v as { x?: unknown; y?: unknown }
+      if (Number.isFinite(n) && typeof p?.x === 'number' && Number.isFinite(p.x) && typeof p?.y === 'number' && Number.isFinite(p.y)) {
+        out[n] = { x: p.x, y: p.y }
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function parseSizes(raw: string | null): Record<string, { w: number; h: number }> {
+  if (!raw) return {}
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: Record<string, { w: number; h: number }> = {}
+    for (const [k, v] of Object.entries(parsed)) {
+      const s = v as { w?: unknown; h?: unknown }
+      if (typeof s?.w === 'number' && s.w > 0 && typeof s?.h === 'number' && s.h > 0) out[k] = { w: s.w, h: s.h }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
 export default function Canvas() {
   const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing, clearSelectedIds, addRoot } = useAppStore(useShallow((s) => ({
     pr: s.pr, filePath: s.filePath, dir: s.dir, align: s.align, collapsed: s.collapsed,
@@ -77,18 +112,8 @@ export default function Canvas() {
     setPan({ x: 0, y: 0 })
     setZoom(1)
     if (!filePath) { setBlockOffsets({}); setCardSizes({}); return }
-    try {
-      const raw = localStorage.getItem(offsetsKey(filePath))
-      setBlockOffsets(raw ? JSON.parse(raw) : {})
-    } catch {
-      setBlockOffsets({})
-    }
-    try {
-      const raw = localStorage.getItem(sizesKey(filePath))
-      setCardSizes(raw ? JSON.parse(raw) : {})
-    } catch {
-      setCardSizes({})
-    }
+    setBlockOffsets(parseOffsets(localStorage.getItem(offsetsKey(filePath))))
+    setCardSizes(parseSizes(localStorage.getItem(sizesKey(filePath))))
     setViewPath(filePath)
   }, [filePath])
 
