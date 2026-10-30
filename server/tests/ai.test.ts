@@ -127,6 +127,26 @@ describe('runClaude（注入 fakeSpawn）', () => {
     })() as unknown as () => any
     await expect(runClaude('p', { vaultRoot: '', workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 1, claudeModel: '' }, fakeSpawn)).rejects.toThrow('cli-missing')
   })
+  it('CLI 以隔离参数运行：禁工具/MCP/slash/会话，cwd 在临时目录', async () => {
+    let captured: { cmd: string; args: string[]; opts: any } | undefined
+    const fakeSpawn = ((cmd: string, args: string[], opts: any) => {
+      captured = { cmd, args, opts }
+      const ee = new EventEmitter() as any
+      ee.stdout = new EventEmitter()
+      ee.stderr = new EventEmitter()
+      ee.stdin = { write() {}, end() {}, on() {} }
+      setTimeout(() => { ee.stdout.emit('data', Buffer.from('ok')); ee.emit('close', 0) }, 1)
+      return ee
+    }) as any
+
+    await runClaude('p', { vaultRoot: '', workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 1, claudeModel: '' }, fakeSpawn)
+    expect(captured?.cmd).toBe('claude')
+    expect(captured?.args).toEqual(expect.arrayContaining([
+      '--tools=', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', '--setting-sources', 'user',
+    ]))
+    expect(captured?.opts.cwd).toBe(tmpdir())
+  })
+
   it('超时 → timeout', async () => {
     const fakeSpawn = (() => {
       const ee = new EventEmitter() as any

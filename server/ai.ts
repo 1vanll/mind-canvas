@@ -5,6 +5,7 @@ import { Router } from 'express'
 import { spawn } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
 import type { AppConfig } from './config'
 
@@ -18,6 +19,17 @@ const CONTEXT_FILES = [
   'context/style-2.md',
 ] as const
 const CASES_REL = 'context/cases.md'
+
+// 隔离 AI 子进程：禁用工具/MCP/slash/会话；只加载用户级设置（保留登录/鉴权），
+// cwd 放到临时目录，避免读入本仓库的项目 CLAUDE.md/settings/hooks。
+const CLI_ISOLATION_ARGS = [
+  '--tools=',
+  '--strict-mcp-config',
+  '--disable-slash-commands',
+  '--no-session-persistence',
+  '--setting-sources', 'user',
+]
+const cliSpawnOptions = { shell: process.platform === 'win32', cwd: tmpdir() }
 
 const INSTRUCTIONS: Record<AiAction, string> = {
   reason: `你的任务：从「目标卡片」往下继续推演，产出 2-5 条候选推理，每条候选推理代表不同方向。
@@ -134,8 +146,8 @@ export async function runClaude(
   return new Promise<string>((resolve, reject) => {
     let child: any
     try {
-      const args = ['-p', '--output-format', 'text', ...(config.claudeModel ? ['--model', config.claudeModel] : [])]
-      child = spawnImpl('claude', args, { shell: process.platform === 'win32' })
+      const args = ['-p', '--output-format', 'text', ...CLI_ISOLATION_ARGS, ...(config.claudeModel ? ['--model', config.claudeModel] : [])]
+      child = spawnImpl('claude', args, cliSpawnOptions)
     } catch (e) {
       reject(new Error('cli-missing'))
       return
@@ -204,9 +216,10 @@ export function runClaudeStreamJson(
     try {
       const args = [
         '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+        ...CLI_ISOLATION_ARGS,
         ...(config.claudeModel ? ['--model', config.claudeModel] : []),
       ]
-      child = spawnImpl('claude', args, { shell: process.platform === 'win32' })
+      child = spawnImpl('claude', args, cliSpawnOptions)
     } catch {
       reject(new Error('cli-missing'))
       return
