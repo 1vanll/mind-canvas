@@ -68,3 +68,36 @@ describe('AI解释·向下分叉入口', () => {
     })
   })
 })
+
+describe('↻ 重新生成徽标', () => {
+  it('regenTarget 匹配当前卡片时渲染 ↻；点击弹附注框，提交调 aiExplainRegen', async () => {
+    const node = renderCard()
+    useAppStore.setState({
+      regenTarget: { filePath: 'e.md', key: '卡片', parentText: '「根」', childText: '卡片', hintLine: node.lineIndex },
+    })
+    // 重新渲染让订阅生效
+    cleanup()
+    renderCard()
+    fireEvent.click(screen.getByTitle(/重新生成这个中间结点/))
+    expect(screen.getByText(/上一版哪里不对/)).toBeTruthy()
+    const input = screen.getByPlaceholderText(/从物理距离讲起/)
+    fireEvent.change(input, { target: { value: '太抽象' } })
+    fireEvent.click(screen.getByText('↻ 重新生成'))
+    await waitFor(() => {
+      const body = JSON.parse((fetch as any).mock.calls[0][1].body)
+      expect(body.action).toBe('explain-up')
+      expect(body.prevText).toContain('卡片')
+      expect(body.note).toBe('太抽象')
+    })
+  })
+
+  it('regenTarget 指向别的文件 → 不渲染 ↻', () => {
+    renderCard()
+    useAppStore.setState({
+      regenTarget: { filePath: 'other.md', key: '卡片', parentText: '「根」', childText: '卡片', hintLine: 1 },
+    })
+    cleanup()
+    renderCard()
+    expect(screen.queryByTitle(/重新生成这个中间结点/)).toBeNull()
+  })
+})

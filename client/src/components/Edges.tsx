@@ -17,12 +17,17 @@ export default function Edges({
   dir,
   onEditLabel,
   markerId = 'arr',
+  upForkFrom,
+  onUpFork,
 }: {
   positions: Record<string, PositionedNode>
   edges: (EdgeSpec & { labelFrom: string })[]
   dir: 'TB' | 'LR'
   onEditLabel?: (toId: string, anchor: { x: number; y: number }) => void
   markerId?: string
+  /** hover 中的父结点：只给它的出边显示 ^ 向上分叉徽标 */
+  upForkFrom?: string | null
+  onUpFork?: (fromId: string, toId: string, anchor: { x: number; y: number }) => void
 }) {
   const pathOf = (a: PositionedNode, b: PositionedNode) => {
     if (dir === 'TB') {
@@ -74,6 +79,23 @@ export default function Edges({
                 onEditLabel?.(e.to, { x: ev.clientX, y: ev.clientY })
               }}
             />
+            {onUpFork && e.from === upForkFrom && (
+              <g
+                transform={showBadge}
+                className="edge-upfork-badge"
+                data-edge-from={e.from}
+                data-edge-to={e.to}
+                style={{ pointerEvents: 'auto', cursor: 'pointer' }}
+                onClick={(ev) => {
+                  ev.stopPropagation()
+                  onUpFork(e.from, e.to, { x: ev.clientX, y: ev.clientY })
+                }}
+                onDoubleClick={(ev) => ev.stopPropagation()}
+              >
+                <circle r={10} fill="rgba(23,28,38,.92)" stroke="#4f7ad1" strokeWidth="1" />
+                <text textAnchor="middle" dominantBaseline="middle" fontSize="11" fill="#7aa2f7">^</text>
+              </g>
+            )}
             {e.label && (
               <g
                 transform={

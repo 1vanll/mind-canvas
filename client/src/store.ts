@@ -198,7 +198,7 @@ function blockRootText(pr: ParseResult, block: TreeBlock): string {
 }
 
 /** 忽略装饰标记的结点文本键：AI 结果在颜色/对齐等标记变化后仍能定位 */
-function nodeTextKey(text: string): string {
+export function nodeTextKey(text: string): string {
   return text
     .replace(/^❓\s*/, '')
     .replace(/\s*✦\s*/g, ' ')

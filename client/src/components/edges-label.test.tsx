@@ -26,3 +26,46 @@ describe('Edges 关系标签', () => {
     expect(text.getAttribute('fill')).toBe('#c28f4a')
   })
 })
+
+describe('Edges 向上分叉徽标（^）', () => {
+  const positions3 = {
+    a: { id: 'a', x: 0, y: 0, w: 280, h: 60 },
+    b: { id: 'b', x: 0, y: 200, w: 280, h: 60 },
+    c: { id: 'c', x: 320, y: 200, w: 280, h: 60 },
+  }
+  const edges = [
+    { from: 'a', to: 'b', labelFrom: 'a' },
+    { from: 'a', to: 'c', labelFrom: 'a' },
+  ]
+
+  it('只给 hover 父结点的出边渲染 ^；单击回调 (from,to,anchor)', () => {
+    const onUpFork = vi.fn()
+    const { container } = render(
+      <Edges positions={positions3} edges={edges} dir="TB" upForkFrom="a" onUpFork={onUpFork} />,
+    )
+    const badges = container.querySelectorAll('.edge-upfork-badge')
+    expect(badges).toHaveLength(2)
+    ;(badges[0] as Element).dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(onUpFork).toHaveBeenCalledTimes(1)
+    expect(onUpFork.mock.calls[0][0]).toBe('a')
+    expect(onUpFork.mock.calls[0][1]).toBe('b')
+  })
+
+  it('upForkFrom 不匹配的边不渲染 ^', () => {
+    const { container } = render(
+      <Edges positions={positions3} edges={edges} dir="TB" upForkFrom="b" onUpFork={() => {}} />,
+    )
+    expect(container.querySelectorAll('.edge-upfork-badge')).toHaveLength(0)
+  })
+
+  it('双击 ^ 不触发改标签', () => {
+    const onEditLabel = vi.fn()
+    const onUpFork = vi.fn()
+    const { container } = render(
+      <Edges positions={positions3} edges={edges} dir="TB" upForkFrom="a" onUpFork={onUpFork} onEditLabel={onEditLabel} />,
+    )
+    const badge = container.querySelector('.edge-upfork-badge')!
+    badge.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    expect(onEditLabel).not.toHaveBeenCalled()
+  })
+})

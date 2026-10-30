@@ -8,6 +8,7 @@ import { getNode, type TreeNode } from '../lib/tree'
 import { layoutGraph, estimateSize, type PositionedNode } from '../lib/layout'
 import { nodeLabels } from '../lib/lineOps'
 import Card from './Card'
+import ExplainDialog from './ExplainDialog'
 import Edges, { type EdgeSpec } from './Edges'
 import EdgeLabelDialog from './EdgeLabelDialog'
 import RootNodeDialog from './RootNodeDialog'
@@ -80,6 +81,8 @@ export default function Canvas() {
   // 未手动调尺寸的卡片：实测内容高度（按结点 id，随文件重建）
   const [autoSizes, setAutoSizes] = useState<Record<string, number>>({})
   const [edgeLabelTarget, setEdgeLabelTarget] = useState<{ nodeId: string; anchor: { x: number; y: number } } | null>(null)
+  const [hoverNodeId, setHoverNodeId] = useState<string | null>(null)
+  const [explainUpTarget, setExplainUpTarget] = useState<{ parentId: string; childId: string; anchor: { x: number; y: number } } | null>(null)
   const [blankCtx, setBlankCtx] = useState<{ x: number; y: number; worldX: number; worldY: number } | null>(null)
   const [rootPrompt, setRootPrompt] = useState<{ anchor: { x: number; y: number }; worldX: number; worldY: number } | null>(null)
   const pendingRootRef = useRef<{ x: number; y: number; prevBlocks: number } | null>(null)
@@ -375,6 +378,8 @@ export default function Canvas() {
               dir={dir}
               markerId={`arr-${b.block.blockIndex}`}
               onEditLabel={(toId, anchor) => setEdgeLabelTarget({ nodeId: toId, anchor })}
+              upForkFrom={hoverNodeId}
+              onUpFork={(fromId, toId, anchor) => setExplainUpTarget({ parentId: fromId, childId: toId, anchor })}
             />
             {b.visible.map((n: TreeNode) => {
               const p = b.posMap[n.id]
@@ -392,6 +397,7 @@ export default function Canvas() {
                   onToggle={() => toggleCollapse(n.id)}
                   autoFit={!cardSizes[sizeKey]}
                   onAutoSize={(h) => reportAutoSize(n.id, h)}
+                  onHover={setHoverNodeId}
                   onResize={(size) => {
                     const next = { ...sizesRef.current, [sizeKey]: size }
                     sizesRef.current = next
@@ -404,6 +410,15 @@ export default function Canvas() {
           </div>
         ))}
       </div>
+      {explainUpTarget && (
+        <ExplainDialog
+          mode="up"
+          parentId={explainUpTarget.parentId}
+          childId={explainUpTarget.childId}
+          anchor={explainUpTarget.anchor}
+          onClose={() => setExplainUpTarget(null)}
+        />
+      )}
       <div className="zoom-hint">滚轮上下平移 · Ctrl+滚轮缩放 {Math.round(zoom * 100)}% · 拖空白平移画布 · 拖卡片移动该树 · Tab 子卡 · Enter 兄弟</div>
       <button
         className="reset-pos-btn"

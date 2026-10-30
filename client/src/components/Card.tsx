@@ -7,7 +7,7 @@ import { useShallow } from 'zustand/react/shallow'
 import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
 import { BLANK_CARD_HEIGHT } from '../lib/layout'
-import { useAppStore, focusCanvas } from '../store'
+import { useAppStore, focusCanvas, nodeTextKey } from '../store'
 import { getNode } from '../lib/tree'
 import { updateNodeContent, deleteSubtree, deleteNodes, toggleControllable, unprotectContentLine } from '../lib/lineOps'
 import type { CardColor } from '../lib/lineOps'
@@ -18,6 +18,7 @@ import ConfirmDialog from './ConfirmDialog'
 import MoveNodeDialog from './MoveNodeDialog'
 import MergeNodeDialog from './MergeNodeDialog'
 import MarkdownText from './MarkdownText'
+import DialogShell from './DialogShell'
 import AnnotationPanel from './AnnotationPanel'
 import ReasonPromptDialog from './ReasonPromptDialog'
 
@@ -43,6 +44,7 @@ function Card({
   onResize,
   autoFit,
   onAutoSize,
+  onHover,
 }: {
   node: TreeNode
   pos: PositionedNode
@@ -54,8 +56,10 @@ function Card({
   /** 未手动调尺寸：卡片高度随内容自然增长，由 onAutoSize 回报布局 */
   autoFit?: boolean
   onAutoSize?: (h: number) => void
+  /** hover 上报：画布据此显示该结点出边上的 ^ 向上分叉徽标 */
+  onHover?: (id: string | null) => void
 }) {
-  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, addBlankChild, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor, setNodeAlign, adoptCandidateNode, rejectCandidateNode } = useAppStore(useShallow((s) => ({
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, addBlankChild, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor, setNodeAlign, adoptCandidateNode, rejectCandidateNode, regenTarget, filePath, aiExplainRegen } = useAppStore(useShallow((s) => ({
     applyLines: s.applyLines, aiReason: s.aiReason, aiCheck: s.aiCheck, aiBusy: s.aiBusy,
     selectedId: s.selectedId, selectedIds: s.selectedIds, setSelectedId: s.setSelectedId,
     toggleSelected: s.toggleSelected, editingId: s.editingId, startEditing: s.startEditing,
@@ -63,6 +67,7 @@ function Card({
     cancelAdd: s.cancelAdd, submitAdd: s.submitAdd, toggleTodoNode: s.toggleTodoNode,
     lines: s.lines, splitNodeToNewTree: s.splitNodeToNewTree, setColor: s.setColor, setNodeAlign: s.setNodeAlign,
     adoptCandidateNode: s.adoptCandidateNode, rejectCandidateNode: s.rejectCandidateNode,
+    regenTarget: s.regenTarget, filePath: s.filePath, aiExplainRegen: s.aiExplainRegen,
   })))
   const [menuOpen, setMenuOpen] = useState(false)
   const editing = editingId === node.id
@@ -72,6 +77,8 @@ function Card({
   const cardRef = useRef<HTMLDivElement>(null)
   const [mergeOpen, setMergeOpen] = useState(false)
   const [explainOpen, setExplainOpen] = useState(false)
+  const [regenOpen, setRegenOpen] = useState(false)
+  const [regenNote, setRegenNote] = useState('')
   const [splitConfirm, setSplitConfirm] = useState(false)
   const [annotationsOpen, setAnnotationsOpen] = useState(false)
   const [reasonOpen, setReasonOpen] = useState(false)
@@ -79,6 +86,8 @@ function Card({
   const [liveSize, setLiveSize] = useState<{ w: number; h: number } | null>(null)
   const liveRef = useRef<{ w: number; h: number } | null>(null)
   const isAdding = addingTo?.anchorId === node.id
+  // ↻ 只挂在「本次会话刚由向上分叉插入、且未被其他编辑挪动」的那张中间层卡上
+  const regenMatch = !!regenTarget && regenTarget.filePath === filePath && nodeTextKey(node.text) === regenTarget.key
   const autoHeight = !!autoFit && !liveSize
   const autoSizeRef = useRef(onAutoSize)
   autoSizeRef.current = onAutoSize
@@ -178,6 +187,8 @@ function Card({
         minHeight: blankCard ? BLANK_CARD_HEIGHT : undefined,
       }}
       data-node-id={node.id}
+      onMouseEnter={() => onHover?.(node.id)}
+      onMouseLeave={() => onHover?.(null)}
       onContextMenu={(e) => {
         // 编辑框内保留浏览器原生右键（复制/粘贴）
         if ((e.target as HTMLElement).closest('.card-edit')) return
@@ -297,6 +308,35 @@ function Card({
       )}
       {explainOpen && (
         <ExplainDialog mode="down" nodeId={node.id} anchor={popupAnchor} onClose={() => setExplainOpen(false)} />
+      )}
+      {regenMatch && (
+        <button
+          className="regen-badge"
+          aria-label="↻ 重新生成"
+          title="重新生成这个中间结点（可附注告诉 AI 哪里不对）"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={() => { setMenuOpen(false); setRegenOpen(true) }}
+        >↻</button>
+      )}
+      {regenOpen && regenMatch && (
+        <DialogShell anchor={popupAnchor} onClose={() => setRegenOpen(false)} className="explain-modal" width={420}>
+          <h4>↻ 重新生成中间结点</h4>
+          <p className="move-current">上一版哪里不对？告诉 AI（可空）</p>
+          <textarea
+            className="reason-prompt"
+            autoFocus
+            value={regenNote}
+            onChange={(e) => setRegenNote(e.target.value)}
+            placeholder="例：太抽象，从物理距离讲起"
+          />
+          <div className="modal-actions">
+            <button onClick={() => setRegenOpen(false)}>取消</button>
+            <button
+              className="primary"
+              onClick={() => { void aiExplainRegen(regenNote.trim() || undefined); setRegenOpen(false) }}
+            >↻ 重新生成</button>
+          </div>
+        </DialogShell>
       )}
       {isAdding && (
         <InlineAdd
