@@ -116,6 +116,29 @@ function normalizeGlyphs(lines: string[], eol: '\n' | '\r\n'): string[] {
   return out
 }
 
+/**
+ * 分支的「是否末子」变化后，更新该分支所有行（树符/标签/续行/附注/注释）
+ * 中表示这一级分支的缩进单位。只改这一级单位，保留其余缩进。
+ */
+function setBranchLastUnit(lines: string[], pr: ParseResult, branchId: string, last: boolean): string[] {
+  const branch = nodeOf(pr, branchId)
+  if (branch.depth < 0) return lines // 根的子代没有缩进单位
+  const offset = branch.depth * 3
+  const structuralPrefix = new RegExp(`^(?:│  |   ){${branch.depth}}`)
+  const want = last ? '   ' : '│  '
+  const end = Math.max(...subtreeLineIndexes(pr, branch))
+  const out = lines.slice()
+  for (let i = branch.lineIndex + 1; i <= end; i++) {
+    const line = out[i]
+    if (!structuralPrefix.test(line)) continue
+    const unit = line.slice(offset, offset + 3)
+    if (unit !== want && (unit === '│  ' || unit === '   ')) {
+      out[i] = line.slice(0, offset) + want + line.slice(offset + 3)
+    }
+  }
+  return out
+}
+
 export function insertCandidates(lines: string[], pr: ParseResult, nodeId: string, texts: string[]): string[] {
   const node = nodeOf(pr, nodeId)
   const out = fixPrevLastChild(lines, pr, node)
@@ -500,24 +523,54 @@ export function moveNode(
     isRoot = true
   }
 
-  // 插入点恰好等于自身起点是合法的（挂到紧邻的前一个兄弟下 / 移到其后）：
+  // 插入点恰好等于自身起点是合法的（挂到紧邻的前一个兄弟下）：
   // 移走自身后在该位置插入，不会落进自己的子树。
   if (insertAt > start && insertAt <= end) throw new Error('不能移动到自身子树内')
+  // 非 child 模式下的「插到自身起点」= 移到紧邻前一个兄弟的右边，位置不变
+  if (placement !== 'child' && insertAt === start) return lines
+
   const removed = end - start + 1
+  const sourceParent = node.parent ? nodeOf(pr, node.parent) : undefined
+  const siblingIndex = sourceParent ? sourceParent.children.indexOf(node.id) : -1
+  const prevSibling = siblingIndex > 0 ? nodeOf(pr, sourceParent!.children[siblingIndex - 1]) : undefined
+  const removesLastChild = !!sourceParent && !!prevSibling && siblingIndex === sourceParent.children.length - 1
+  // child 模式挂回原父结点时，原父结点下又变回「有末子」，不需要重排分支缩进
+  const reinsertsUnderOldParent = placement === 'child' && !!target && target.id === node.parent
+  const targetIsLast = target
+    ? !target.parent || nodeOf(pr, target.parent).children.slice(-1)[0] === target.id
+    : false
   if (insertAt > start) insertAt -= removed
 
-  const out = lines.slice()
+  let out = lines.slice()
   out.splice(start, removed)
+  const afterPr = parseMd(out.join(pr.eol))
 
+  if (removesLastChild && !reinsertsUnderOldParent) {
+    const prevAfter = getNode(afterPr, `${node.blockIndex}:${prevSibling.lineIndex}`)
+    if (prevAfter) out = setBranchLastUnit(out, afterPr, prevAfter.id, true)
+  }
+
+  const targetAfter = target
+    ? getNode(afterPr, `${target.blockIndex}:${target.lineIndex > end ? target.lineIndex - removed : target.lineIndex}`)
+    : undefined
+
+  // 插入新末子后，目标原来的末子/目标自身不再是末子：它们的后代缩进要补回“│”
+  if (placement === 'child' && targetAfter && targetAfter.children.length > 0) {
+    const oldLast = nodeOf(afterPr, targetAfter.children[targetAfter.children.length - 1])
+    out = setBranchLastUnit(out, afterPr, oldLast.id, false)
+  } else if (placement === 'right' && targetIsLast && targetAfter) {
+    out = setBranchLastUnit(out, afterPr, targetAfter.id, false)
+  }
+
+  const tgt = targetAfter ?? target
+  const targetParentAfter = tgt?.parent ? getNode(afterPr, tgt.parent) : undefined
   const prefix = isRoot
     ? ''
     : placement === 'child'
-      ? childPrefix(pr, target!)
-      : target?.parent
-        ? childPrefix(pr, nodeOf(pr, target.parent))
-        : ''
+      ? tgt ? childPrefix(afterPr, tgt) : ''
+      : targetParentAfter ? childPrefix(afterPr, targetParentAfter) : ''
   const rendered: string[] = []
-  renderSubtree(sub, prefix, placement === 'child', isRoot, rendered)
+  renderSubtree(sub, prefix, placement === 'child' || (placement === 'right' && targetIsLast), isRoot, rendered)
   out.splice(insertAt, 0, ...rendered)
   return normalizeGlyphs(out, pr.eol)
 }

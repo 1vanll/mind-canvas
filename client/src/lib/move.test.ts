@@ -99,11 +99,42 @@ describe('moveNode 挂到结点下', () => {
     expect(target2.children[target2.children.length - 1]).toBe(moved.id)
   })
 
-  it('移到紧邻前一个兄弟的右边：不应报错（位置不变）', () => {
+  it('挂到紧邻的前一个兄弟下：缩进随新的末子关系重排', () => {
+    const md = '```shell\n「根」\n├─ A\n│  └─ A1\n└─ B\n   └─ B1\n```\n'
+    const pr = parseMd(md)
+    const a = byText(pr, 'A')
+    const b = byText(pr, 'B')
+    const lines = moveNode(pr.lines, pr, b.id, a.id, 'child')
+    expect(lines.slice(1, 6)).toEqual([
+      '「根」',
+      '└─ A',
+      '   ├─ A1',
+      '   └─ B',
+      '      └─ B1',
+    ])
+  })
+
+  it('挂到有子结点的目标下：目标原末子的后代补回 │ 单位', () => {
+    const md = '```shell\n「根」\n├─ A\n│  └─ A1\n│     └─ A2\n└─ B\n```\n'
+    const pr = parseMd(md)
+    const a = byText(pr, 'A')
+    const b = byText(pr, 'B')
+    const lines = moveNode(pr.lines, pr, b.id, a.id, 'child')
+    expect(lines.slice(1, 7)).toEqual([
+      '「根」',
+      '└─ A',
+      '   ├─ A1',
+      '   │  └─ A2',
+      '   └─ B',
+      '```',
+    ])
+  })
+
+  it('移到紧邻前一个兄弟的右边：不产生任何行改动', () => {
     const pr = parseMd(raw)
     const node = byText(pr, '「方案 B」')
     const target = byText(pr, '「方案 A」')
-    expect(() => moveNode(pr.lines, pr, node.id, target.id, 'right')).not.toThrow()
+    expect(moveNode(pr.lines, pr, node.id, target.id, 'right')).toEqual(pr.lines)
   })
 
   it('不能挂到自己的后代下', () => {
