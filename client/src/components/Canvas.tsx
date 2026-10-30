@@ -270,6 +270,7 @@ export default function Canvas() {
         })
       }}
       onMouseDown={(e) => {
+        if (e.button !== 0) return // 右键只开菜单，不启动拖动/不改变选中
         const target = e.target as HTMLElement
         // 输入/按钮/链接/弹窗内不启动拖动，也不把这次操作当成“点击空白”
         if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu, .card-resize, .edge-hit, .edge-label-badge')) {
@@ -311,8 +312,8 @@ export default function Canvas() {
           setPan({ x: d.px + dx, y: d.py + dy })
         }
       }}
-      onMouseUp={() => {
-        const blankClick = dragBlockRef.current === null && !movedRef.current
+      onMouseUp={(e) => {
+        const blankClick = e.button === 0 && dragBlockRef.current === null && !movedRef.current
         if (dragBlockRef.current !== null && filePath) persistOffsets(filePath, offsetsRef.current)
         dragRef.current = null
         dragBlockRef.current = null
@@ -347,6 +348,7 @@ export default function Canvas() {
               positions={b.posMap}
               edges={b.edges}
               dir={dir}
+              markerId={`arr-${b.block.blockIndex}`}
               onEditLabel={(toId, anchor) => setEdgeLabelTarget({ nodeId: toId, anchor })}
             />
             {b.visible.map((n: TreeNode) => {
@@ -384,6 +386,8 @@ export default function Canvas() {
           setBlockOffsets({})
           setCardSizes({})
           setAutoSizes({})
+          setPan({ x: 0, y: 0 })
+          setZoom(1)
           sizesRef.current = {}
           if (filePath) { persistOffsets(filePath, {}); persistSizes(filePath, {}) }
         }}

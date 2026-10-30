@@ -73,6 +73,14 @@ describe('store', () => {
     expect(s.hash).toBe('h2')
   })
 
+  it('混合换行文件拒绝保存', async () => {
+    await useAppStore.getState().openFile('notes/a.md')
+    useAppStore.setState({ mixedEol: true })
+    useAppStore.getState().applyLines((lines) => [...lines, 'x'])
+    expect(await useAppStore.getState().save()).toBe(false)
+    expect(useAppStore.getState().error).toBe('mixed-eol')
+  })
+
   it('save 冲突(409)：error=conflict，行不回滚、dirty 保持', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes('/api/file?')) return jsonRes({ content: mdText, hash: 'h1' })

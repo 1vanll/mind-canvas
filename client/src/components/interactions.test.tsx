@@ -153,5 +153,8 @@ describe('点击编辑', () => {
     const line = useAppStore.getState().lines.find((l) => l.includes('新检查清单'))
     expect(line).toBeTruthy()
     expect(line).toMatch(/✓可控/)
+    const s = useAppStore.getState()
+    const selected = s.pr!.blocks.flatMap((b) => b.nodes).find((n) => n.id === s.selectedId)
+    expect(selected?.text).toContain('新检查清单')
   })
 })

@@ -14,11 +14,13 @@ import ArchiveDialog from './components/ArchiveDialog'
 import NewFileDialog from './components/NewFileDialog'
 import TreeDraftDialog from './components/TreeDraftDialog'
 import StreamProgress from './components/StreamProgress'
+import ErrorBoundary from './components/ErrorBoundary'
 
 const ERROR_TEXT: Record<string, string> = {
   conflict: '⚠ 文件已被外部修改（同步盘/其他编辑器/另一台机）——已阻止写入。请复制你的修改，点「重开文件」加载最新版后合并。',
   'save-failed': '⚠ 保存失败（网络/服务器）——改动仍在前端，可重试。',
   'save-pending': '⚠ 当前文件仍在保存——请等保存完成后再切换文件。',
+  'mixed-eol': '⚠ 文件混用了 CRLF 与 LF 换行——为避免破坏原文，已拒绝保存。请先统一换行后再编辑。',
   'load-files-failed': '⚠ 文件列表加载失败。',
   'archive-gate': '⚠ 归档门禁：选中范围内还有 ❓ 候选未处理——先在「候选」面板逐条采纳/不采纳，再归档。',
   'ai:cli-missing': '⚠ AI 不可用（claude CLI 未安装/未登录）——手动路径不受影响。',
@@ -84,15 +86,17 @@ export default function App() {
         )}
         <TopBar />
         <div className="content">
-          {!pr ? (
-            <div className="empty-hint">从左侧选择一个含树块的 .md 开始思考</div>
-          ) : view === 'markdown' ? (
-            <MarkdownView />
-          ) : pr.blocks.length === 0 ? (
-            <NewRootPrompt />
-          ) : (
-            <Canvas />
-          )}
+          <ErrorBoundary>
+            {!pr ? (
+              <div className="empty-hint">从左侧选择一个含树块的 .md 开始思考</div>
+            ) : view === 'markdown' ? (
+              <MarkdownView />
+            ) : pr.blocks.length === 0 ? (
+              <NewRootPrompt />
+            ) : (
+              <Canvas />
+            )}
+          </ErrorBoundary>
         </div>
         {showCandidates && <CandidatePanel />}
         {showPrompts && <PromptHistoryPanel />}

@@ -16,11 +16,13 @@ export default function Edges({
   edges,
   dir,
   onEditLabel,
+  markerId = 'arr',
 }: {
   positions: Record<string, PositionedNode>
   edges: (EdgeSpec & { labelFrom: string })[]
   dir: 'TB' | 'LR'
   onEditLabel?: (toId: string, anchor: { x: number; y: number }) => void
+  markerId?: string
 }) {
   const pathOf = (a: PositionedNode, b: PositionedNode) => {
     if (dir === 'TB') {
@@ -36,7 +38,7 @@ export default function Edges({
   return (
     <svg className="edge-layer">
       <defs>
-        <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <marker id={markerId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M0,0 L10,5 L0,10 z" fill="#5a6274" />
         </marker>
       </defs>
@@ -55,7 +57,7 @@ export default function Edges({
               stroke={e.dashed ? '#9b59b6' : '#5a6274'}
               strokeWidth={e.dashed ? 1.8 : 1.6}
               strokeDasharray={e.dashed ? '6 5' : undefined}
-              markerEnd="url(#arr)"
+              markerEnd={`url(#${markerId})`}
               style={e.dashed ? { filter: 'drop-shadow(0 0 4px rgba(155,89,182,.6))' } : undefined}
             />
             {/* 透明加粗命中区：双击箭头编辑分叉标签（无标签也能加） */}

@@ -145,6 +145,8 @@ button.primary {
 .card .card-text strong { color: #ffffff; font-weight: 650; }
 /* 自动高度卡片：正文不内部滚动，卡片整体随内容长高 */
 .card.card-auto .card-text { flex: 0 0 auto; overflow: visible; }
+/* 编辑自动高度卡片时给编辑框保底高度，避免 textarea 百分比高度解析成 auto 后塌缩 */
+.card.card-auto .card-edit { min-height: 120px; }
 .card-cand-actions { display: flex; gap: 8px; margin-top: 8px; flex: none; }
 .card-cand-actions button { font-size: 11px; padding: 2px 9px; border-radius: 6px; }
 .card .card-text em { color: #e8d5ff; }

@@ -51,13 +51,14 @@ function readPromptHistory(path: string): PromptEntry[] {
     const parsed = raw ? JSON.parse(raw) : []
     if (!Array.isArray(parsed)) return []
     return parsed.filter((e): e is PromptEntry =>
-      !!e && typeof e.id === 'string' && typeof e.prompt === 'string' && typeof e.nodeText === 'string')
+      !!e && typeof e.id === 'string' && typeof e.prompt === 'string' && e.prompt.trim() !== '' &&
+      typeof e.nodeText === 'string' && typeof e.nodeLabel === 'string' && typeof e.at === 'number')
   } catch {
     return []
   }
 }
 function writePromptHistory(path: string, entries: PromptEntry[]): void {
-  try { localStorage.setItem(promptsKey(path), JSON.stringify(entries)) } catch { /* 隐私模式等 */ }
+  try { localStorage.setItem(promptsKey(path), JSON.stringify(entries.slice(-500))) } catch { /* 隐私模式等 */ }
 }
 
 /** 键盘流用：操作结束后把焦点还给画布，保证「Tab→输入→Enter→再 Tab」连续 */
@@ -74,6 +75,7 @@ interface AppState {
   lines: string[]
   hash: string | null
   dirty: boolean
+  mixedEol: boolean
   view: ViewMode
   dir: LayoutDir
   align: AlignMode
@@ -203,6 +205,17 @@ function relocateSelections(prevPr: ParseResult, nextPr: ParseResult, ids: strin
   return out
 }
 
+/** 编辑提交改变了文本：按同块内行号最近原则保留正在编辑的结点 */
+function nearestEditingNode(prevPr: ParseResult, nextPr: ParseResult, id: string): string | null {
+  const old = getNode(prevPr, id)
+  if (!old) return null
+  const block = prevPr.blocks[old.blockIndex]
+  if (!block) return null
+  const nextBlock = findSameBlock(nextPr, block.blockIndex, blockRootText(prevPr, block))
+  if (!nextBlock || nextBlock.nodes.length === 0) return null
+  return [...nextBlock.nodes].sort((a, b) => Math.abs(a.lineIndex - old.lineIndex) - Math.abs(b.lineIndex - old.lineIndex))[0].id
+}
+
 /** 在同一棵树内按文本定位结点；树被删/结点被删返回 null（不跨树匹配） */
 function sameBlockNode(pr: ParseResult, blockIndex: number, rootText: string, text: string, hintLine?: number): TreeNode | undefined {
   const block = findSameBlock(pr, blockIndex, rootText)
@@ -273,6 +286,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   lines: [],
   hash: null,
   dirty: false,
+  mixedEol: false,
   view: 'canvas',
   dir: 'TB',
   align: readAlign(),
@@ -322,7 +336,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (seq !== fileLoadSeq) return // 已有更新的打开请求，旧响应作废
       const pr = parseMd(content)
       set({
-        filePath: path, pr, lines: pr.lines, hash, dirty: false, collapsed: new Set<string>(),
+        filePath: path, pr, lines: pr.lines, hash, dirty: false, mixedEol: pr.mixedEol, collapsed: new Set<string>(),
         error: null, addingTo: null, lastFile: path, selectedId: null, selectedIds: [], editingId: null, saving: false,
         aiBusy: false, checkDraft: null, docVersion: get().docVersion + 1, streamText: null, streamAction: null, treeDraft: null,
         promptHistory: readPromptHistory(path),
@@ -380,6 +394,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   async save() {
     const { filePath, lines, pr, hash, saving, docVersion } = get()
     if (!filePath || !pr || saving) return false
+    if (get().mixedEol) {
+      set({ error: 'mixed-eol' })
+      return false
+    }
     set({ saving: true })
     const version = docVersion
     try {
@@ -420,8 +438,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextPr = parseMd(serializeMd(pr, next))
     // 行号 id 会随编辑移动：同一棵树内按文本重定位；被删结点自动消失
     const nextSelectedIds = relocateSelections(pr, nextPr, selectedIds)
-    const nextSelected = selectedId ? relocateSelection(pr, nextPr, selectedId) : null
-    const nextEditing = editingId ? relocateSelection(pr, nextPr, editingId) : null
+    const nextEditing = editingId ? (relocateSelection(pr, nextPr, editingId) ?? nearestEditingNode(pr, nextPr, editingId)) : null
+    if (selectedId === editingId && nextEditing && !nextSelectedIds.includes(nextEditing)) nextSelectedIds.push(nextEditing)
+    const nextSelected = selectedId === editingId && nextEditing
+      ? nextEditing
+      : selectedId ? relocateSelection(pr, nextPr, selectedId) : null
     const nextCollapsed = new Set<string>()
     for (const id of collapsed) {
       const nid = relocateSelection(pr, nextPr, id)
@@ -522,6 +543,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   addBlankChild(nodeId) {
     const { pr } = get()
     if (!pr || !getNode(pr, nodeId)) return
+    if (get().collapsed.has(nodeId)) {
+      const collapsed = new Set(get().collapsed)
+      collapsed.delete(nodeId)
+      set({ collapsed })
+    }
     get().applyLines((l, p) => insertChild(l, p, nodeId, ''), { autosave: true })
     const nextPr = get().pr!
     const parent = getNode(nextPr, nodeId)
@@ -534,6 +560,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!pr || !addingTo || !text.trim()) { set({ addingTo: null }); focusCanvas(); return }
     const anchor = getNode(pr, addingTo.anchorId)
     if (!anchor) { set({ addingTo: null }); focusCanvas(); return }
+    if (addingTo.mode === 'child' && get().collapsed.has(anchor.id)) {
+      const collapsed = new Set(get().collapsed)
+      collapsed.delete(anchor.id)
+      set({ collapsed })
+    }
     const content = text.replace(/\s+$/, '')
     let createdLine: number | undefined
     get().applyLines((l, p) => {
@@ -733,7 +764,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         nodeLabel: nodeLabels(pr!).get(node.id) ?? '',
         at: Date.now(),
       }
-      const promptHistory = [...get().promptHistory, entry]
+      const promptHistory = [...get().promptHistory, entry].slice(-500)
       set({ promptHistory })
       writePromptHistory(filePath, promptHistory)
     }

@@ -177,6 +177,8 @@ function Card({
       }}
       data-node-id={node.id}
       onContextMenu={(e) => {
+        // 编辑框内保留浏览器原生右键（复制/粘贴）
+        if ((e.target as HTMLElement).closest('.card-edit')) return
         e.preventDefault()
         e.stopPropagation()
         // 右键的结点不在多选集合里 → 切回单选；已在集合里 → 保留多选
@@ -274,7 +276,7 @@ function Card({
       )}
 
       <button className="plus-btn" aria-label="+" title="新增子卡片" onClick={() => { setMenuOpen(false); addBlankChild(node.id) }}>+</button>
-      <button className="ai-btn" aria-label="✦ AI" title="AI 思考" onClick={() => setMenuOpen((v) => !v)}>✦</button>
+      <button className="ai-btn" aria-label="✦ AI" title="AI 思考" onMouseDown={(e) => e.stopPropagation()} onClick={() => setMenuOpen((v) => !v)}>✦</button>
       {menuOpen && !isAdding && (
         <PlusMenu
           onReason={() => { setMenuOpen(false); setReasonOpen(true) }}
@@ -297,8 +299,8 @@ function Card({
           title={selectedIds.length > 1 && selectedIds.includes(node.id) ? '删除选中的结点' : '删除整棵子树'}
           message={
             selectedIds.length > 1 && selectedIds.includes(node.id)
-              ? `将删除选中的 ${selectedIds.length} 个结点及其子树，共 N 行，确认？`.replace('N', String(previewMultiRemovalCount(selectedIds)))
-              : `将删除「${display.slice(0, 24)}」及其全部后代，共 N 行（含续行/标签），确认？`.replace('N', String(previewRemovalCount(node.id)))
+              ? `将删除选中的 ${selectedIds.length} 个结点及其子树，共 ${previewMultiRemovalCount(selectedIds)} 行，确认？`
+              : `将删除「${display.slice(0, 24)}」及其全部后代，共 ${previewRemovalCount(node.id)} 行（含续行/标签），确认？`
           }
           anchor={anchor ?? undefined}
           onConfirm={() => {
