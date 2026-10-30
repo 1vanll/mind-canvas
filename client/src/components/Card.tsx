@@ -433,8 +433,12 @@ function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
   )
   const initial = [main, ...cont].join('\n')
   const [text, setText] = useState(initial)
+  const cancelledRef = useRef(false)
+  const committedRef = useRef(false)
 
   const commit = () => {
+    if (committedRef.current) return
+    committedRef.current = true
     if (text.trim() && text !== initial) {
       applyLines((l, pr) => updateNodeContent(l, pr, node.id, text), { autosave: true })
     }
@@ -482,6 +486,7 @@ function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
       onChange={(e) => setText(e.target.value)}
       onDoubleClick={(e) => { e.stopPropagation(); commit(); onDone() }} // 再次双击退出编辑
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return // 中文输入法选词回车
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
           e.preventDefault()
           toggleBold(e.currentTarget)
@@ -493,11 +498,12 @@ function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
           onDone()
         }
         if (e.key === 'Escape') {
+          cancelledRef.current = true
           onDone()
         }
       }}
       onBlur={() => {
-        commit()
+        if (!cancelledRef.current) commit()
         onDone()
       }}
     />

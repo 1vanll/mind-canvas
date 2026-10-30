@@ -49,6 +49,7 @@ export default function InlineAdd({
           placeholder="按你的体例写一行（Enter 添加，Shift+Enter 换行，Esc 取消）"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
               if (text.trim()) onSubmit(text.replace(/\s+$/, ''), fork ?? undefined)

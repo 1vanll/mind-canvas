@@ -37,7 +37,10 @@ export default function RenameDialog({
         autoFocus
         value={name}
         onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter') void submit() }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
+          if (e.key === 'Enter') void submit()
+        }}
       />
       {err && <div className="newf-err">{err}</div>}
       <div className="modal-actions">

@@ -40,7 +40,7 @@ button.primary {
   color: var(--amber); box-shadow: 0 0 12px rgba(255, 159, 28, 0.15);
 }
 .error-banner {
-  position: sticky; top: 0; z-index: 60; padding: 8px 18px; display: flex; gap: 12px; align-items: center;
+  position: sticky; top: 0; z-index: 160; padding: 8px 18px; display: flex; gap: 12px; align-items: center;
   background: rgba(174, 65, 50, 0.18); border-bottom: 1px solid rgba(174, 65, 50, 0.5); color: #e8909a;
 }
 

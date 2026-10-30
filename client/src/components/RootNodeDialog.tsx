@@ -29,6 +29,7 @@ export default function RootNodeDialog({
         placeholder="输入根结点（问题/现象）"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
           if (e.key === 'Enter') {
             e.preventDefault()
             submit()

@@ -3,7 +3,7 @@
 import { useMemo, useState, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
-import { useAppStore } from '../store'
+import { useAppStore, focusCanvas } from '../store'
 import { getNode, type TreeNode } from '../lib/tree'
 import { layoutGraph, estimateSize, type PositionedNode } from '../lib/layout'
 import { nodeLabels } from '../lib/lineOps'
@@ -70,6 +70,7 @@ export default function Canvas() {
 
   // 切换文件：载入该文件的独立树位置与卡片尺寸
   useEffect(() => {
+    pendingRootRef.current = null
     setAutoSizes({})
     if (!filePath) { setBlockOffsets({}); setCardSizes({}); return }
     try {
@@ -271,12 +272,11 @@ export default function Canvas() {
           return
         }
         const card = target.closest('.card') as HTMLElement | null
-        if (!card) {
-          // 点空白画布：先让编辑框失焦保存，再退出编辑
-          const ae = document.activeElement as HTMLElement | null
-          if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT')) ae.blur()
-          stopEditing()
-        }
+        // 点击画布/卡片：提交正在编辑的输入框并接管键盘（preventDefault 会阻止浏览器默认聚焦）
+        const ae = document.activeElement as HTMLElement | null
+        if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT')) ae.blur()
+        viewportRef.current?.focus({ preventScroll: true })
+        if (!card) stopEditing()
         if (card) {
           const bi = Number((card.getAttribute('data-node-id') ?? '').split(':')[0])
           dragBlockRef.current = Number.isFinite(bi) ? bi : null
@@ -296,9 +296,9 @@ export default function Canvas() {
         if (!movedRef.current && Math.hypot(dx, dy) < 3) return
         movedRef.current = true
         if (dragBlockRef.current !== null) {
-          // 拖卡片：只移动这张卡所在的树
+          // 拖卡片：只移动这张卡所在的树（屏幕像素换算成世界坐标）
           const bi = dragBlockRef.current
-          const next = { ...blockOffsets, [bi]: { x: blockStartRef.current.x + dx, y: blockStartRef.current.y + dy } }
+          const next = { ...blockOffsets, [bi]: { x: blockStartRef.current.x + dx / zoom, y: blockStartRef.current.y + dy / zoom } }
           offsetsRef.current = next
           setBlockOffsets(next)
         } else {
@@ -426,6 +426,7 @@ export default function Canvas() {
             }
             addRoot(text, { focus: false })
             setRootPrompt(null)
+            window.setTimeout(focusCanvas, 0)
           }}
         />
       )}

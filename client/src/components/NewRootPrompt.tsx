@@ -25,7 +25,10 @@ export default function NewRootPrompt() {
             value={text}
             placeholder="如：「要不要跳槽」/「纳指为什么涨 20 倍」"
             onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') submit() }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return
+              if (e.key === 'Enter') submit()
+            }}
           />
           <button className="primary" onClick={submit}>创建根结点</button>
         </div>

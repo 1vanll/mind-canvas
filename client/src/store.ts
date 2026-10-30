@@ -204,6 +204,15 @@ function sameBlockNode(pr: ParseResult, blockIndex: number, rootText: string, te
   return block?.nodes.find((n) => n.text === text)
 }
 
+/** 子树里是否有未处理的 AI 候选（按 flags，不做正文子串匹配） */
+function subtreeHasPending(pr: ParseResult, node: TreeNode): boolean {
+  if (node.flags.pending) return true
+  return node.children.some((cid) => {
+    const child = getNode(pr, cid)
+    return child ? subtreeHasPending(pr, child) : false
+  })
+}
+
 /** 去掉附注行：AI 检验时旧附注不进入 context */
 function withoutAnnotationLines(markdown: string): string {
   return markdown.split(/\r?\n/).filter((l) => !/^[\s│　]*⚠/.test(l)).join('\n')
@@ -361,7 +370,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (get().filePath !== filePath) { set({ saving: false }); return false }
       set({ hash: res.hash })
       if (get().docVersion === version) {
-        set({ dirty: false, saving: false, error: null })
+        const err = get().error
+        const clearSaveError = err === 'conflict' || err === 'save-failed' || err === 'save-pending'
+        set({ dirty: false, saving: false, ...(clearSaveError ? { error: null } : {}) })
       } else {
         // 保存期间又有新编辑：保持 dirty，排队再存一次
         set({ saving: false })
@@ -377,7 +388,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   applyLines(mut, opts) {
-    const { lines, pr, selectedId, selectedIds } = get()
+    const { lines, pr, selectedId, selectedIds, collapsed, addingTo, editingId } = get()
     if (!pr) return
     let next: string[]
     try {
@@ -391,12 +402,25 @@ export const useAppStore = create<AppState>((set, get) => ({
     // 行号 id 会随编辑移动：同一棵树内按文本重定位；被删结点自动消失
     const nextSelectedIds = relocateSelections(pr, nextPr, selectedIds)
     const nextSelected = selectedId ? relocateSelection(pr, nextPr, selectedId) : null
-    const nextEditing = get().editingId ? relocateSelection(pr, nextPr, get().editingId) : null
+    const nextEditing = editingId ? relocateSelection(pr, nextPr, editingId) : null
+    const nextCollapsed = new Set<string>()
+    for (const id of collapsed) {
+      const nid = relocateSelection(pr, nextPr, id)
+      if (nid) nextCollapsed.add(nid)
+    }
+    const nextAdding = addingTo
+      ? (() => {
+          const id = relocateSelection(pr, nextPr, addingTo.anchorId)
+          return id ? { ...addingTo, anchorId: id } : null
+        })()
+      : null
     set({
       lines: next, pr: nextPr, dirty: true, docVersion: get().docVersion + 1,
       selectedIds: nextSelectedIds,
       selectedId: nextSelected,
       editingId: nextEditing,
+      collapsed: nextCollapsed,
+      addingTo: nextAdding,
     })
     if (opts?.autosave) void get().save()
   },
@@ -610,7 +634,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (lines.length > 0 && lines[lines.length - 1].trim() !== '') lines.push('')
     lines.push('```shell', t, '```', '')
     const nextPr = parseMd(serializeMd(pr, lines))
-    set({ lines: nextPr.lines, pr: nextPr, dirty: true, error: null })
+    set({ lines: nextPr.lines, pr: nextPr, dirty: true, docVersion: get().docVersion + 1, error: null })
     const last = nextPr.blocks[nextPr.blocks.length - 1]
     const created = last?.nodes.find((n) => n.text === t)
     if (created) {
@@ -799,8 +823,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     const { lines, pr } = get()
     const node = pr && getNode(pr, nodeId)
     if (!node || !pr) return false
-    // 门禁：范围内还有 ❓ 候选未处理
-    if (subtreeMarkdown(lines, pr, nodeId).includes('❓')) {
+    // 门禁：范围内还有 ❓ 候选未处理（只看结点 flags，正文里的 ❓ 不误堵）
+    if (subtreeHasPending(pr, node)) {
       set({ error: 'archive-gate' })
       return false
     }
@@ -830,7 +854,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // 取案例库当前哈希，多设备并发归档时由服务端 409 保护
       const cases = await api.file('context/cases.md')
       await api.archive(archiveDraft, cases.hash)
-      set({ archiveDraft: null, dialog: null })
+      set({ archiveDraft: null, dialog: null, error: null })
       return true
     } catch (e) {
       set({ error: e instanceof ApiError && e.code === 'conflict' ? 'conflict' : 'save-failed' })
