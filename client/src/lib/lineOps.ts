@@ -7,6 +7,7 @@ import { getNode, parseMd } from './tree'
 export const FORK_LABELS = ['等价转换', '分类讨论', '剪枝', '展开'] as const
 export type ForkType = typeof FORK_LABELS[number]
 export type MoveSide = 'left' | 'right'
+export type MovePlacement = MoveSide | 'child'
 export type MergeMode = MoveSide | 'child'
 
 const UNIT_PIPE = '│  ' // 有弟妹的层级单位
@@ -460,7 +461,8 @@ export function isDescendantOf(pr: ParseResult, ancestorId: string, id: string):
 }
 
 /**
- * 移动结点：targetId 为空 → 作为根追加到块末；否则插入到 target 左边/右边。
+ * 移动结点：targetId 为空 → 作为根追加到块末；
+ * 否则挂到 target 左边/右边，或（placement='child'）成为 target 的最后一个子结点。
  * 上一层/同层/下一层只是 target 的选择范围，最终都由 target 的层级决定新深度。
  */
 export function moveNode(
@@ -468,7 +470,7 @@ export function moveNode(
   pr: ParseResult,
   nodeId: string,
   targetId: string | null,
-  side: MoveSide = 'left',
+  placement: MovePlacement = 'left',
 ): string[] {
   const node = nodeOf(pr, nodeId)
   const target = targetId ? nodeOf(pr, targetId) : null
@@ -484,13 +486,15 @@ export function moveNode(
   let insertAt: number
   let isRoot: boolean
   if (target) {
-    if (side === 'left') {
+    if (placement === 'child') {
+      insertAt = insertPoint(pr, target)
+    } else if (placement === 'left') {
       const targetLabel = labelLineOf(pr, target)
       insertAt = targetLabel >= 0 ? targetLabel : target.lineIndex
     } else {
       insertAt = Math.max(...subtreeLineIndexes(pr, target)) + 1
     }
-    isRoot = target.depth < 0
+    isRoot = placement === 'child' ? false : target.depth < 0
   } else {
     insertAt = block.endLine
     isRoot = true
@@ -505,11 +509,13 @@ export function moveNode(
 
   const prefix = isRoot
     ? ''
-    : target?.parent
-      ? childPrefix(pr, nodeOf(pr, target.parent))
-      : ''
+    : placement === 'child'
+      ? childPrefix(pr, target!)
+      : target?.parent
+        ? childPrefix(pr, nodeOf(pr, target.parent))
+        : ''
   const rendered: string[] = []
-  renderSubtree(sub, prefix, false, isRoot, rendered)
+  renderSubtree(sub, prefix, placement === 'child', isRoot, rendered)
   out.splice(insertAt, 0, ...rendered)
   return normalizeGlyphs(out, pr.eol)
 }

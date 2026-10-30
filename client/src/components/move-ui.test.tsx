@@ -70,6 +70,24 @@ describe('右键调整位置', () => {
     expect(lastRoot.depth).toBe(-1)
   })
 
+  it('挂到结点下：当前卡片和子树成为目标最后一个子结点', () => {
+    const node = nodeOf('对这件事要不要做')
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+
+    fireEvent.contextMenu(document.querySelector(`[data-node-id="${node.id}"]`)!, { clientX: 80, clientY: 80 })
+    fireEvent.click(screen.getByText('↕ 调整位置…'))
+    fireEvent.click(screen.getByText('挂到结点下'))
+    fireEvent.click(screen.getByText('L1-b')) // 「方案 B」
+    fireEvent.click(screen.getByText('挂到其下'))
+
+    const pr2 = useAppStore.getState().pr!
+    const moved = pr2.blocks[0].nodes.find((n) => n.text.includes('对这件事要不要做'))!
+    const target = pr2.blocks[0].nodes.find((n) => n.text.includes('「方案 B」'))!
+    expect(moved.parent).toBe(target.id)
+    expect(target.children[target.children.length - 1]).toBe(moved.id)
+    expect(pr2.blocks[0].nodes.find((n) => n.text.includes('1）没有意识到的事'))!.parent).toBe(moved.id)
+  })
+
   it('增加一层：X 吸收原兄弟', () => {
     const node = nodeOf('2）意识到，没有认识到要做的事')
     render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)

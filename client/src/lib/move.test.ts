@@ -69,6 +69,31 @@ describe('moveNode 上一层 / 下一层', () => {
   })
 })
 
+describe('moveNode 挂到结点下', () => {
+  it('当前卡片连同子树成为目标结点的最后一个子结点', () => {
+    const pr = parseMd(raw)
+    const node = byText(pr, '对这件事要不要做')
+    const target = byText(pr, '「方案 B」')
+    const lines = moveNode(pr.lines, pr, node.id, target.id, 'child')
+    const pr2 = apply(pr, lines)
+
+    const moved = byText(pr2, '对这件事要不要做')
+    const target2 = byText(pr2, '「方案 B」')
+    expect(moved.depth).toBe(target2.depth + 1)
+    expect(moved.parent).toBe(target2.id)
+    expect(target2.children[target2.children.length - 1]).toBe(moved.id)
+    // 原卡片的所有子结点随迁
+    expect(byText(pr2, '1）没有意识到的事').parent).toBe(moved.id)
+  })
+
+  it('不能挂到自己的后代下', () => {
+    const pr = parseMd(raw)
+    const node = byText(pr, '对这件事要不要做')
+    const descendant = byText(pr, '1）没有意识到的事')
+    expect(() => moveNode(pr.lines, pr, node.id, descendant.id, 'child')).toThrow()
+  })
+})
+
 describe('moveNode 边界', () => {
   it('不能移进自己的子树', () => {
     const pr = parseMd(raw)
