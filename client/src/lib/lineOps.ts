@@ -85,6 +85,14 @@ function isLastChild(pr: ParseResult, node: TreeNode): boolean {
 // 作为裸根行时会被 parser 重新分类的前导字符（空白/#/↓/树符/续行符/代码围栏）
 const UNSAFE_ROOT_START = /^(?:[ \t 　]|#|↓|[├└][─—━]|→|↩|⚠|❓|\*|（|\(|```|~~~)/
 
+// 续行若以这些字符开头，parser 会把它当注释/标签/附注/结点/围栏/裸│；用 NBSP 逃逸
+const UNSAFE_CONT_START = /^(?:#|↓|⚠|[├└][─—━]|```|~~~|│+\s*$|\|+\s*$)/
+function protectContinuationLine(line: string): string {
+  if (line.startsWith(' ')) return line
+  const protectedLine = protectContentLine(line)
+  return UNSAFE_CONT_START.test(protectedLine) ? ' ' + protectedLine : protectedLine
+}
+
 /** 根结点必须能作为裸文本行存活；否则报错，避免卡片静默消失 */
 export function assertSafeRootText(text: string): void {
   const first = text.split(/\r?\n/)[0] ?? ''
@@ -104,7 +112,7 @@ export function insertChildWithInfo(lines: string[], pr: ParseResult, nodeId: st
   const at = insertPoint(pr, node)
   const parts = text.split(/\r?\n/)
   const main = protectContentLine(parts[0] ?? '')
-  const cont = parts.slice(1).map((l) => `${prefix}   ${protectContentLine(l)}`)
+  const cont = parts.slice(1).map((l) => `${prefix}   ${protectContinuationLine(l)}`)
   const newLines = [
     ...(fork ? [`${prefix}↓ ${fork}`] : []),
     `${prefix}└─ ${main}`,
@@ -112,6 +120,18 @@ export function insertChildWithInfo(lines: string[], pr: ParseResult, nodeId: st
   ]
   out.splice(at, 0, ...newLines)
   return { lines: out, lineIndex: at + (fork ? 1 : 0) }
+}
+
+/** 按当前树结构重排所有分支的缩进单位（│/空格），修复插入/删除后的陈旧单位 */
+function normalizeBranchUnits(lines: string[], pr: ParseResult): string[] {
+  let out = lines
+  for (const block of pr.blocks) {
+    for (const node of block.nodes) {
+      if (!node.parent) continue
+      out = setBranchLastUnit(out, pr, node.id, isLastChild(pr, node))
+    }
+  }
+  return out
 }
 
 /** 按树的兄弟顺序归一化树符：末子 └，其余 ├（删除/拒绝候选后修复体例） */
@@ -129,7 +149,7 @@ function normalizeGlyphs(lines: string[], eol: '\n' | '\r\n'): string[] {
       })
     }
   }
-  return out
+  return normalizeBranchUnits(out, pr)
 }
 
 /**
@@ -194,7 +214,7 @@ export function insertSiblingWithInfo(lines: string[], pr: ParseResult, nodeId: 
   const at = insertPoint(pr, node)
   const parts = text.split(/\r?\n/)
   const main = protectContentLine(parts[0] ?? '')
-  const cont = parts.slice(1).map((l) => `${prefix}   ${protectContentLine(l)}`)
+  const cont = parts.slice(1).map((l) => `${prefix}   ${protectContinuationLine(l)}`)
   const newLines = [
     ...(fork ? [`${prefix}↓ ${fork}`] : []),
     `${prefix}${glyph}${main}`,
@@ -267,7 +287,7 @@ export function updateNodeContent(
   // 删掉旧续行（从后往前），再在主行后插入新续行
   for (const i of [...node.contLines].sort((a, b) => b - a)) out.splice(i, 1)
   const prefix = childPrefix(pr, node) + '   '
-  const cont = parts.slice(1).map((l) => `${prefix}${protectContentLine(l)}`)
+  const cont = parts.slice(1).map((l) => `${prefix}${protectContinuationLine(l)}`)
   out.splice(node.lineIndex + 1, 0, ...cont)
 
   // 入边标签（可选）：与正文一起提交，避免编辑中插入/删除行导致卡片重挂

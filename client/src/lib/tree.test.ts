@@ -36,11 +36,26 @@ describe('parseMd 块结构', () => {
     expect(b2.nodes[0].contLines.length).toBe(1)
   })
 
-  it('块以树符行开头（无根行）时，首个 depth 0 结点提升为根', () => {
+  it('检测混合 CRLF/LF（保存前拒绝，避免统一换行）', () => {
+    expect(parseMd('a\r\nb\nc\r\n').mixedEol).toBe(true)
+    expect(parseMd('a\r\nb\r\n').mixedEol).toBe(false)
+    expect(parseMd('a\nb\n').mixedEol).toBe(false)
+  })
+
+  it('全角空格缩进按 3 列单位计算多级深度', () => {
+    const pr = parseMd('```shell\n「根」\n└─ A\n│　└─ B\n│　│　└─ C\n```\n')
+    const nodes = pr.blocks[0].nodes
+    expect(nodes.find((n) => n.text === 'B')!.depth).toBe(1)
+    expect(nodes.find((n) => n.text === 'C')!.depth).toBe(2)
+    expect(nodes.find((n) => n.text === 'C')!.parent).toBe(nodes.find((n) => n.text === 'B')!.id)
+  })
+
+  it('块以树符行开头（无根行）时，所有无父结点都进入 roots', () => {
     const p = parseMd('```shell\n├─ A\n└─ B\n```\n')
     expect(p.blocks.length).toBe(1)
-    expect(p.blocks[0].roots.length).toBe(1)
+    expect(p.blocks[0].roots.length).toBe(2)
     expect(p.blocks[0].nodes.length).toBe(2)
+    expect(p.blocks[0].nodes.every((n) => n.parent === null)).toBe(true)
   })
 
   it('只有一行根结点的块也能解析（新建树场景）', () => {
@@ -115,6 +130,14 @@ describe('parseMd 树结构', () => {
     const fw = byText(pr, 1, '全角空格缩进')
     expect(fw.depth).toBe(1)
     expect(fw.parent).toBe(byText(pr, 1, '独立子结点').id)
+  })
+
+  it('卡片内的代码围栏不会提前关闭外层 shell 块', () => {
+    const md = '```shell\n「根」\n└─ A\n   └─ B\n      ```js\n      const x = 1\n      ```\n      ~~~\n```\n'
+    const pr = parseMd(md)
+    expect(pr.blocks).toHaveLength(1)
+    const b = pr.blocks[0].nodes.find((n) => n.text === 'B')!
+    expect(b.contLines.length).toBeGreaterThanOrEqual(4)
   })
 
   it('块内注释不打断上一卡片的续行归属', () => {

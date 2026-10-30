@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { parseMd, serializeMd, type ParseResult, type TreeNode } from './tree'
 import {
-  insertChild, updateNodeText, deleteSubtree, insertCandidates,
+  insertChild, updateNodeText, updateNodeContent, deleteSubtree, insertCandidates,
   adoptCandidate, rejectCandidate, toggleControllable, subtreeMarkdown,
 } from './lineOps'
 
@@ -34,6 +34,30 @@ describe('insertChild', () => {
     expect(child.parent).toBe(byText(pr2, 0, '「新功能上线计划」').id)
     // 「方案 B」仍挂根下
     expect(byText(pr2, 0, '「方案 B」').parent).toBe(child.parent)
+  })
+
+  it('插入/删除后分支缩进单位同步更新', () => {
+    const md = '```shell\n「根」\n├─ A\n│  └─ A1\n└─ B\n```\n'
+    const pr = parseMd(md)
+    const b = byText(pr, 0, 'B')
+    const afterDelete = deleteSubtree(pr.lines, pr, b.id).lines
+    expect(afterDelete.some((l) => l === '   └─ A1')).toBe(true)
+
+    const pr2 = parseMd(md)
+    const root = byText(pr2, 0, '「根」')
+    const afterInsert = insertChild(pr2.lines, pr2, root.id, 'C')
+    expect(afterInsert.some((l) => l === '│  └─ A1')).toBe(true)
+  })
+
+  it('续行以 # 开头时用 NBSP 逃逸，不被吞成注释', () => {
+    const pr = parseMd(raw)
+    const node = byText(pr, 0, '检查清单')
+    const lines = updateNodeContent(pr.lines, pr, node.id, '第一行\n# 标题\n第三行')
+    const pr2 = apply(pr, lines)
+    const n = byText(pr2, 0, '第一行')
+    expect(n.contLines.length).toBe(2)
+    expect(pr2.lines[n.contLines[0]]).toContain('# 标题')
+    expect(pr2.lines[n.contLines[1]]).toContain('第三行')
   })
 
   it('不修改输入的 lines 数组（叶子结点也返回新数组）', () => {

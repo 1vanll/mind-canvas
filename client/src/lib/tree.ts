@@ -46,6 +46,7 @@ export interface TreeBlock {
 export interface ParseResult {
   eol: Eol
   hasTrailingEol: boolean
+  mixedEol: boolean // 文件同时含 CRLF 与 LF：保存会破坏字节级往返，必须拒绝
   lines: string[] // 文件原文行（唯一事实；所有编辑都作用于此）
   blocks: TreeBlock[]
   headings: { line: number; text: string; level: number }[]
@@ -77,6 +78,9 @@ function parseFlags(text: string): TreeNodeFlags {
 
 export function parseMd(text: string): ParseResult {
   const eol = detectEol(text)
+  const crlf = (text.match(/\r\n/g) ?? []).length
+  const lf = (text.match(/(?<!\r)\n/g) ?? []).length
+  const mixedEol = crlf > 0 && lf > 0
   const hasTrailingEol = text.endsWith(eol)
   let lines = text.split(/\r?\n/)
   if (hasTrailingEol && lines.length > 0) lines = lines.slice(0, -1)
@@ -87,19 +91,26 @@ export function parseMd(text: string): ParseResult {
   let inFence = false
   let fenceStart = -1
   let fenceLang = ''
+  let fenceMark = ''
+  let fenceLen = 0
   let blockIndex = 0
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     const t = line.trim()
+    const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
 
-    if (!inFence && /^(```|~~~)/.test(t)) {
-      inFence = true
-      fenceStart = i
-      fenceLang = t.replace(/^(```|~~~)\s*/, '').toLowerCase()
-      continue
-    }
-    if (inFence && /^(```|~~~)/.test(t)) {
+    if (!inFence) {
+      if (fence) {
+        inFence = true
+        fenceStart = i
+        fenceMark = fence[1][0]
+        fenceLen = fence[1].length
+        fenceLang = fence[2].trim().toLowerCase()
+        continue
+      }
+    } else if (fence && fence[1][0] === fenceMark && fence[1].length >= fenceLen && fence[2].trim() === '') {
+      // 关闭围栏：同字符、长度不短于开启、只允许空白；缩进 >3 不算关闭
       inFence = false
       const content = lines.slice(fenceStart + 1, i)
       // 判定为树块：①围栏语言为 shell 且存在结点行；或 ②内容含树符（兼容裸围栏的树）。
@@ -122,7 +133,7 @@ export function parseMd(text: string): ParseResult {
     }
   }
 
-  return { eol, hasTrailingEol, lines, blocks, headings }
+  return { eol, hasTrailingEol, mixedEol, lines, blocks, headings }
 }
 
 function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, lines: string[]): TreeBlock {
@@ -166,11 +177,11 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
       continue
     }
 
-    // 树符行：深度 = round(前缀长度/3)。树符单位宽 3（"│  " 或 └─ 之后的 "   "），
-    // 兼容全角空格（宽≈2 计 1 单位）；树序性质保证新结点深度 ≤ 上一结点深度+1，做钳制。
+    // 树符行：深度按前缀显示宽度/3（`│  ` 与 `│　` 都是一个 3 列单位；全角空格按 2 列）
     const m = /^([ \t│　]*)([├└])([─—━]+)\s?(.*)$/.exec(line)
     if (m) {
-      let depth = Math.round(m[1].length / 3)
+      const width = [...m[1]].reduce((n, ch) => n + (ch === '　' ? 2 : ch === '\t' ? 4 : 1), 0)
+      let depth = Math.round(width / 3)
       if (lastNode) depth = Math.min(depth, lastNode.depth + 1)
       const node: TreeNode = {
         id: `${blockIndex}:${i}`,
@@ -250,6 +261,10 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
   if (block.roots.length === 0) {
     const first = block.nodes.find((n) => n.depth === 0)
     if (first) block.roots.push(first.id)
+  }
+  // 所有 parent=null 的结点都必须是根，避免出现 roots 覆盖不到的无父结点
+  for (const node of block.nodes) {
+    if (!node.parent && !block.roots.includes(node.id)) block.roots.push(node.id)
   }
 
   return block
