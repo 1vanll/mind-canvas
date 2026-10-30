@@ -5,15 +5,9 @@ import { useAppStore } from '../store'
 import { serializeMd } from '../lib/tree'
 
 export default function MarkdownView() {
-  const { pr, lines, filePath, setMarkdownAll, save, aiStructureSelection, aiBusy } = useAppStore()
-  const [text, setText] = useState('')
+  const { pr, lines, setMarkdownAll, save, aiStructureSelection, aiBusy } = useAppStore()
   const [menu, setMenu] = useState<{ x: number; y: number; text: string } | null>(null)
-
-  // 只在切换文件时同步，避免 AI 插入/自动保存覆盖用户正在输入的内容
-  useEffect(() => {
-    if (pr) setText(serializeMd(pr, lines))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filePath])
+  const text = pr ? serializeMd(pr, lines) : ''
 
   // 点击任意处关闭右键菜单
   useEffect(() => {
@@ -29,13 +23,12 @@ export default function MarkdownView() {
         className="md-editor"
         value={text}
         spellCheck={false}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => {
-          setMarkdownAll(text)
-          void save()
-        }}
+        onChange={(e) => setMarkdownAll(e.target.value)}
+        onBlur={() => { void save() }}
         onContextMenu={(e) => {
-          const selected = window.getSelection()?.toString() ?? ''
+          // textarea 的选区在 selectionStart/End，Chromium 下 window.getSelection() 通常为空
+          const ta = e.currentTarget
+          const selected = ta.value.slice(ta.selectionStart, ta.selectionEnd)
           if (!selected.trim()) return // 无选区：保留浏览器默认菜单
           e.preventDefault()
           setMenu({ x: e.clientX, y: e.clientY, text: selected })

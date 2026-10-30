@@ -43,9 +43,9 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('Markdown 选区 AI 转树', () => {
   it('选中 → 右键 → AI 转化为树 → 草稿确认 → 追加新树，原文保留', async () => {
-    vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => '一段不标准的记录：结论A，因为B和C' } as any)
     render(<MarkdownView />)
-    const editor = screen.getByRole('textbox')
+    const editor = screen.getByRole('textbox') as HTMLTextAreaElement
+    editor.setSelectionRange(0, editor.value.length)
 
     fireEvent.contextMenu(editor, { clientX: 120, clientY: 80 })
     fireEvent.click(screen.getByText('AI 转化为树（作为另一棵树，保留原文）'))
@@ -67,9 +67,19 @@ describe('Markdown 选区 AI 转树', () => {
   })
 
   it('无选中内容：不弹自定义菜单', () => {
-    vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => '' } as any)
     render(<MarkdownView />)
-    fireEvent.contextMenu(screen.getByRole('textbox'), { clientX: 10, clientY: 10 })
+    const editor = screen.getByRole('textbox') as HTMLTextAreaElement
+    editor.setSelectionRange(0, 0)
+    fireEvent.contextMenu(editor, { clientX: 10, clientY: 10 })
     expect(screen.queryByText('AI 转化为树（作为另一棵树，保留原文）')).toBeNull()
+  })
+
+  it('输入即写入 store 并标记 dirty（刷新前会提示）', () => {
+    render(<MarkdownView />)
+    const editor = screen.getByRole('textbox') as HTMLTextAreaElement
+    fireEvent.change(editor, { target: { value: '# 草稿改动\n' } })
+    const s = useAppStore.getState()
+    expect(s.dirty).toBe(true)
+    expect(s.lines).toContain('# 草稿改动')
   })
 })

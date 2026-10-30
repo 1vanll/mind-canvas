@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
 import { WORKSPACE_DIR } from './lib/workspace'
-import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, nodeLabels, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
+import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -16,6 +16,7 @@ const ALIGN_KEY = 'td:align'
 
 const LAST_FILE_KEY = 'td:lastFile'
 const lastCardKey = (path: string) => `td:lastCard:${path}`
+let fileLoadSeq = 0
 
 function readLastFile(): string | null {
   try { return localStorage.getItem(LAST_FILE_KEY) } catch { return null }
@@ -284,8 +285,18 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async openFile(path) {
+    const seq = ++fileLoadSeq
+    const before = get()
+    // 切换/重开文件前先保存当前改动；保存失败或仍有保存进行中时不允许切换
+    if (before.saving || before.dirty) {
+      if (before.saving) { set({ error: 'save-pending' }); return }
+      const ok = await get().save()
+      if (!ok || seq !== fileLoadSeq) return
+      if (get().dirty || get().saving) { set({ error: 'save-pending' }); return }
+    }
     try {
       const { content, hash } = await api.file(path)
+      if (seq !== fileLoadSeq) return // 已有更新的打开请求，旧响应作废
       const pr = parseMd(content)
       set({
         filePath: path, pr, lines: pr.lines, hash, dirty: false, collapsed: new Set<string>(),
@@ -305,6 +316,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         if (target) set({ selectedId: target.id, selectedIds: [target.id], focusRequest: get().focusRequest + 1 })
       }
     } catch {
+      if (seq !== fileLoadSeq) return
       // 上次文件已不存在/不可读：清掉恢复记录，避免每次回到前台反复失败
       try { localStorage.removeItem(LAST_FILE_KEY) } catch { /* 忽略 */ }
       set({ error: 'open-failed', lastFile: null })
@@ -587,6 +599,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     const { pr } = get()
     const t = text.trim()
     if (!pr || !t) return
+    try {
+      assertSafeRootText(t)
+    } catch (e) {
+      set({ error: (e as Error).message })
+      return
+    }
     const lines = [...pr.lines]
     // 文件末尾保证有空行分隔，再追加树块
     if (lines.length > 0 && lines[lines.length - 1].trim() !== '') lines.push('')

@@ -18,6 +18,7 @@ import StreamProgress from './components/StreamProgress'
 const ERROR_TEXT: Record<string, string> = {
   conflict: '⚠ 文件已被外部修改（同步盘/其他编辑器/另一台机）——已阻止写入。请复制你的修改，点「重开文件」加载最新版后合并。',
   'save-failed': '⚠ 保存失败（网络/服务器）——改动仍在前端，可重试。',
+  'save-pending': '⚠ 当前文件仍在保存——请等保存完成后再切换文件。',
   'load-files-failed': '⚠ 文件列表加载失败。',
   'archive-gate': '⚠ 归档门禁：选中范围内还有 ❓ 候选未处理——先在「候选」面板逐条采纳/不采纳，再归档。',
   'ai:cli-missing': '⚠ AI 不可用（claude CLI 未安装/未登录）——手动路径不受影响。',

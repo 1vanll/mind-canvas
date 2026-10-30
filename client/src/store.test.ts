@@ -155,6 +155,35 @@ describe('moveNodeTo 选中实际移动的结点', () => {
   })
 })
 
+describe('openFile 保护未保存改动', () => {
+  it('有 dirty 时先保存成功，再打开目标文件', async () => {
+    await useAppStore.getState().openFile('notes/a.md')
+    useAppStore.getState().applyLines((lines) => [...lines, '待保存行'])
+    await useAppStore.getState().openFile('b.md')
+
+    const s = useAppStore.getState()
+    expect(s.filePath).toBe('b.md')
+    const put = (fetch as any).mock.calls.find((c: any[]) => c[1]?.method === 'PUT')
+    expect(put).toBeTruthy()
+  })
+
+  it('保存失败（409）时不切换文件，改动与错误都保留', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/file?')) return jsonRes({ content: mdText, hash: 'h1' })
+      if (url.includes('/api/file') && init?.method === 'PUT') return jsonRes({ error: 'conflict' }, 409)
+      throw new Error('unexpected url ' + url)
+    }))
+    await useAppStore.getState().openFile('notes/a.md')
+    useAppStore.getState().applyLines((lines) => [...lines, '不能丢的行'])
+    await useAppStore.getState().openFile('b.md')
+
+    const s = useAppStore.getState()
+    expect(s.filePath).toBe('notes/a.md')
+    expect(s.lines).toContain('不能丢的行')
+    expect(s.error).toBe('conflict')
+  })
+})
+
 describe('loadFiles 捕获 workspaceDir', () => {  it('响应带 workspaceDir 时写入状态', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.includes('/api/tree')) return jsonRes({ files: ['a.md'], workspaceDir: '我的思考' })
