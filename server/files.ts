@@ -69,12 +69,14 @@ function newFileTemplate(title: string): string {
   // 本地日期（UTC 会在凌晨写成前一天）
   const d = new Date()
   const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  // 标题里的换行会注入额外 Markdown 结构（如新树块），压成单行
+  const safeTitle = title.replace(/[\r\n]+/g, ' ').trim()
   return [
     '---',
     'type: Note',
     '---',
     '',
-    `# ${title}`,
+    `# ${safeTitle}`,
     '',
     `> MindCanvas · 新建于 ${date}`,
     '',
@@ -273,11 +275,25 @@ export function createFilesRouter(config: AppConfig): Router {
 
 // 统一错误处理（挂载顺序在路由之后）
 export function errorMiddleware(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
-  const code = (err as NodeJS.ErrnoException)?.code
+  const e = err as NodeJS.ErrnoException & { status?: number; statusCode?: number; type?: string }
+  const code = e?.code
   if (code === 'ENOENT') {
     res.status(404).json({ error: '文件不存在' })
     return
   }
-  console.error('[files] 内部错误:', err)
+  if (code === 'EISDIR' || code === 'ENOTDIR') {
+    res.status(400).json({ error: '不是可读文件' })
+    return
+  }
+  if (code === 'EACCES' || code === 'EPERM') {
+    res.status(403).json({ error: '无权限' })
+    return
+  }
+  const status = e?.status ?? e?.statusCode
+  if (status && status >= 400 && status < 500) {
+    res.status(status).json({ error: e?.type ?? 'bad-request' })
+    return
+  }
+  console.error('[files] 内部错误:', code ?? e?.message ?? err)
   res.status(500).json({ error: 'internal' })
 }

@@ -15,38 +15,49 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 describe('loadConfig workspaceDir', () => {
   it('缺省 → 默认 MindCanvas/workspace（老配置零迁移）', () => {
-    const c = loadConfig(cfgPath('a.json', { vaultRoot: '/tmp/v' }))
+    const c = loadConfig(cfgPath('a.json', { vaultRoot: dir }))
     expect(c.workspaceDir).toBe('MindCanvas/workspace')
     expect(c.workspaceDir).toBe(DEFAULT_WORKSPACE_DIR)
   })
 
   it('自定义子目录原样保留', () => {
-    const c = loadConfig(cfgPath('b.json', { vaultRoot: '/tmp/v', workspaceDir: 'notes/想法' }))
+    const c = loadConfig(cfgPath('b.json', { vaultRoot: dir, workspaceDir: 'notes/想法' }))
     expect(c.workspaceDir).toBe('notes/想法')
   })
 
   it('归一化：反斜杠→斜杠；去首尾空白与首尾斜杠', () => {
-    const c = loadConfig(cfgPath('c.json', { vaultRoot: '/tmp/v', workspaceDir: ' notes\\想法/ ' }))
+    const c = loadConfig(cfgPath('c.json', { vaultRoot: dir, workspaceDir: ' notes\\想法/ ' }))
     expect(c.workspaceDir).toBe('notes/想法')
   })
 
   it('绝对路径 → 启动报错', () => {
-    expect(() => loadConfig(cfgPath('d.json', { vaultRoot: '/tmp/v', workspaceDir: '/abs/path' }))).toThrow()
+    expect(() => loadConfig(cfgPath('d.json', { vaultRoot: dir, workspaceDir: '/abs/path' }))).toThrow()
   })
 
   it('含 .. → 启动报错', () => {
-    expect(() => loadConfig(cfgPath('e.json', { vaultRoot: '/tmp/v', workspaceDir: 'a/../b' }))).toThrow()
+    expect(() => loadConfig(cfgPath('e.json', { vaultRoot: dir, workspaceDir: 'a/../b' }))).toThrow()
   })
 
   it('空白字符串 → 启动报错（想用默认请删除该字段）', () => {
-    expect(() => loadConfig(cfgPath('f.json', { vaultRoot: '/tmp/v', workspaceDir: '  ' }))).toThrow()
+    expect(() => loadConfig(cfgPath('f.json', { vaultRoot: dir, workspaceDir: '  ' }))).toThrow()
   })
 
   it('非字符串 → 启动报错', () => {
-    expect(() => loadConfig(cfgPath('g.json', { vaultRoot: '/tmp/v', workspaceDir: 123 }))).toThrow()
+    expect(() => loadConfig(cfgPath('g.json', { vaultRoot: dir, workspaceDir: 123 }))).toThrow()
   })
 
   it('缺 vaultRoot → 启动报错（既有行为钉住）', () => {
     expect(() => loadConfig(cfgPath('h.json', { workspaceDir: 'x' }))).toThrow()
+  })
+
+  it('非法 JSON / 非数字超时 / 非字符串模型 / workspace 为 . 或 UNC 都早失败', () => {
+    const badJson = join(dir, 'bad.json')
+    writeFileSync(badJson, '{not json', 'utf8')
+    expect(() => loadConfig(badJson)).toThrow(/不是合法 JSON/)
+    expect(() => loadConfig(cfgPath('i.json', { vaultRoot: dir, aiTimeoutSec: '600' }))).toThrow(/aiTimeoutSec/)
+    expect(() => loadConfig(cfgPath('j.json', { vaultRoot: dir, aiTimeoutSec: -1 }))).toThrow(/aiTimeoutSec/)
+    expect(() => loadConfig(cfgPath('k.json', { vaultRoot: dir, claudeModel: 123 }))).toThrow(/claudeModel/)
+    expect(() => loadConfig(cfgPath('l.json', { vaultRoot: dir, workspaceDir: '.' }))).toThrow(/workspaceDir/)
+    expect(() => loadConfig(cfgPath('m.json', { vaultRoot: dir, workspaceDir: '\\\\server\\share' }))).toThrow(/workspaceDir/)
   })
 })

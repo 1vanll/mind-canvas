@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -21,12 +21,13 @@ const projectRoot = resolve(fileURLToPath(import.meta.url), '../..')
 function normalizeWorkspaceDir(raw: string): string {
   const trimmed = raw.trim()
   if (!trimmed) throw new Error('config.json 的 workspaceDir 不能为空；想用默认目录请删除该字段（默认 MindCanvas/workspace）')
-  if (trimmed.startsWith('/') || /^[A-Za-z]:/.test(trimmed)) {
-    throw new Error(`config.json 的 workspaceDir 非法：${raw}（须为 vault 内相对子目录，不能是绝对路径）`)
+  if (trimmed.startsWith('/') || /^[A-Za-z]:/.test(trimmed) || trimmed.startsWith('\\\\')) {
+    throw new Error(`config.json 的 workspaceDir 非法：${raw}（须为 vault 内相对子目录，不能是绝对路径/UNC）`)
   }
   const dir = trimmed.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
-  if (!dir || dir.split('/').includes('..')) {
-    throw new Error(`config.json 的 workspaceDir 非法：${raw}（须为 vault 内相对子目录，不能包含 ..）`)
+  const segments = dir.split('/')
+  if (!dir || dir === '.' || segments.some((s) => !s || s === '.' || s === '..')) {
+    throw new Error(`config.json 的 workspaceDir 非法：${raw}（须为 vault 内非根相对子目录，不能包含 . / ..）`)
   }
   return dir
 }
@@ -38,13 +39,32 @@ export function loadConfig(path = resolve(projectRoot, 'config.json')): AppConfi
   } catch {
     throw new Error('未找到 config.json：请复制 config.example.json 为 config.json 并配置 vaultRoot')
   }
-  const parsed = JSON.parse(raw) as Partial<AppConfig>
-  if (!parsed.vaultRoot) throw new Error('config.json 缺少 vaultRoot（vault 根目录绝对路径）')
+  let parsed: Partial<AppConfig>
+  try {
+    parsed = JSON.parse(raw) as Partial<AppConfig>
+  } catch {
+    throw new Error('config.json 不是合法 JSON')
+  }
+  if (typeof parsed.vaultRoot !== 'string' || !parsed.vaultRoot.trim()) {
+    throw new Error('config.json 缺少 vaultRoot（vault 根目录绝对路径）')
+  }
+  const vaultRoot = resolve(parsed.vaultRoot)
+  try {
+    if (!statSync(vaultRoot).isDirectory()) throw new Error()
+  } catch {
+    throw new Error(`config.json 的 vaultRoot 不存在或不是目录：${parsed.vaultRoot}`)
+  }
   if (parsed.workspaceDir !== undefined && typeof parsed.workspaceDir !== 'string') {
     throw new Error('config.json 的 workspaceDir 须为字符串（vault 内相对子目录）')
   }
+  if (parsed.aiTimeoutSec !== undefined && (typeof parsed.aiTimeoutSec !== 'number' || !Number.isFinite(parsed.aiTimeoutSec) || parsed.aiTimeoutSec <= 0)) {
+    throw new Error('config.json 的 aiTimeoutSec 须为正数（秒）')
+  }
+  if (parsed.claudeModel !== undefined && typeof parsed.claudeModel !== 'string') {
+    throw new Error('config.json 的 claudeModel 须为字符串')
+  }
   return {
-    vaultRoot: resolve(parsed.vaultRoot),
+    vaultRoot,
     workspaceDir: parsed.workspaceDir === undefined ? DEFAULT_WORKSPACE_DIR : normalizeWorkspaceDir(parsed.workspaceDir),
     aiTimeoutSec: parsed.aiTimeoutSec ?? 600,
     claudeModel: parsed.claudeModel ?? '',

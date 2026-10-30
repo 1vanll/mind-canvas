@@ -307,11 +307,15 @@ export function runClaudeStreamJson(
 
 /** 纠偏案例编号：现有最大 #案例N，caseMd 标题号 ≤ N 时改写为 N+1 */
 function renumberCase(caseMd: string, existing: string): string {
-  const nums = [...existing.matchAll(/#案例(\d+)/g)].map((m) => Number(m[1]))
+  const nums = [...existing.matchAll(/^[ \t]*(?:#{1,6}[ \t]+)?#案例(\d+)/gm)].map((m) => Number(m[1]))
   const max = nums.length > 0 ? Math.max(...nums) : 0
-  return caseMd.replace(/(#案例)(\d+)/g, (_all, head: string, n: string) =>
-    Number(n) <= max ? `${head}${max + 1}` : `${head}${n}`,
-  )
+  // 只改行首的案例标题（含代码块内标题），不改正文明细里的“见 #案例N”引用
+  return caseMd.split(/\r?\n/).map((line) => {
+    const m = /^([ \t]*(?:#{1,6}[ \t]+)?#案例)(\d+)/.exec(line)
+    if (!m) return line
+    const n = Number(m[2])
+    return n <= max ? `${m[1]}${max + 1}${line.slice(m[0].length)}` : line
+  }).join('\n')
 }
 
 export interface AiDeps {
@@ -405,6 +409,10 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
       const { caseMd, baseHash } = req.body as { caseMd?: string; baseHash?: string }
       if (typeof caseMd !== 'string' || caseMd.trim().length === 0) {
         res.status(400).json({ ok: false, error: 'caseMd 为空' })
+        return
+      }
+      if (!/^[ \t]*#{1,6}[ \t]+#案例\d+/.test(caseMd.trim())) {
+        res.status(400).json({ ok: false, error: 'caseMd 缺少 #案例 标题' })
         return
       }
       if (typeof baseHash !== 'string') {
