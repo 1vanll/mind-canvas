@@ -73,10 +73,13 @@ export interface PromptCtx {
   caseSample?: string
 }
 
+/** 表达要求：所有动作共用的一句（构建 prompt 的层，与 vault 文件无关） */
+const EXPRESSION_RULE = '【表达要求】用容易理解的中文；不要乱用或堆砌词汇，不造术语；能用日常说法就不用抽象名词；减少不必要的数学符号、公式和变量名（必须使用时要先用大白话解释它是什么意思）。\n'
+
 export function buildPrompt(layers: { methodology: string; style: string }, action: AiAction, ctx: PromptCtx): string {
   const parts = [
     '你正在为用户 用户 的「MindCanvas」工作。以下是他的思维体系与要求，严格遵守。\n',
-    '【表达要求】用容易理解的中文；不要乱用或堆砌词汇，不造术语；能用日常说法就不用抽象名词；减少不必要的数学符号、公式和变量名（必须使用时要先用大白话解释它是什么意思）。\n',
+    EXPRESSION_RULE,
     '【第一层：方法论】\n' + layers.methodology,
     '\n【第二层：表达体例】\n' + layers.style,
     '\n【第三层：当前问题树（仅这一棵，不要引用其他树）】\n' + ctx.blockMarkdown,
@@ -97,6 +100,94 @@ function extract(text: string, tag: string): string {
   const m = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(text)
   if (!m) throw new Error('bad-output')
   return m[1].trim()
+}
+
+// ── AI解释（理解分叉）：向下铺结构 / 向上补断档 ────────────────────────────
+// 与四层 context 的 reason/check 不同：这里不读 vault 文件（方法论/体例全文对单行卡片是噪声），
+// 只保留「表达要求 + 方法要点 + 当前树 + 目标 + 指令」五段。
+
+export type ExplainAction = 'explain-down' | 'explain-up'
+
+export interface ExplainCtx {
+  blockMarkdown: string
+  /** 向下分叉：要解释的卡片 */
+  targetText?: string
+  /** 向上分叉：断档边的两端 */
+  parentText?: string
+  childText?: string
+  userPrompt?: string
+  /** 向上分叉重新生成：上一版中间结点 */
+  prevText?: string
+  /** 向上分叉重新生成：用户附注（上一版哪里不对） */
+  note?: string
+}
+
+const EXPLAIN_METHOD = `【方法要点】理解一门知识 = 树上每一步都能从上一层推导出来：答得出「为什么是这几条」「为什么从这步到那步」。答不出就补中间层（溯因），不要硬记。`
+
+const EXPLAIN_INSTRUCTIONS: Record<ExplainAction, string> = {
+  'explain-down': `你的任务：解释「目标卡片」这个知识点里面是什么——按知识本来的结构，分解出这一层的主要内容分支。
+方法：像分类讨论一样切分——每条分支是同一层的一个主要部分；分支之间不重叠，合起来覆盖这一层主体；不引入当前树里已有的内容。
+数量与格式：2-6 条；每条一行裸文本（可用 → 前缀），不要树符、编号、解释。
+自查（每条都要过）：
+- 说清一个部分，不空泛（❌「网络很重要，要加强学习」）
+- 属于这一层，不跳级（❌只丢一个「分层模型」而不给这一层的实际部分）
+- 正例：「相邻两站之间怎么传不出错 → 链路层」
+只输出如下标记段，段外不要有任何内容：
+<BRANCHES>
+分支1
+分支2
+</BRANCHES>`,
+  'explain-up': `你的任务：用户在「父结点 → 子结点」这一步断档了。补一个中间结点 M，使 父 → M → 子 每一步都走得通。
+方法：把这一步的理解间距对半切开——M 是从父推出子所缺的那一环（隐含前提、未展开的中间概念，或拆小的一步），不是两端信息的复述。
+自查：
+- 补上后链路显然通：看完 M 就明白「为什么从父能到子」
+- ❌「网络由多个结点组成」（复述两端，没打通推导）
+- 正例（父=计算机网络，子=相邻两站怎么传不出错）：「没有直通线：网络由无数段短链路串成，端到端靠接力」
+格式：恰一行裸文本，不造术语，长度与普通卡片一行相当。
+只输出如下标记段，段外不要有任何内容：
+<PREMISE>
+（这一行就是中间结点）
+</PREMISE>`,
+}
+
+export function buildExplainPrompt(action: ExplainAction, ctx: ExplainCtx): string {
+  const parts = [
+    '你正在为用户 用户 的「MindCanvas」工作，帮他把一个知识点真正理解透。\n',
+    EXPRESSION_RULE,
+    EXPLAIN_METHOD,
+    '\n【当前问题树（仅这一棵，不要引用其他树）】\n' + ctx.blockMarkdown,
+  ]
+  if (action === 'explain-down') {
+    parts.push('\n【目标卡片】\n' + (ctx.targetText ?? ''))
+  } else {
+    parts.push('\n【父结点（出发点）】\n' + (ctx.parentText ?? ''))
+    parts.push('\n【子结点（断档处）】\n' + (ctx.childText ?? ''))
+  }
+  if (ctx.userPrompt?.trim()) {
+    parts.push('\n【用户的针对性提问（优先沿这个方向）】\n' + ctx.userPrompt.trim())
+  }
+  if (action === 'explain-up' && ctx.prevText?.trim()) {
+    parts.push('\n【上一版中间结点（用户不满意）】\n' + ctx.prevText.trim())
+  }
+  if (action === 'explain-up' && ctx.note?.trim()) {
+    parts.push('\n【用户附注（上一版的问题，生成时修正）】\n' + ctx.note.trim())
+  }
+  parts.push('\n【任务指令】\n' + EXPLAIN_INSTRUCTIONS[action])
+  return parts.join('\n')
+}
+
+export function parseBranches(text: string): string[] {
+  const inner = extract(text, 'BRANCHES')
+  const lines = inner.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0)
+  if (lines.length === 0) throw new Error('bad-output')
+  return lines
+}
+
+export function parsePremise(text: string): string {
+  const inner = extract(text, 'PREMISE')
+  const lines = inner.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0)
+  if (lines.length !== 1) throw new Error('bad-output')
+  return lines[0]
 }
 
 export function parseCandidates(text: string): string[] {

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../index'
 import { DEFAULT_WORKSPACE_DIR, type AppConfig } from '../config'
-import { buildPrompt, parseCandidates, parseCheck, parseCase, parseTreeSpec, runClaude, runClaudeStreamJson } from '../ai'
+import { buildPrompt, parseCandidates, parseCheck, parseCase, parseTreeSpec, runClaude, runClaudeStreamJson, buildExplainPrompt, parseBranches, parsePremise } from '../ai'
 
 // 临时 vault：四层 context 文件 + 案例库
 let vault = ''
@@ -315,5 +315,71 @@ describe('POST /api/archive', () => {
     })
     expect(res.status).toBe(409)
     expect(readFileSync(join(vault, casesRel), 'utf8')).toBe(diskBefore)
+  })
+})
+
+describe('buildExplainPrompt（AI解释：两个动作，不注入 vault 层）', () => {
+  it('explain-down：含表达要求/方法要点/树/目标卡片/正反例与 <BRANCHES> 指令', () => {
+    const p = buildExplainPrompt('explain-down', { blockMarkdown: 'TREE-X', targetText: '计算机网络' })
+    expect(p).toContain('【表达要求】')
+    expect(p).toContain('【方法要点】')
+    expect(p).toContain('TREE-X')
+    expect(p).toContain('【目标卡片】')
+    expect(p).toContain('计算机网络')
+    expect(p).toContain('相邻两站之间怎么传不出错 → 链路层')
+    expect(p).toContain('❌')
+    expect(p).toContain('<BRANCHES>')
+  })
+
+  it('explain-up：目标为父+子两段，含正例与 <PREMISE> 恰一行指令', () => {
+    const p = buildExplainPrompt('explain-up', {
+      blockMarkdown: 'TREE-Y', parentText: '计算机网络', childText: '相邻两站怎么传不出错',
+    })
+    expect(p).toContain('【父结点（出发点）】')
+    expect(p).toContain('【子结点（断档处）】')
+    expect(p).toContain('没有直通线')
+    expect(p).toContain('<PREMISE>')
+    expect(p).toContain('恰一行')
+  })
+
+  it('不注入 vault 层：方法论/体例段标题不出现', () => {
+    for (const act of ['explain-down', 'explain-up'] as const) {
+      const p = buildExplainPrompt(act, { blockMarkdown: 'T', targetText: 'a', parentText: 'a', childText: 'b' })
+      expect(p).not.toContain('第一层：方法论')
+      expect(p).not.toContain('第二层：表达体例')
+    }
+  })
+
+  it('userPrompt 进独立段落；up 重新生成时上一版+附注进段落', () => {
+    const d = buildExplainPrompt('explain-down', { blockMarkdown: 'T', targetText: 'a', userPrompt: '先讲物理层' })
+    expect(d).toContain('【用户的针对性提问（优先沿这个方向）】')
+    expect(d).toContain('先讲物理层')
+
+    const u = buildExplainPrompt('explain-up', {
+      blockMarkdown: 'T', parentText: 'a', childText: 'b', prevText: '旧版中间结点', note: '太抽象',
+    })
+    expect(u).toContain('【上一版中间结点（用户不满意）】')
+    expect(u).toContain('旧版中间结点')
+    expect(u).toContain('【用户附注（上一版的问题，生成时修正）】')
+    expect(u).toContain('太抽象')
+  })
+})
+
+describe('parseBranches / parsePremise', () => {
+  it('parseBranches：取标记段、去空行、逐行（宽松：不设上限）', () => {
+    expect(parseBranches('<BRANCHES>\nA\n\nB\n</BRANCHES>')).toEqual(['A', 'B'])
+    const many = `<BRANCHES>\n${Array.from({ length: 9 }, (_, i) => `b${i}`).join('\n')}\n</BRANCHES>`
+    expect(parseBranches(many)).toHaveLength(9)
+  })
+
+  it('parseBranches：空段/无标记段 → bad-output', () => {
+    expect(() => parseBranches('<BRANCHES>\n\n</BRANCHES>')).toThrow('bad-output')
+    expect(() => parseBranches('没有标记段')).toThrow('bad-output')
+  })
+
+  it('parsePremise：恰一行通过；空段/两行 → bad-output', () => {
+    expect(parsePremise('<PREMISE>\n没有直通线：网络由无数段短链路串成\n</PREMISE>')).toBe('没有直通线：网络由无数段短链路串成')
+    expect(() => parsePremise('<PREMISE>\n\n</PREMISE>')).toThrow('bad-output')
+    expect(() => parsePremise('<PREMISE>\n甲\n乙\n</PREMISE>')).toThrow('bad-output')
   })
 })
