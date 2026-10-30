@@ -314,8 +314,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   async renameFile(path, newName) {
     try {
       const res = await api.renameFile(path, newName)
-      if (get().filePath === path) {
-        // 当前打开的文件：路径/上次位置键一起迁移，内容与 hash 不变
+      // 视图历史按路径存：任何文件重命名都要迁移；同名重命名不能先写后删把键删掉
+      if (res.path !== path) {
         try {
           const card = localStorage.getItem(lastCardKey(path))
           if (card) localStorage.setItem(lastCardKey(res.path), card)
@@ -323,8 +323,11 @@ export const useAppStore = create<AppState>((set, get) => ({
           const prompts = localStorage.getItem(promptsKey(path))
           if (prompts) localStorage.setItem(promptsKey(res.path), prompts)
           localStorage.removeItem(promptsKey(path))
-          localStorage.setItem(LAST_FILE_KEY, res.path)
         } catch { /* 忽略 */ }
+      }
+      if (get().filePath === path) {
+        // 当前打开的文件：只更新内存路径；内容与 hash 不变
+        try { localStorage.setItem(LAST_FILE_KEY, res.path) } catch { /* 忽略 */ }
         set({ filePath: res.path, lastFile: res.path })
       }
       await get().loadFiles()

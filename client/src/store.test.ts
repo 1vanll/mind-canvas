@@ -97,8 +97,40 @@ describe('store', () => {
   })
 })
 
-describe('loadFiles 捕获 workspaceDir', () => {
-  it('响应带 workspaceDir 时写入状态', async () => {
+describe('renameFile 迁移视图历史', () => {
+  function mockRename(target: string) {
+    return vi.fn(async (url: string) => {
+      if (url.includes('/api/file/rename')) return jsonRes({ ok: true, path: target })
+      if (url.includes('/api/tree')) return jsonRes({ files: [] })
+      throw new Error('unexpected url ' + url)
+    })
+  }
+
+  it('同名重命名不清空提问记录', async () => {
+    localStorage.clear()
+    const prompts = JSON.stringify([{ id: 'p', prompt: 'q', nodeText: 'n', nodeLabel: 'L1-a', at: 1 }])
+    localStorage.setItem('td:aiPrompts:A.md', prompts)
+    vi.stubGlobal('fetch', mockRename('A.md'))
+    useAppStore.setState({ filePath: 'A.md' })
+
+    expect(await useAppStore.getState().renameFile('A.md', 'A')).toBeNull()
+    expect(localStorage.getItem('td:aiPrompts:A.md')).toBe(prompts)
+  })
+
+  it('重命名非当前文件也迁移提问记录', async () => {
+    localStorage.clear()
+    const prompts = JSON.stringify([{ id: 'p', prompt: 'q', nodeText: 'n', nodeLabel: 'L1-a', at: 1 }])
+    localStorage.setItem('td:aiPrompts:dir/B.md', prompts)
+    vi.stubGlobal('fetch', mockRename('dir/B2.md'))
+    useAppStore.setState({ filePath: 'dir/C.md' })
+
+    expect(await useAppStore.getState().renameFile('dir/B.md', 'B2')).toBeNull()
+    expect(localStorage.getItem('td:aiPrompts:dir/B2.md')).toBe(prompts)
+    expect(localStorage.getItem('td:aiPrompts:dir/B.md')).toBeNull()
+  })
+})
+
+describe('loadFiles 捕获 workspaceDir', () => {  it('响应带 workspaceDir 时写入状态', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.includes('/api/tree')) return jsonRes({ files: ['a.md'], workspaceDir: '我的思考' })
       throw new Error('unexpected url ' + url)
