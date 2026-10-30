@@ -36,3 +36,21 @@ describe('AI 提问记录栏', () => {
     expect(screen.getByText('还没有主动提问。')).toBeTruthy()
   })
 })
+
+describe('提问记录的动作标识', () => {
+  it('explain 记录带 ⌄/↑ 前缀；无 kind 的旧记录不加前缀', () => {
+    useAppStore.setState({
+      showPrompts: true,
+      promptHistory: [
+        { id: 'q1', prompt: '先讲物理层', nodeText: '计算机网络', nodeLabel: 'L0', at: 3, kind: 'explain-down' },
+        { id: 'q2', prompt: '为什么相邻站', nodeText: '链路层', nodeLabel: 'L1-a', at: 4, kind: 'explain-up' },
+        { id: 'q3', prompt: '旧条目', nodeText: '旧卡片', nodeLabel: 'L0', at: 5 },
+      ],
+    })
+    render(<PromptHistoryPanel />)
+    expect(screen.getByText('⌄')).toBeTruthy()
+    expect(screen.getByText('↑')).toBeTruthy()
+    // 旧条目照常渲染（kind 缺失不崩）
+    expect(screen.getByText('旧条目')).toBeTruthy()
+  })
+})

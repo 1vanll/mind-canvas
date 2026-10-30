@@ -54,11 +54,24 @@ export const api = {  tree: () => req('/api/tree') as Promise<{ files: string[];
 }
 
 /** 流式 AI：token 实时回调，结束时返回解析结果（SSE over fetch） */
+export type StreamAiBody = {
+  action: 'structure' | 'reason' | 'check' | 'explain-down' | 'explain-up'
+  blockMarkdown: string
+  targetText: string
+  annotations?: string[]
+  userPrompt?: string
+  parentText?: string
+  childText?: string
+  prevText?: string
+  note?: string
+}
+export type StreamAiResult = { ok: boolean; tree?: TreeSpec; candidates?: string[]; check?: string; premise?: string; error?: string }
+
 export async function streamAi(
-  body: { action: 'structure' | 'reason' | 'check'; blockMarkdown: string; targetText: string; annotations?: string[]; userPrompt?: string },
+  body: StreamAiBody,
   onToken: (chunk: string) => void,
   signal?: AbortSignal,
-): Promise<{ ok: boolean; tree?: TreeSpec; candidates?: string[]; check?: string; error?: string }> {
+): Promise<StreamAiResult> {
   const res = await fetch('/api/ai/stream', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -70,7 +83,7 @@ export async function streamAi(
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buf = ''
-  let result: { ok: boolean; tree?: TreeSpec; candidates?: string[]; check?: string; error?: string } = { ok: false, error: 'bad-output' }
+  let result: StreamAiResult = { ok: false, error: 'bad-output' }
 
   for (;;) {
     const { done, value } = await reader.read()
@@ -90,7 +103,7 @@ export async function streamAi(
       try {
         const obj = JSON.parse(data)
         if (event === 'token' && typeof obj.text === 'string') onToken(obj.text)
-        else if (event === 'done') result = { ok: true, tree: obj.tree, candidates: obj.candidates, check: obj.check }
+        else if (event === 'done') result = { ok: true, tree: obj.tree, candidates: obj.candidates, check: obj.check, premise: obj.premise }
         else if (event === 'error') result = { ok: false, error: obj.error }
       } catch {
         // 半帧/坏帧：忽略，等待下一帧

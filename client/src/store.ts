@@ -46,6 +46,8 @@ export interface PromptEntry {
   nodeText: string
   nodeLabel: string
   at: number
+  /** 发起动作；旧记录无此字段（读取时兼容） */
+  kind?: 'reason' | 'explain-down' | 'explain-up'
 }
 
 const promptsKey = (path: string) => `td:aiPrompts:${path}`
@@ -63,6 +65,28 @@ function readPromptHistory(path: string): PromptEntry[] {
 }
 function writePromptHistory(path: string, entries: PromptEntry[]): void {
   try { localStorage.setItem(promptsKey(path), JSON.stringify(entries.slice(-500))) } catch { /* 隐私模式等 */ }
+}
+
+/** 追加一条主动提问（推理/解释共用）：返回新数组并落该文件的 localStorage */
+function appendPromptHistory(
+  current: PromptEntry[],
+  path: string,
+  kind: NonNullable<PromptEntry['kind']>,
+  nodeText: string,
+  nodeLabel: string,
+  prompt: string,
+): PromptEntry[] {
+  const entry: PromptEntry = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    prompt,
+    nodeText,
+    nodeLabel,
+    at: Date.now(),
+    kind,
+  }
+  const next = [...current, entry].slice(-500)
+  writePromptHistory(path, next)
+  return next
 }
 
 /** 键盘流用：操作结束后把焦点还给画布，保证「Tab→输入→Enter→再 Tab」连续 */
@@ -97,7 +121,7 @@ interface AppState {
   checkDraft: { filePath: string; blockIndex: number; blockRootText: string; targetText: string; targetLine: number; text: string } | null
   treeDraft: string | null
   streamText: string | null
-  streamAction: 'structure' | 'reason' | 'check' | null
+  streamAction: 'structure' | 'reason' | 'check' | 'explain-down' | 'explain-up' | null
   archiveDraft: string | null
   dialog: 'archive' | 'new' | 'tree' | null
   showCandidates: boolean
@@ -137,6 +161,7 @@ interface AppState {
   setTreeDraft(text: string): void
   blockMarkdownOf(nodeId: string): string
   aiReason(nodeId: string, userPrompt?: string): Promise<void>
+  aiExplainDown(nodeId: string, userPrompt?: string): Promise<void>
   aiCheck(nodeId: string): Promise<void>
   cancelAi(): void
   adoptCheck(): void
@@ -774,16 +799,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     const prompt = userPrompt?.trim() || ''
     // 只记录人主动写的提问；留空走默认推理的不进历史
     if (prompt) {
-      const entry: PromptEntry = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        prompt,
-        nodeText: targetText,
-        nodeLabel: nodeLabels(pr!).get(node.id) ?? '',
-        at: Date.now(),
-      }
-      const promptHistory = [...get().promptHistory, entry].slice(-500)
-      set({ promptHistory })
-      writePromptHistory(filePath, promptHistory)
+      const label = nodeLabels(pr!).get(node.id) ?? ''
+      set({ promptHistory: appendPromptHistory(get().promptHistory, filePath, 'reason', targetText, label, prompt) })
     }
     aiAbort?.abort()
     const controller = new AbortController()
@@ -822,6 +839,67 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       if (reqId !== aiRequestSeq) return // 已被更新的请求取代
       // 只在发起时那棵树内重新定位；绝不把候选写进另一棵树
+      const current = sameBlockNode(get().pr!, blockIndex, rootText, targetText, targetLine)
+      if (!current) {
+        set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:stale' })
+        return
+      }
+      get().applyLines((l, p) => insertCandidates(l, p, current.id, res.candidates!), { autosave: true })
+      set({ aiBusy: false, streamText: null, streamAction: null })
+    } catch (e) {
+      if (isAbort(e)) return
+      if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
+    }
+  },
+
+  async aiExplainDown(nodeId, userPrompt) {
+    const { pr, filePath } = get()
+    const node = pr && getNode(pr, nodeId)
+    if (!node || !filePath) return
+    const targetText = node.text
+    const targetLine = node.lineIndex
+    const block = pr!.blocks[node.blockIndex]
+    const blockIndex = block.blockIndex
+    const rootText = blockRootText(pr!, block)
+    const prompt = userPrompt?.trim() || ''
+    if (prompt) {
+      const label = nodeLabels(pr!).get(node.id) ?? ''
+      set({ promptHistory: appendPromptHistory(get().promptHistory, filePath, 'explain-down', targetText, label, prompt) })
+    }
+    aiAbort?.abort()
+    const controller = new AbortController()
+    aiAbort = controller
+    const reqId = ++aiRequestSeq
+    set({ aiBusy: true, streamText: '', streamAction: 'explain-down', error: null })
+    try {
+      const res = await streamAi(
+        {
+          action: 'explain-down',
+          blockMarkdown: withoutAnnotationLines(get().blockMarkdownOf(nodeId)),
+          targetText: targetText.replace(/^❓\s*/, ''),
+          userPrompt: prompt || undefined,
+        },
+        (chunk) => {
+          if (reqId !== aiRequestSeq || get().filePath !== filePath) return
+          set((s) => ({ streamText: (s.streamText ?? '') + chunk, streamAction: 'explain-down' }))
+        },
+        controller.signal,
+      )
+      if (!res.ok || !res.candidates) {
+        if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
+        return
+      }
+      if (get().filePath !== filePath) {
+        // 切走了：分支候选写回发起时的文件（与 aiReason 同一条回写路径）
+        try {
+          const outcome = await writeCandidatesToFile(filePath, blockIndex, rootText, targetText, res.candidates, targetLine)
+          if (outcome !== 'ok') set({ error: outcome === 'stale' ? 'ai:stale' : 'ai:write-failed' })
+        } catch {
+          set({ error: 'ai:write-failed' })
+        }
+        return
+      }
+      if (reqId !== aiRequestSeq) return
       const current = sameBlockNode(get().pr!, blockIndex, rootText, targetText, targetLine)
       if (!current) {
         set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:stale' })

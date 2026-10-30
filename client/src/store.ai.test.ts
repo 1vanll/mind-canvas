@@ -235,3 +235,39 @@ describe('归档流', () => {
 
 // lineOps 直引（避免测试文件顶部重复 import 语义混乱）
 import { adoptCandidate as adopt, rejectCandidate as reject } from './lib/lineOps'
+
+describe('aiExplainDown 流（AI解释·向下分叉）', () => {
+  it('返回分支 → 插入为 ❓ 子行，请求体为 explain-down', async () => {
+    const target = nodeOf('2）意识到，没有认识到要做的事')
+    vi.stubGlobal('fetch', vi.fn(async () => sse([
+      frame('done', { ok: true, candidates: ['物理层：信号怎么表示', '链路层：相邻站怎么不出错'] }),
+    ])))
+    await useAppStore.getState().aiExplainDown(target.id)
+    const s = useAppStore.getState()
+    expect(s.lines.some((l) => l.includes('❓ 物理层：信号怎么表示'))).toBe(true)
+    expect(s.lines.some((l) => l.includes('❓ 链路层：相邻站怎么不出错'))).toBe(true)
+    const body = JSON.parse((fetch as any).mock.calls[0][1].body)
+    expect(body.action).toBe('explain-down')
+    expect(body.targetText).toContain('2）意识到')
+    expect(body.annotations).toBeUndefined()
+  })
+
+  it('带提问 → 进提问记录且 kind=explain-down', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => sse([frame('done', { ok: true, candidates: ['候选'] })])))
+    await useAppStore.getState().aiExplainDown(nodeOf('检查清单').id, '先讲物理层')
+    const body = JSON.parse((fetch as any).mock.calls[0][1].body)
+    expect(body.userPrompt).toBe('先讲物理层')
+    const s = useAppStore.getState()
+    expect(s.promptHistory).toHaveLength(1)
+    expect(s.promptHistory[0].kind).toBe('explain-down')
+  })
+
+  it('bad-output → error=ai:bad-output，树不变', async () => {
+    const before = useAppStore.getState().lines
+    vi.stubGlobal('fetch', vi.fn(async () => sse([frame('error', { ok: false, error: 'bad-output' })])))
+    await useAppStore.getState().aiExplainDown(nodeOf('「新功能上线计划」').id)
+    const s = useAppStore.getState()
+    expect(s.error).toBe('ai:bad-output')
+    expect(s.lines).toEqual(before)
+  })
+})
