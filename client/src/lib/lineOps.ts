@@ -224,6 +224,46 @@ export function insertSiblingWithInfo(lines: string[], pr: ParseResult, nodeId: 
   return { lines: out, lineIndex: at + (fork ? 1 : 0) }
 }
 
+/**
+ * 父子之间插入中间结点（AI解释·向上分叉）：M 顶替 child 的原槽位，
+ * child 连同整个子树（含 ↓ 标签、⚠ 附注、续行）降一级挂到 M 下。
+ * 不复用 reindentSpan：它只在「末子状态翻转」时补缩进单位，
+ * 表达不了「有父结点、但整体无条件降一级」。
+ */
+export function insertBetween(
+  lines: string[],
+  pr: ParseResult,
+  parentId: string,
+  childId: string,
+  text: string,
+): { lines: string[]; lineIndex: number } {
+  const parent = nodeOf(pr, parentId)
+  const child = nodeOf(pr, childId)
+  if (child.parent !== parent.id) throw new Error('只能插入到父子结点之间')
+
+  const start = child.edgeLabelLine ?? child.lineIndex
+  const end = Math.max(...subtreeLineIndexes(pr, child))
+  const oldBase = /^[ \t│　]*/.exec(lines[child.lineIndex])?.[0] ?? ''
+  // M 是否末子 = child 原本是否末子（槽位不变）；该级单位决定子树整体加深的缩进
+  const unit = isLastChild(pr, child) ? UNIT_SPACE : UNIT_PIPE
+  const glyph = /^[├└][─—━]+\s?/.exec(lines[child.lineIndex].slice(oldBase.length))?.[0] ?? '└─ '
+  const main = protectContentLine((text.split(/\r?\n/)[0] ?? '').replace(/\s+$/, ''))
+
+  const shifted = lines.slice(start, end + 1).map((line) => {
+    if (line.trim() === '') return line // 真空行保持原样
+    const rel = line.startsWith(oldBase) ? line.slice(oldBase.length) : line
+    return `${oldBase}${unit}${rel}`
+  })
+
+  const out = [
+    ...lines.slice(0, start),
+    `${oldBase}${glyph}${main}`,
+    ...shifted,
+    ...lines.slice(end + 1),
+  ]
+  return { lines: normalizeGlyphs(out, pr.eol), lineIndex: start }
+}
+
 export type CardAlign = 'left' | 'center' | 'right'
 
 /** 设置卡片正文对齐；标记写进行尾，默认左对齐不加标记 */

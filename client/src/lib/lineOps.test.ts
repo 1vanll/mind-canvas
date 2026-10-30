@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { parseMd, serializeMd, type ParseResult, type TreeNode } from './tree'
 import {
   insertChild, updateNodeText, updateNodeContent, deleteSubtree, insertCandidates,
-  adoptCandidate, rejectCandidate, toggleControllable, subtreeMarkdown,
+  adoptCandidate, rejectCandidate, toggleControllable, subtreeMarkdown, insertBetween,
 } from './lineOps'
 
 const raw = readFileSync(new URL('./fixtures/sample.md', import.meta.url), 'utf8')
@@ -163,5 +163,70 @@ describe('toggleControllable / subtreeMarkdown', () => {
     const md = subtreeMarkdown(lines, parseMd(serializeMd(pr, lines)), byText(parseMd(serializeMd(pr, lines)), 0, '1）没有意识到的事').id)
     expect(md.includes('❓')).toBe(true)
     expect(md.includes('没有意识到')).toBe(true)
+  })
+})
+
+describe('insertBetween（AI解释·向上分叉：中间层插入）', () => {
+  it('新结点顶替子结点槽位、原子树整体降一级', () => {
+    const md = '```shell\n「根」\n├─ b1\n├─ b2\n└─ b5\n```\n'
+    const pr = parseMd(md)
+    const root = byText(pr, 0, '「根」')
+    const b5 = byText(pr, 0, 'b5')
+
+    const { lines, lineIndex } = insertBetween(pr.lines, pr, root.id, b5.id, 'M')
+    expect(lines[lineIndex]).toContain('M')
+
+    const pr2 = apply(pr, lines)
+    const m = byText(pr2, 0, 'M')
+    const b5After = byText(pr2, 0, 'b5')
+    expect(m.parent).toBe(byText(pr2, 0, '「根」').id)
+    expect(b5After.parent).toBe(m.id)
+    expect(b5After.depth).toBe(m.depth + 1)
+    // 兄弟顺序：b1/b2/M
+    const rootAfter = byText(pr2, 0, '「根」')
+    expect(rootAfter.children.map((id) => pr2.blocks[0].nodes.find((n) => n.id === id)!.text.trim())).toEqual(['b1', 'b2', 'M'])
+  })
+
+  it('子树带 ↓ 边标签与 ⚠ 附注行时整段搬运无损（块外字节不变）', () => {
+    const md = '```shell\n「根」\n↓ 分类讨论\n└─ b5\n   └─ g\n      ⚠ 某附注\n```\n'
+    const pr = parseMd(md)
+    const root = byText(pr, 0, '「根」')
+    const b5 = byText(pr, 0, 'b5')
+
+    const { lines } = insertBetween(pr.lines, pr, root.id, b5.id, 'M')
+    const pr2 = apply(pr, lines)
+    const b5After = byText(pr2, 0, 'b5')
+    const gAfter = byText(pr2, 0, 'g')
+    expect(b5After.edgeLabelLine).toBeDefined()
+    expect(gAfter.annotations.map((a) => a.text)).toEqual(['某附注'])
+    // 结构外行（围栏/根）不变
+    expect(lines[0]).toBe('```shell')
+    expect(lines[1]).toBe('「根」')
+    expect(lines[lines.length - 1]).toBe('```')
+  })
+
+  it('树符归一：中间结点保留原槽位树符，子结点变为唯一子结点 └', () => {
+    const md = '```shell\n「根」\n├─ b1\n├─ b5\n└─ b9\n```\n'
+    const pr = parseMd(md)
+    const root = byText(pr, 0, '「根」')
+    const b5 = byText(pr, 0, 'b5')
+
+    const { lines } = insertBetween(pr.lines, pr, root.id, b5.id, 'M')
+    expect(lines.some((l) => l === '├─ M')).toBe(true)
+    expect(lines.some((l) => l === '│  └─ b5')).toBe(true)
+    expect(lines.some((l) => l === '└─ b9')).toBe(true)
+
+    // 末子槽位：M 用 └
+    const pr2 = parseMd(md)
+    const b9 = byText(pr2, 0, 'b9')
+    const r2 = insertBetween(pr2.lines, pr2, byText(pr2, 0, '「根」').id, b9.id, 'N')
+    expect(r2.lines.some((l) => l === '└─ N')).toBe(true)
+    expect(r2.lines.some((l) => l === '   └─ b9')).toBe(true)
+  })
+
+  it('child 不是 parent 的直接子结点 → throw', () => {
+    const md = '```shell\n「根」\n└─ b5\n   └─ g\n```\n'
+    const pr = parseMd(md)
+    expect(() => insertBetween(pr.lines, pr, byText(pr, 0, '「根」').id, byText(pr, 0, 'g').id, 'M')).toThrow('只能插入到父子结点之间')
   })
 })
