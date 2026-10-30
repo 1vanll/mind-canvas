@@ -104,6 +104,16 @@ describe('layoutGraph（dagre 封装）', () => {
     expect(by.a1.y).toBeGreaterThan(by.a.y) // 深度 2 在下一层
   })
 
+  it('层次对齐遇到非法环不死循环', () => {
+    const pos = layoutGraph(
+      [{ id: 'a', w: 200, h: 60 }, { id: 'b', w: 200, h: 60 }],
+      [{ from: 'a', to: 'b' }, { from: 'b', to: 'a' }],
+      'TB',
+      'level',
+    )
+    expect(pos).toHaveLength(2)
+  })
+
   it('层次对齐（LR）：同一深度左侧对齐', () => {
     const nodes = [
       { id: 'root', w: 230, h: 60 },

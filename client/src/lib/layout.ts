@@ -57,9 +57,12 @@ function layoutByDepth(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
   const rankExtent = (id: string) => (dir === 'TB' ? size.get(id)!.h : size.get(id)!.w)
 
   const spanCache = new Map<string, number>()
+  const visiting = new Set<string>()
   const span = (id: string): number => {
     const cached = spanCache.get(id)
     if (cached !== undefined) return cached
+    if (visiting.has(id)) return sibExtent(id) // 非法环：按自身尺寸截断，避免无限递归
+    visiting.add(id)
     const kids = children.get(id) ?? []
     const own = sibExtent(id)
     const kidsSpan = kids.length
@@ -67,12 +70,16 @@ function layoutByDepth(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
       : 0
     const s = Math.max(own, kidsSpan)
     spanCache.set(id, s)
+    visiting.delete(id)
     return s
   }
 
   const sibStart = new Map<string, number>()
   const depthOf = new Map<string, number>()
+  const placed = new Set<string>()
   const place = (id: string, start: number, depth: number) => {
+    if (placed.has(id)) return // 非法环：已放置过，停止递归
+    placed.add(id)
     const own = sibExtent(id)
     const s = span(id)
     sibStart.set(id, start + (s - own) / 2)
