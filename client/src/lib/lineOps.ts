@@ -94,6 +94,10 @@ export function assertSafeRootText(text: string): void {
 }
 
 export function insertChild(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType): string[] {
+  return insertChildWithInfo(lines, pr, nodeId, text, fork).lines
+}
+
+export function insertChildWithInfo(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType): { lines: string[]; lineIndex: number } {
   const node = nodeOf(pr, nodeId)
   const out = fixPrevLastChild(lines, pr, node)
   const prefix = childPrefix(pr, node)
@@ -107,7 +111,7 @@ export function insertChild(lines: string[], pr: ParseResult, nodeId: string, te
     ...cont,
   ]
   out.splice(at, 0, ...newLines)
-  return out
+  return { lines: out, lineIndex: at + (fork ? 1 : 0) }
 }
 
 /** 按树的兄弟顺序归一化树符：末子 └，其余 ├（删除/拒绝候选后修复体例） */
@@ -168,6 +172,10 @@ export function insertCandidates(lines: string[], pr: ParseResult, nodeId: strin
  * 根结点（多根森林）→ 新根行（无前缀）。
  */
 export function insertSibling(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType): string[] {
+  return insertSiblingWithInfo(lines, pr, nodeId, text, fork).lines
+}
+
+export function insertSiblingWithInfo(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType): { lines: string[]; lineIndex: number } {
   const node = nodeOf(pr, nodeId)
   if (!node.parent) assertSafeRootText(text)
   const out = lines.slice()
@@ -193,7 +201,7 @@ export function insertSibling(lines: string[], pr: ParseResult, nodeId: string, 
     ...cont,
   ]
   out.splice(at, 0, ...newLines)
-  return out
+  return { lines: out, lineIndex: at + (fork ? 1 : 0) }
 }
 
 export type CardAlign = 'left' | 'center' | 'right'

@@ -118,15 +118,19 @@ describe('renameFile 迁移视图历史', () => {
     expect(localStorage.getItem('td:aiPrompts:A.md')).toBe(prompts)
   })
 
-  it('重命名非当前文件也迁移提问记录', async () => {
+  it('重命名非当前文件也迁移提问记录与视图位置/尺寸', async () => {
     localStorage.clear()
     const prompts = JSON.stringify([{ id: 'p', prompt: 'q', nodeText: 'n', nodeLabel: 'L1-a', at: 1 }])
     localStorage.setItem('td:aiPrompts:dir/B.md', prompts)
+    localStorage.setItem('td:cardSizes:dir/B.md', JSON.stringify({ k: { w: 1, h: 2 } }))
+    localStorage.setItem('td:blockOffsets:dir/B.md', JSON.stringify({ 0: { x: 3, y: 4 } }))
     vi.stubGlobal('fetch', mockRename('dir/B2.md'))
     useAppStore.setState({ filePath: 'dir/C.md' })
 
     expect(await useAppStore.getState().renameFile('dir/B.md', 'B2')).toBeNull()
     expect(localStorage.getItem('td:aiPrompts:dir/B2.md')).toBe(prompts)
+    expect(localStorage.getItem('td:cardSizes:dir/B2.md')).toBeTruthy()
+    expect(localStorage.getItem('td:blockOffsets:dir/B2.md')).toBeTruthy()
     expect(localStorage.getItem('td:aiPrompts:dir/B.md')).toBeNull()
   })
 })

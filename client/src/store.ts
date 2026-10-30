@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
 import { WORKSPACE_DIR } from './lib/workspace'
-import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
+import { insertCandidates, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -17,6 +17,7 @@ const ALIGN_KEY = 'td:align'
 const LAST_FILE_KEY = 'td:lastFile'
 const lastCardKey = (path: string) => `td:lastCard:${path}`
 let fileLoadSeq = 0
+let aiRequestSeq = 0
 
 function readLastFile(): string | null {
   try { return localStorage.getItem(LAST_FILE_KEY) } catch { return null }
@@ -87,7 +88,7 @@ interface AppState {
   focusRequest: number
   lastFile: string | null
   docVersion: number
-  checkDraft: { filePath: string; blockIndex: number; blockRootText: string; targetText: string; text: string } | null
+  checkDraft: { filePath: string; blockIndex: number; blockRootText: string; targetText: string; targetLine: number; text: string } | null
   treeDraft: string | null
   streamText: string | null
   streamAction: 'structure' | 'reason' | 'check' | null
@@ -160,9 +161,22 @@ function blockRootText(pr: ParseResult, block: TreeBlock): string {
   return root?.text ?? ''
 }
 
+/** 忽略装饰标记的结点文本键：AI 结果在颜色/对齐等标记变化后仍能定位 */
+function nodeTextKey(text: string): string {
+  return text
+    .replace(/^❓\s*/, '')
+    .replace(/\s*✦\s*/g, ' ')
+    .replace(/\s*✓可控\s*/g, ' ')
+    .replace(/\s*★待续\s*/g, ' ')
+    .replace(/\s*(?:🔴|🔵)/g, '')
+    .replace(/\s*〔居中〕/g, '')
+    .replace(/\s*〔右对齐〕/g, '')
+    .trim()
+}
+
 function findSameBlock(pr: ParseResult, blockIndex: number, rootText: string): TreeBlock | undefined {
-  const byRoot = pr.blocks.filter((b) => blockRootText(pr, b) === rootText)
-  return byRoot.find((b) => b.blockIndex === blockIndex) ?? byRoot[0]
+  // 只认发起时的块序号 + 根文本；绝不回退到另一棵同根树（AI 不得跨树写）
+  return pr.blocks.find((b) => b.blockIndex === blockIndex && blockRootText(pr, b) === rootText)
 }
 
 function relocateSelection(prevPr: ParseResult, nextPr: ParseResult, selectedId: string | null): string | null {
@@ -173,17 +187,8 @@ function relocateSelection(prevPr: ParseResult, nextPr: ParseResult, selectedId:
   if (!block) return null
   const nextBlock = findSameBlock(nextPr, block.blockIndex, blockRootText(prevPr, block))
   if (!nextBlock) return null
-  const key = (t: string) => t
-    .replace(/^❓\s*/, '')
-    .replace(/\s*✦\s*/g, ' ')
-    .replace(/\s*✓可控\s*/g, ' ')
-    .replace(/\s*★待续\s*/g, ' ')
-    .replace(/\s*(?:🔴|🔵)/g, '')
-    .replace(/\s*〔居中〕/g, '')
-    .replace(/\s*〔右对齐〕/g, '')
-    .trim()
-  const targetKey = key(old.text)
-  const candidates = nextBlock.nodes.filter((n) => key(n.text) === targetKey)
+  const targetKey = nodeTextKey(old.text)
+  const candidates = nextBlock.nodes.filter((n) => nodeTextKey(n.text) === targetKey)
   if (candidates.length === 0) return null
   candidates.sort((a, b) => Math.abs(a.lineIndex - old.lineIndex) - Math.abs(b.lineIndex - old.lineIndex))
   return candidates[0].id
@@ -199,9 +204,14 @@ function relocateSelections(prevPr: ParseResult, nextPr: ParseResult, ids: strin
 }
 
 /** 在同一棵树内按文本定位结点；树被删/结点被删返回 null（不跨树匹配） */
-function sameBlockNode(pr: ParseResult, blockIndex: number, rootText: string, text: string): TreeNode | undefined {
+function sameBlockNode(pr: ParseResult, blockIndex: number, rootText: string, text: string, hintLine?: number): TreeNode | undefined {
   const block = findSameBlock(pr, blockIndex, rootText)
-  return block?.nodes.find((n) => n.text === text)
+  if (!block) return undefined
+  const key = nodeTextKey(text)
+  const candidates = block.nodes.filter((n) => nodeTextKey(n.text) === key)
+  if (candidates.length === 0) return undefined
+  candidates.sort((a, b) => Math.abs(a.lineIndex - (hintLine ?? a.lineIndex)) - Math.abs(b.lineIndex - (hintLine ?? b.lineIndex)))
+  return candidates[0]
 }
 
 /** 子树里是否有未处理的 AI 候选（按 flags，不做正文子串匹配） */
@@ -228,12 +238,16 @@ async function writeCandidatesToFile(
   rootText: string,
   targetText: string,
   candidates: string[],
+  hintLine?: number,
 ): Promise<'ok' | 'stale' | 'conflict'> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const { content, hash } = await api.file(filePath)
     const pr = parseMd(content)
     const block = findSameBlock(pr, blockIndex, rootText)
-    const current = block?.nodes.find((n) => n.text === targetText)
+    const key = nodeTextKey(targetText)
+    const matches = block?.nodes.filter((n) => nodeTextKey(n.text) === key) ?? []
+    matches.sort((a, b) => Math.abs(a.lineIndex - (hintLine ?? a.lineIndex)) - Math.abs(b.lineIndex - (hintLine ?? b.lineIndex)))
+    const current = matches[0]
     if (!current) return 'stale'
     const lines = insertCandidates(pr.lines, pr, current.id, candidates)
     const nextPr = parseMd(serializeMd(pr, lines))
@@ -344,6 +358,11 @@ export const useAppStore = create<AppState>((set, get) => ({
           const prompts = localStorage.getItem(promptsKey(path))
           if (prompts) localStorage.setItem(promptsKey(res.path), prompts)
           localStorage.removeItem(promptsKey(path))
+          for (const prefix of ['td:cardSizes:', 'td:blockOffsets:']) {
+            const value = localStorage.getItem(prefix + path)
+            if (value) localStorage.setItem(prefix + res.path, value)
+            localStorage.removeItem(prefix + path)
+          }
         } catch { /* 忽略 */ }
       }
       if (get().filePath === path) {
@@ -516,14 +535,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     const anchor = getNode(pr, addingTo.anchorId)
     if (!anchor) { set({ addingTo: null }); focusCanvas(); return }
     const content = text.replace(/\s+$/, '')
-    get().applyLines(
-      (l, p) => (addingTo.mode === 'child' ? insertChild(l, p, anchor.id, content, fork) : insertSibling(l, p, anchor.id, content, fork)),
-      { autosave: true },
-    )
+    let createdLine: number | undefined
+    get().applyLines((l, p) => {
+      const res = addingTo.mode === 'child'
+        ? insertChildWithInfo(l, p, anchor.id, content, fork)
+        : insertSiblingWithInfo(l, p, anchor.id, content, fork)
+      createdLine = res.lineIndex
+      return res.lines
+    }, { autosave: true })
     set({ addingTo: null })
-    // 选中新卡片：按首行文本找到它
-    const firstLine = content.split(/\r?\n/)[0]
-    const created = get().pr!.blocks[anchor.blockIndex].nodes.find((n) => n.text.startsWith(firstLine))
+    // 用实际插入行号选中，避免重复/前缀相同文本选错
+    const created = createdLine !== undefined ? getNode(get().pr!, `${anchor.blockIndex}:${createdLine}`) : undefined
     if (created) get().setSelectedId(created.id)
     focusCanvas()
   },
@@ -648,22 +670,25 @@ export const useAppStore = create<AppState>((set, get) => ({
   async aiStructureSelection(text) {
     const { filePath } = get()
     if (!text.trim() || !filePath) return
+    const reqId = ++aiRequestSeq
     set({ aiBusy: true, streamText: '', streamAction: 'structure', error: null })
     try {
       const res = await streamAiStructure(text, (chunk) => {
-        set((s) => ({ streamText: (s.streamText ?? '') + chunk }))
+        if (reqId !== aiRequestSeq || get().filePath !== filePath) return
+        set((s) => ({ streamText: (s.streamText ?? '') + chunk, streamAction: 'structure' }))
       })
       if (!res.ok || !res.tree) {
-        set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
+        if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
         return
       }
       if (get().filePath !== filePath) {
-        set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:file-changed' })
+        if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:file-changed' })
         return
       }
+      if (reqId !== aiRequestSeq) return
       set({ aiBusy: false, streamText: null, streamAction: null, treeDraft: treeSpecToLines(res.tree).join('\n'), dialog: 'tree' })
     } catch (e) {
-      set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
+      if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
     }
   },
 
@@ -694,6 +719,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const node = pr && getNode(pr, nodeId)
     if (!node || !filePath) return
     const targetText = node.text
+    const targetLine = node.lineIndex
     const block = pr!.blocks[node.blockIndex]
     const blockIndex = block.blockIndex
     const rootText = blockRootText(pr!, block)
@@ -711,6 +737,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ promptHistory })
       writePromptHistory(filePath, promptHistory)
     }
+    const reqId = ++aiRequestSeq
     set({ aiBusy: true, streamText: '', streamAction: 'reason', error: null })
     try {
       const res = await streamAi(
@@ -722,27 +749,28 @@ export const useAppStore = create<AppState>((set, get) => ({
           userPrompt: prompt || undefined,
         },
         (chunk) => {
-          // 已切到别的文件：后台继续生成，但不把原文件的 token 混进当前文件
-          if (get().filePath !== filePath) return
+          // 已切到别的文件/已有更新的 AI 请求：不把旧 token 混进当前面板
+          if (reqId !== aiRequestSeq || get().filePath !== filePath) return
           set((s) => ({ streamText: (s.streamText ?? '') + chunk, streamAction: 'reason' }))
         },
       )
       if (!res.ok || !res.candidates) {
-        set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
+        if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
         return
       }
       if (get().filePath !== filePath) {
         // 切走了：把结果写回发起时的文件；不碰当前文件的 AI 状态
         try {
-          const outcome = await writeCandidatesToFile(filePath, blockIndex, rootText, targetText, res.candidates)
+          const outcome = await writeCandidatesToFile(filePath, blockIndex, rootText, targetText, res.candidates, targetLine)
           if (outcome !== 'ok') set({ error: outcome === 'stale' ? 'ai:stale' : 'ai:write-failed' })
         } catch {
           set({ error: 'ai:write-failed' })
         }
         return
       }
+      if (reqId !== aiRequestSeq) return // 已被更新的请求取代
       // 只在发起时那棵树内重新定位；绝不把候选写进另一棵树
-      const current = sameBlockNode(get().pr!, blockIndex, rootText, targetText)
+      const current = sameBlockNode(get().pr!, blockIndex, rootText, targetText, targetLine)
       if (!current) {
         set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:stale' })
         return
@@ -750,7 +778,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().applyLines((l, p) => insertCandidates(l, p, current.id, res.candidates!), { autosave: true })
       set({ aiBusy: false, streamText: null, streamAction: null })
     } catch (e) {
-      set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
+      if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
     }
   },
 
@@ -759,26 +787,32 @@ export const useAppStore = create<AppState>((set, get) => ({
     const node = pr && getNode(pr, nodeId)
     if (!node || !filePath) return
     const targetText = node.text
+    const targetLine = node.lineIndex
     const block = pr!.blocks[node.blockIndex]
     const blockIndex = block.blockIndex
     const rootText = blockRootText(pr!, block)
+    const reqId = ++aiRequestSeq
     set({ aiBusy: true, streamText: '', streamAction: 'check', error: null })
     try {
       const res = await streamAi(
         { action: 'check', blockMarkdown: withoutAnnotationLines(get().blockMarkdownOf(nodeId)), targetText: targetText.replace(/^❓\s*/, '') },
-        (chunk) => set((s) => ({ streamText: (s.streamText ?? '') + chunk })),
+        (chunk) => {
+          if (reqId !== aiRequestSeq || get().filePath !== filePath) return
+          set((s) => ({ streamText: (s.streamText ?? '') + chunk, streamAction: 'check' }))
+        },
       )
       if (!res.ok || !res.check) {
-        set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
+        if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
         return
       }
       if (get().filePath !== filePath) {
-        set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:file-changed' })
+        if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:file-changed' })
         return
       }
-      set({ aiBusy: false, streamText: null, streamAction: null, checkDraft: { filePath, blockIndex, blockRootText: rootText, targetText, text: res.check } })
+      if (reqId !== aiRequestSeq) return
+      set({ aiBusy: false, streamText: null, streamAction: null, checkDraft: { filePath, blockIndex, blockRootText: rootText, targetText, targetLine, text: res.check } })
     } catch (e) {
-      set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
+      if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
     }
   },
 
@@ -789,7 +823,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ checkDraft: null, error: 'ai:file-changed' })
       return
     }
-    const current = sameBlockNode(get().pr!, checkDraft.blockIndex, checkDraft.blockRootText, checkDraft.targetText)
+    const current = sameBlockNode(get().pr!, checkDraft.blockIndex, checkDraft.blockRootText, checkDraft.targetText, checkDraft.targetLine)
     if (!current) {
       set({ checkDraft: null, error: 'ai:stale' })
       return

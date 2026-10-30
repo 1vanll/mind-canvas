@@ -4,7 +4,12 @@ import { useAppStore } from '../store'
 export default function CheckDraftModal() {
   const { checkDraft, adoptCheck, rejectCheck, pr } = useAppStore()
   if (!checkDraft) return null
-  const target = pr ? [...pr.blocks.values()].flatMap((b) => b.nodes).find((n) => n.text === checkDraft.targetText) : null
+  const block = pr?.blocks.find((b) => b.blockIndex === checkDraft.blockIndex)
+  const target = block
+    ? [...block.nodes]
+        .filter((n) => n.text === checkDraft.targetText)
+        .sort((a, b) => Math.abs(a.lineIndex - checkDraft.targetLine) - Math.abs(b.lineIndex - checkDraft.targetLine))[0]
+    : undefined
 
   return (
     <div className="modal-overlay">

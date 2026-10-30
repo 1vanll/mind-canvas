@@ -46,7 +46,7 @@ describe('失效 id 防护', () => {
   it('检验草稿的目标被删除后采纳：只提示 stale，不抛错', () => {
     const child = useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.text === '子3')!
     act(() => {
-      useAppStore.setState({ checkDraft: { filePath: 'crash.md', blockIndex: 0, blockRootText: '「根」', targetText: child.text, text: '审查内容' } })
+      useAppStore.setState({ checkDraft: { filePath: 'crash.md', blockIndex: 0, blockRootText: '「根」', targetText: child.text, targetLine: child.lineIndex, text: '审查内容' } })
       useAppStore.getState().applyLines((l, p) => deleteSubtree(l, p, child.id).lines)
     })
     expect(() => act(() => useAppStore.getState().adoptCheck())).not.toThrow()

@@ -34,6 +34,7 @@ export default function Canvas() {
   })))
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [viewPath, setViewPath] = useState<string | null>(null)
   // 每棵树（shell 块）独立偏移；按文件持久化到 localStorage，不写进 .md
   const [blockOffsets, setBlockOffsets] = useState<Record<number, { x: number; y: number }>>({})
   const offsetsRef = useRef<Record<number, { x: number; y: number }>>({})
@@ -72,6 +73,9 @@ export default function Canvas() {
   useEffect(() => {
     pendingRootRef.current = null
     setAutoSizes({})
+    setViewPath(null)
+    setPan({ x: 0, y: 0 })
+    setZoom(1)
     if (!filePath) { setBlockOffsets({}); setCardSizes({}); return }
     try {
       const raw = localStorage.getItem(offsetsKey(filePath))
@@ -85,6 +89,7 @@ export default function Canvas() {
     } catch {
       setCardSizes({})
     }
+    setViewPath(filePath)
   }, [filePath])
 
   // 画布挂载即接管键盘，思考时无需先用鼠标点空白
@@ -211,7 +216,7 @@ export default function Canvas() {
 
   // 选中跳转：焦点请求变化时把目标卡片移到视口中央
   useEffect(() => {
-    if (!selectedId) return
+    if (!selectedId || viewPath !== filePath) return
     const pos = positionsRef.current.get(selectedId)
     const el = viewportRef.current
     if (!pos || !el) return
@@ -220,7 +225,7 @@ export default function Canvas() {
       y: el.clientHeight / 2 - (pos.y + pos.h / 2) * zoom,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusRequest])
+  }, [focusRequest, viewPath, filePath])
 
   // 键盘流：Tab 子卡 / Enter 兄弟 / Shift+Tab 父卡 / ↑↓ 兄弟 / Esc 取消
   const onKeyDown = (e: React.KeyboardEvent) => {
