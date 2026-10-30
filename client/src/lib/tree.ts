@@ -1,6 +1,7 @@
 // 树解析器：把 markdown 里的 shell 树块解析为结点树，保留原文行实现无损 round-trip。
 // 规则见 docs/superpowers/specs/2026-10-28-think-dashboard-design.md 决策表：
-//   树符行（├─/└─）深度=前缀中 │ 计数；↓ 行=边标签；→/↩/⚠/❓/*/（ 开头的无树符行=上一结点续行；
+//   树符行（├─/└─）深度=前缀中 │ 计数；↓ <标签> 行=边标签；只有 ↓ 的行=上一结点续行；
+//   →/↩/⚠/❓/*/（ 开头的无树符行=上一结点续行；
 //   裸 │ 行与空行跳过；块内 # 行=注释；非续行开头的裸文本行=新根（多根森林）。
 // 行内标记：行首 ❓=pending；行尾 ✓可控=controllable；含 ✦=aiOrigin；含 ↩=backref；行首 ⚠=warn。
 
@@ -151,8 +152,17 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
       continue
     }
     if (r.startsWith('↓')) {
-      pendingLabel = r.slice(1).trim()
-      pendingLabelLine = i
+      const label = r.slice(1).trim()
+      if (label) {
+        pendingLabel = label
+        pendingLabelLine = i
+        continue
+      }
+      // 只有箭头、没有标签文字：当作上一卡片的续行内容（例如正文里单独一行的 ↓）
+      if (lastNode) {
+        lastNode.contLines.push(i)
+        continue
+      }
       continue
     }
 

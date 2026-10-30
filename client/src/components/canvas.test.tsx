@@ -1,20 +1,22 @@
 // @vitest-environment jsdom
 // 画布冒烟：fixture 树渲染出卡片、候选卡有标记 class、折叠后子树隐藏
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react'
 import Canvas from './Canvas'
 import { useAppStore } from '../store'
 import { parseMd } from '../lib/tree'
 import raw from '../lib/fixtures/sample.md?raw'
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 beforeEach(() => {
   localStorage.clear()
+  vi.stubGlobal('fetch', vi.fn(async () => ({ status: 200, ok: true, json: async () => ({ ok: true, hash: 'h2' }) } as Response)))
   const pr = parseMd(raw)
   useAppStore.setState({
     pr, lines: pr.lines, filePath: 'fixture.md', hash: 'h', dirty: false,
     view: 'canvas', dir: 'TB', collapsed: new Set<string>(), error: null,
+    selectedId: null, selectedIds: [], editingId: null, focusRequest: 0,
   })
 })
 
@@ -90,5 +92,47 @@ describe('Canvas 渲染', () => {
 
     fireEvent.wheel(vp, { deltaY: 100, ctrlKey: true })
     await waitFor(() => expect(inner.style.transform).toContain('scale(0.88'))
+  })
+
+  it('右键空白画布：在点击位置新增根结点，镜头不跳', async () => {
+    render(<Canvas />)
+    const vp = document.querySelector('.canvas-viewport') as HTMLElement
+    const before = useAppStore.getState().pr!.blocks.length
+
+    fireEvent.contextMenu(vp, { clientX: 240, clientY: 180 })
+    fireEvent.click(screen.getByText('＋ 新增根结点'))
+    const input = screen.getByPlaceholderText(/输入根结点/)
+    fireEvent.change(input, { target: { value: '新根问题' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await waitFor(() => expect(useAppStore.getState().pr!.blocks.length).toBe(before + 1))
+    const s = useAppStore.getState()
+    expect(s.selectedId).toBeTruthy()
+    expect(s.focusRequest).toBe(0)
+    const offsets = JSON.parse(localStorage.getItem('td:blockOffsets:fixture.md')!)
+    expect(Object.keys(offsets).length).toBeGreaterThan(0)
+  })
+
+  it('移动结点后镜头居中到移动后的位置', async () => {
+    const sizeKey = '「新功能上线计划」||「方案 B」，已采用'
+    localStorage.setItem('td:cardSizes:fixture.md', JSON.stringify({ [sizeKey]: { w: 240, h: 80 } }))
+    render(<Canvas />)
+    const vp = document.querySelector('.canvas-viewport') as HTMLElement
+    Object.defineProperty(vp, 'clientWidth', { configurable: true, value: 800 })
+    Object.defineProperty(vp, 'clientHeight', { configurable: true, value: 600 })
+
+    const pr = useAppStore.getState().pr!
+    const node = pr.blocks[0].nodes.find((n) => n.text.includes('「方案 B」'))!
+    const target = pr.blocks[0].nodes.find((n) => n.text.includes('「方案 A」'))!
+    act(() => useAppStore.getState().moveNodeTo(node.id, target.id, 'child'))
+
+    await waitFor(() => {
+      const selectedId = useAppStore.getState().selectedId!
+      const card = document.querySelector(`[data-node-id="${selectedId}"]`) as HTMLElement
+      const inner = document.querySelector('.canvas-inner') as HTMLElement
+      const m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(inner.style.transform)!
+      expect(parseFloat(m[1])).toBeCloseTo(400 - (parseFloat(card.style.left) + 120), 0)
+      expect(parseFloat(m[2])).toBeCloseTo(300 - (parseFloat(card.style.top) + 40), 0)
+    })
   })
 })

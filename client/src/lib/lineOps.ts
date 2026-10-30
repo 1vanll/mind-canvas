@@ -495,6 +495,17 @@ export function moveNode(
   targetId: string | null,
   placement: MovePlacement = 'left',
 ): string[] {
+  return moveNodeWithInfo(lines, pr, nodeId, targetId, placement).lines
+}
+
+/** 同 moveNode，额外返回移动后主行所在行号（重复文本时用于准确选中/居中） */
+export function moveNodeWithInfo(
+  lines: string[],
+  pr: ParseResult,
+  nodeId: string,
+  targetId: string | null,
+  placement: MovePlacement = 'left',
+): { lines: string[]; movedLine: number } {
   const node = nodeOf(pr, nodeId)
   const target = targetId ? nodeOf(pr, targetId) : null
   if (target && (target.id === node.id || isDescendant(pr, node.id, target.id))) {
@@ -527,7 +538,7 @@ export function moveNode(
   // 移走自身后在该位置插入，不会落进自己的子树。
   if (insertAt > start && insertAt <= end) throw new Error('不能移动到自身子树内')
   // 非 child 模式下的「插到自身起点」= 移到紧邻前一个兄弟的右边，位置不变
-  if (placement !== 'child' && insertAt === start) return lines
+  if (placement !== 'child' && insertAt === start) return { lines, movedLine: node.lineIndex }
 
   const removed = end - start + 1
   const sourceParent = node.parent ? nodeOf(pr, node.parent) : undefined
@@ -572,7 +583,10 @@ export function moveNode(
   const rendered: string[] = []
   renderSubtree(sub, prefix, placement === 'child' || (placement === 'right' && targetIsLast), isRoot, rendered)
   out.splice(insertAt, 0, ...rendered)
-  return normalizeGlyphs(out, pr.eol)
+  return {
+    lines: normalizeGlyphs(out, pr.eol),
+    movedLine: insertAt + (sub.label ? 1 : 0),
+  }
 }
 
 /** 增加一层：X 留在原父结点下，把原兄弟全部收为 X 的子结点（X 原有子结点保留在前） */

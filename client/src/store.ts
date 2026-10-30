@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
 import { WORKSPACE_DIR } from './lib/workspace'
-import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, nodeLabels, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
+import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, nodeLabels, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -123,7 +123,7 @@ interface AppState {
   splitNodeToNewTree(nodeId: string): void
   mergeNodeTo(nodeId: string, targetId: string, mode?: MergeMode): void
   nextTodo(): void
-  addRoot(text: string): void
+  addRoot(text: string, opts?: { focus?: boolean }): void
   aiStructureSelection(text: string): Promise<void>
   submitTreeDraft(): Promise<boolean>
   setTreeDraft(text: string): void
@@ -496,20 +496,27 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().applyLines((l, p) => toggleTodo(l, p, id), { autosave: true })
   },
 
-  /** 移动结点：targetId=null → 作为根追加；否则移到 target 左边/右边 */
+  /** 移动结点：targetId=null → 作为根追加；否则移到 target 左边/右边/其下 */
   moveNodeTo(nodeId, targetId, side = 'left') {
     const { pr } = get()
     const node = pr && getNode(pr, nodeId)
     if (!node) return
     const targetBlock = targetId ? getNode(pr, targetId)?.blockIndex ?? node.blockIndex : node.blockIndex
-    const text = node.text
+    let movedLine: number | undefined
     try {
-      get().applyLines((l, p) => moveNode(l, p, nodeId, targetId, side), { autosave: true })
+      get().applyLines((l, p) => {
+        const res = moveNodeWithInfo(l, p, nodeId, targetId, side)
+        movedLine = res.movedLine
+        return res.lines
+      }, { autosave: true })
     } catch (e) {
       set({ error: `move:${(e as Error).message}` })
       return
     }
-    const moved = get().pr?.blocks.find((b) => b.blockIndex === targetBlock)?.nodes.find((n) => n.text === text)
+    // 用移动后的实际行号定位，避免文本重复时选到同名的另一张卡
+    const moved = movedLine !== undefined
+      ? getNode(get().pr!, `${targetBlock}:${movedLine}`)
+      : undefined
     if (moved) set({ selectedId: moved.id, selectedIds: [moved.id], focusRequest: get().focusRequest + 1 })
   },
 
@@ -576,7 +583,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   /** 空白文档创建第一棵树的根结点：追加一个 shell 块，根行即输入文本 */
-  addRoot(text) {
+  addRoot(text, opts) {
     const { pr } = get()
     const t = text.trim()
     if (!pr || !t) return
@@ -588,7 +595,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ lines: nextPr.lines, pr: nextPr, dirty: true, error: null })
     const last = nextPr.blocks[nextPr.blocks.length - 1]
     const created = last?.nodes.find((n) => n.text === t)
-    if (created) set({ selectedId: created.id, selectedIds: [created.id], focusRequest: get().focusRequest + 1 })
+    if (created) {
+      set({ selectedId: created.id, selectedIds: [created.id] })
+      if (opts?.focus !== false) set({ focusRequest: get().focusRequest + 1 })
+    }
     void get().save()
   },
 

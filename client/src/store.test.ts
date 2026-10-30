@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useAppStore } from './store'
+import { parseMd } from './lib/tree'
 
 const mdText = [
   '# 测试树',
@@ -127,6 +128,30 @@ describe('renameFile 迁移视图历史', () => {
     expect(await useAppStore.getState().renameFile('dir/B.md', 'B2')).toBeNull()
     expect(localStorage.getItem('td:aiPrompts:dir/B2.md')).toBe(prompts)
     expect(localStorage.getItem('td:aiPrompts:dir/B.md')).toBeNull()
+  })
+})
+
+describe('moveNodeTo 选中实际移动的结点', () => {
+  it('文本重复时，不选中同名的另一张卡', () => {
+    const md = '```shell\n「根」\n├─ A\n│  └─ 卡片\n└─ B\n   └─ 卡片\n```\n'
+    const pr = parseMd(md)
+    useAppStore.setState({
+      pr, lines: pr.lines, filePath: 'dup.md', hash: 'h', dirty: false,
+      error: null, selectedId: null, selectedIds: [], focusRequest: 0,
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: true, hash: 'h2' })))
+
+    const nodes = pr.blocks[0].nodes
+    const a = nodes.find((n) => n.text === 'A')!
+    const b = nodes.find((n) => n.text === 'B')!
+    const moved = nodes.find((n) => n.text === '卡片' && n.parent === b.id)!
+    useAppStore.getState().moveNodeTo(moved.id, a.id, 'child')
+
+    const s = useAppStore.getState()
+    const a2 = s.pr!.blocks[0].nodes.find((n) => n.text === 'A')!
+    const actualMovedId = a2.children[a2.children.length - 1]
+    expect(s.selectedId).toBe(actualMovedId)
+    expect(s.focusRequest).toBe(1)
   })
 })
 

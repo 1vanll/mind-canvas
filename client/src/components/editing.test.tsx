@@ -95,6 +95,14 @@ describe('卡片编辑交互', () => {
     expect(target.textContent).toContain('A\n→ B\n↓\nC\n👉 D')
   })
 
+  it('单独一行的 ↓ 作为卡片内容显示，不被吞成边标签', () => {
+    const pr = parseMd('```shell\n「根」\n└─ A\n   ↓\n```\n')
+    useAppStore.setState({ pr, lines: pr.lines })
+    render(<Canvas />)
+    const target = [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('A'))!
+    expect(target.textContent).toContain('↓')
+  })
+
   it('点击空白画布取消选中', () => {
     render(<Canvas />)
     const text = document.querySelector('.card-text') as HTMLElement

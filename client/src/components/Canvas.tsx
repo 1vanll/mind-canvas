@@ -1,6 +1,7 @@
 // 画布：每个 shell 树块 = 一棵卡片树（dagre 自动布局）；块间纵向堆叠 + 标题标签；
 // 滚轮缩放、空白拖拽平移；折叠隐藏整棵子树。
 import { useMemo, useState, useRef, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '../store'
 import { getNode, type TreeNode } from '../lib/tree'
@@ -9,6 +10,7 @@ import { nodeLabels } from '../lib/lineOps'
 import Card from './Card'
 import Edges, { type EdgeSpec } from './Edges'
 import EdgeLabelDialog from './EdgeLabelDialog'
+import RootNodeDialog from './RootNodeDialog'
 
 function cardSizeKey(text: string): string {
   return text
@@ -23,11 +25,12 @@ function cardSizeKey(text: string): string {
 }
 
 export default function Canvas() {
-  const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing, clearSelectedIds } = useAppStore(useShallow((s) => ({
+  const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing, clearSelectedIds, addRoot } = useAppStore(useShallow((s) => ({
     pr: s.pr, filePath: s.filePath, dir: s.dir, align: s.align, collapsed: s.collapsed,
     toggleCollapse: s.toggleCollapse, selectedId: s.selectedId, focusRequest: s.focusRequest,
     beginAdd: s.beginAdd, cancelAdd: s.cancelAdd, selectParent: s.selectParent,
     selectSibling: s.selectSibling, stopEditing: s.stopEditing, clearSelectedIds: s.clearSelectedIds,
+    addRoot: s.addRoot,
   })))
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -41,6 +44,9 @@ export default function Canvas() {
   // 未手动调尺寸的卡片：实测内容高度（按结点 id，随文件重建）
   const [autoSizes, setAutoSizes] = useState<Record<string, number>>({})
   const [edgeLabelTarget, setEdgeLabelTarget] = useState<{ nodeId: string; anchor: { x: number; y: number } } | null>(null)
+  const [blankCtx, setBlankCtx] = useState<{ x: number; y: number; worldX: number; worldY: number } | null>(null)
+  const [rootPrompt, setRootPrompt] = useState<{ anchor: { x: number; y: number }; worldX: number; worldY: number } | null>(null)
+  const pendingRootRef = useRef<{ x: number; y: number; prevBlocks: number } | null>(null)
   const dragRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null)
   const dragBlockRef = useRef<number | null>(null)
   const blockStartRef = useRef({ x: 0, y: 0 })
@@ -102,6 +108,13 @@ export default function Canvas() {
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
 
+  useEffect(() => {
+    if (!blankCtx) return
+    const close = () => setBlankCtx(null)
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [blankCtx])
+
   const blocksLayout = useMemo(() => {
     if (!pr) return []
     return pr.blocks.map((block) => {
@@ -148,6 +161,33 @@ export default function Canvas() {
       return { block, visible, posMap, edges, positions, heading: heading?.text, w, h }
     })
   }, [pr, dir, align, collapsed, cardSizes, autoSizes])
+
+  // 空白画布新建根结点：新树块默认排在文末，用块偏移把它挪到右键的世界坐标
+  useEffect(() => {
+    const pending = pendingRootRef.current
+    if (!pending || !pr || pr.blocks.length <= pending.prevBlocks) return
+    const last = pr.blocks[pr.blocks.length - 1]
+    const layout = blocksLayout.find((b) => b.block.blockIndex === last.blockIndex)
+    const rootId = last.roots[0]
+    const base = rootId ? layout?.posMap[rootId] : undefined
+    if (!layout || !base) return
+    pendingRootRef.current = null
+    let offsetY = 30
+    for (const b of blocksLayout) {
+      if (b.block.blockIndex === last.blockIndex) break
+      offsetY += b.h + 70
+    }
+    const next = {
+      ...offsetsRef.current,
+      [last.blockIndex]: {
+        x: pending.x - (base.x + base.w / 2),
+        y: pending.y - (offsetY + base.y + base.h / 2),
+      },
+    }
+    offsetsRef.current = next
+    setBlockOffsets(next)
+    if (filePath) persistOffsets(filePath, next)
+  }, [pr, blocksLayout, filePath])
 
   if (!pr) return null
   const totalH = blocksLayout.reduce((acc, b) => acc + b.h + 80, 40)
@@ -211,6 +251,18 @@ export default function Canvas() {
       ref={viewportRef}
       tabIndex={0}
       onKeyDown={onKeyDown}
+      onContextMenu={(e) => {
+        const target = e.target as HTMLElement
+        if (target.closest('.card, button, input, textarea, select, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu, .edge-hit, .edge-label-badge')) return
+        e.preventDefault()
+        const r = viewportRef.current?.getBoundingClientRect()
+        setBlankCtx({
+          x: e.clientX,
+          y: e.clientY,
+          worldX: ((e.clientX - (r?.left ?? 0)) - pan.x) / zoom,
+          worldY: ((e.clientY - (r?.top ?? 0)) - pan.y) / zoom,
+        })
+      }}
       onMouseDown={(e) => {
         const target = e.target as HTMLElement
         // 输入/按钮/链接/弹窗内不启动拖动，也不把这次操作当成“点击空白”
@@ -339,6 +391,42 @@ export default function Canvas() {
           nodeId={edgeLabelTarget.nodeId}
           anchor={edgeLabelTarget.anchor}
           onClose={() => setEdgeLabelTarget(null)}
+        />
+      )}
+      {blankCtx && createPortal(
+        <div
+          className="card-ctx-menu"
+          style={{ left: Math.min(blankCtx.x, window.innerWidth - 220), top: Math.min(blankCtx.y, window.innerHeight - 120) }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <button
+            onClick={() => {
+              setRootPrompt({
+                anchor: { x: blankCtx.x, y: blankCtx.y },
+                worldX: blankCtx.worldX,
+                worldY: blankCtx.worldY,
+              })
+              setBlankCtx(null)
+            }}
+          >
+            ＋ 新增根结点
+          </button>
+        </div>,
+        document.body,
+      )}
+      {rootPrompt && (
+        <RootNodeDialog
+          anchor={rootPrompt.anchor}
+          onClose={() => setRootPrompt(null)}
+          onSubmit={(text) => {
+            pendingRootRef.current = {
+              x: rootPrompt.worldX,
+              y: rootPrompt.worldY,
+              prevBlocks: pr.blocks.length,
+            }
+            addRoot(text, { focus: false })
+            setRootPrompt(null)
+          }}
         />
       )}
     </div>
