@@ -13,6 +13,7 @@ import { updateNodeContent, deleteSubtree, deleteNodes, toggleControllable, unpr
 import type { CardColor } from '../lib/lineOps'
 import PlusMenu from './PlusMenu'
 import InlineAdd from './InlineAdd'
+import ExplainDialog from './ExplainDialog'
 import ConfirmDialog from './ConfirmDialog'
 import MoveNodeDialog from './MoveNodeDialog'
 import MergeNodeDialog from './MergeNodeDialog'
@@ -70,6 +71,7 @@ function Card({
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
   const cardRef = useRef<HTMLDivElement>(null)
   const [mergeOpen, setMergeOpen] = useState(false)
+  const [explainOpen, setExplainOpen] = useState(false)
   const [splitConfirm, setSplitConfirm] = useState(false)
   const [annotationsOpen, setAnnotationsOpen] = useState(false)
   const [reasonOpen, setReasonOpen] = useState(false)
@@ -275,6 +277,13 @@ function Card({
         </button>
       )}
 
+      <button
+        className="explain-down-btn"
+        aria-label="⌄ 向下分叉"
+        title="AI 解释：向下分叉（把这张卡里面是什么铺开）"
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={() => { setMenuOpen(false); setExplainOpen(true) }}
+      >⌄</button>
       <button className="plus-btn" aria-label="+" title="新增子卡片" onClick={() => { setMenuOpen(false); addBlankChild(node.id) }}>+</button>
       <button className="ai-btn" aria-label="✦ AI" title="AI 思考" onMouseDown={(e) => e.stopPropagation()} onClick={() => setMenuOpen((v) => !v)}>✦</button>
       {menuOpen && !isAdding && (
@@ -285,6 +294,9 @@ function Card({
           aiBusy={aiBusy}
           anchor={popupAnchor}
         />
+      )}
+      {explainOpen && (
+        <ExplainDialog mode="down" nodeId={node.id} anchor={popupAnchor} onClose={() => setExplainOpen(false)} />
       )}
       {isAdding && (
         <InlineAdd
