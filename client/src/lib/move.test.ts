@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { parseMd, serializeMd, type ParseResult } from './tree'
-import { moveNode, nodeLabels, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, deleteNodes } from './lineOps'
+import { moveNode, nodeLabels, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, deleteNodes, deleteSubtree, updateNodeContent, treeSpecToLines } from './lineOps'
 
 const raw = readFileSync(new URL('./fixtures/sample.md', import.meta.url), 'utf8')
 const apply = (pr: ParseResult, lines: string[]) => parseMd(serializeMd(pr, lines))
@@ -135,6 +135,88 @@ describe('moveNode 挂到结点下', () => {
     const node = byText(pr, '「方案 B」')
     const target = byText(pr, '「方案 A」')
     expect(moveNode(pr.lines, pr, node.id, target.id, 'right')).toEqual(pr.lines)
+  })
+
+  it('移到深层末子右边：应成为该末子父结点下的兄弟', () => {
+    const md = '```shell\n「根」\n├─ A\n│  └─ A1\n└─ B\n```\n'
+    const pr = parseMd(md)
+    const a = byText(pr, 'A')
+    const a1 = byText(pr, 'A1')
+    const b = byText(pr, 'B')
+    const lines = moveNode(pr.lines, pr, b.id, a1.id, 'right')
+    const pr2 = apply(pr, lines)
+
+    const moved = byText(pr2, 'B')
+    expect(moved.parent).toBe(a.id)
+    const a2 = byText(pr2, 'A')
+    expect(a2.children).toEqual([byText(pr2, 'A1').id, moved.id])
+  })
+
+  it('删除子树：递归删除后代边标签，下一结点不继承', () => {
+    const md = '```shell\n「根」\n├─ A\n│  ↓ LA\n│  └─ A1\n│     ↓ LA1\n│     └─ A11\n└─ B\n```\n'
+    const pr = parseMd(md)
+    const a = byText(pr, 'A')
+    const lines = deleteSubtree(pr.lines, pr, a.id).lines
+    const pr2 = apply(pr, lines)
+    expect(lines.some((l) => l.includes('LA1') || l.trim() === '↓ LA')).toBe(false)
+    expect(byText(pr2, 'B').edgeLabel).toBeUndefined()
+  })
+
+  it('删除结点：不删紧邻的裸 ↓ 续行；非相邻标签随结点删除', () => {
+    const md = '```shell\n「根」\n├─ A\n│  ↓\n└─ B\n```\n'
+    const pr = parseMd(md)
+    const b = byText(pr, 'B')
+    const lines = deleteSubtree(pr.lines, pr, b.id).lines
+    expect(lines.some((l) => l.endsWith('↓'))).toBe(true)
+
+    const md2 = '```shell\n「根」\n↓ 标签\n# 注释\n├─ A\n└─ B\n```\n'
+    const pr2 = parseMd(md2)
+    const a = byText(pr2, 'A')
+    const out2 = deleteSubtree(pr2.lines, pr2, a.id).lines
+    const pr3 = apply(pr2, out2)
+    expect(out2.some((l) => l.includes('↓ 标签'))).toBe(false)
+    expect(byText(pr3, 'B').edgeLabel).toBeUndefined()
+  })
+
+  it('移动子树保留注释、空行与裸 │', () => {
+    const md = '```shell\n「根」\n├─ A\n│  # 卡片内注释\n│\n│  └─ A1\n└─ B\n```\n'
+    const pr = parseMd(md)
+    const a = byText(pr, 'A')
+    const b = byText(pr, 'B')
+    const lines = moveNode(pr.lines, pr, a.id, b.id, 'child')
+    const text = lines.join('\n')
+    expect(text).toContain('# 卡片内注释')
+    expect(lines.some((l) => l.trim() === '│')).toBe(true)
+    const pr2 = apply(pr, lines)
+    expect(byText(pr2, 'A').parent).toBe(byText(pr2, 'B').id)
+    expect(byText(pr2, 'A1').parent).toBe(byText(pr2, 'A').id)
+  })
+
+  it('分离/合并/吸收也保留子树内注释', () => {
+    const md = '```shell\n「根」\n├─ A\n│  # 注释A\n│  └─ A1\n└─ B\n```\n\n```shell\n「另一根」\n└─ C\n```\n'
+    const pr = parseMd(md)
+    const a = byText(pr, 'A')
+    expect(splitNodeToNewBlock(pr.lines, pr, a.id).some((l) => l.includes('# 注释A'))).toBe(true)
+
+    const c = byText(pr, 'C')
+    expect(mergeNodeToBlock(pr.lines, pr, a.id, c.id, 'child').some((l) => l.includes('# 注释A'))).toBe(true)
+
+    const b = byText(pr, 'B')
+    expect(absorbSiblings(pr.lines, pr, a.id).some((l) => l.includes('# 注释A'))).toBe(true)
+    expect(b).toBeTruthy()
+  })
+
+  it('不把会被重新分类的文本输出为裸根', () => {
+    const pr = parseMd('```shell\n「根」\n└─ #标签卡\n```\n')
+    const child = byText(pr, '#标签卡')
+    const root0 = byText(pr, '「根」')
+    expect(() => splitNodeToNewBlock(pr.lines, pr, child.id)).toThrow(/根结点内容/)
+    expect(() => moveNode(pr.lines, pr, child.id, root0.id, 'right')).toThrow(/根结点内容/)
+
+    const pr2 = parseMd(raw)
+    const root = byText(pr2, '「新功能上线计划」')
+    expect(() => treeSpecToLines({ root: '#问题' })).toThrow(/根结点内容/)
+    expect(() => updateNodeContent(pr2.lines, pr2, root.id, '# 新标题')).toThrow(/根结点内容/)
   })
 
   it('不能挂到自己的后代下', () => {
