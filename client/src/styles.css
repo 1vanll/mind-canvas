@@ -434,13 +434,17 @@ button.no { border-color: rgba(255, 120, 120, 0.4); background: rgba(255, 120, 1
 .stream-modal { width: 620px; }
 .stream-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .stream-head h4 { margin: 0; }
+.stream-mini-wrap { position: fixed; top: 58px; right: 14px; z-index: 90; display: flex; gap: 6px; align-items: center; }
 .stream-mini {
-  position: fixed; top: 58px; right: 14px; z-index: 90;
   display: flex; align-items: center; gap: 8px;
   padding: 7px 13px; border-radius: 20px;
   background: rgba(30, 26, 38, 0.96); border: 1px solid rgba(155, 89, 182, 0.55);
   color: #cfa8e3; font-size: 12px; cursor: pointer;
   box-shadow: 0 0 18px rgba(155, 89, 182, 0.35);
+}
+.stream-cancel {
+  width: 26px; height: 26px; padding: 0; border-radius: 50%;
+  background: rgba(30, 26, 38, 0.96); border: 1px solid rgba(232, 144, 154, 0.5); color: #e8909a;
 }
 .stream-mini:hover { border-color: rgba(155, 89, 182, 0.9); }
 .stream-mini-dot {

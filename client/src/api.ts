@@ -57,11 +57,13 @@ export const api = {  tree: () => req('/api/tree') as Promise<{ files: string[];
 export async function streamAi(
   body: { action: 'structure' | 'reason' | 'check'; blockMarkdown: string; targetText: string; annotations?: string[]; userPrompt?: string },
   onToken: (chunk: string) => void,
+  signal?: AbortSignal,
 ): Promise<{ ok: boolean; tree?: TreeSpec; candidates?: string[]; check?: string; error?: string }> {
   const res = await fetch('/api/ai/stream', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   })
   if (!res.ok || !res.body) return { ok: false, error: `http-${res.status}` }
 
@@ -102,6 +104,7 @@ export async function streamAi(
 export async function streamAiStructure(
   text: string,
   onToken: (chunk: string) => void,
+  signal?: AbortSignal,
 ): Promise<{ ok: boolean; tree?: TreeSpec; error?: string }> {
-  return streamAi({ action: 'structure', blockMarkdown: text, targetText: text }, onToken)
+  return streamAi({ action: 'structure', blockMarkdown: text, targetText: text }, onToken, signal)
 }

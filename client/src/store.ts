@@ -18,6 +18,10 @@ const LAST_FILE_KEY = 'td:lastFile'
 const lastCardKey = (path: string) => `td:lastCard:${path}`
 let fileLoadSeq = 0
 let aiRequestSeq = 0
+let aiAbort: AbortController | null = null
+function isAbort(e: unknown): boolean {
+  return e instanceof DOMException ? e.name === 'AbortError' : (e as { name?: string })?.name === 'AbortError'
+}
 
 function readLastFile(): string | null {
   try { return localStorage.getItem(LAST_FILE_KEY) } catch { return null }
@@ -134,6 +138,7 @@ interface AppState {
   blockMarkdownOf(nodeId: string): string
   aiReason(nodeId: string, userPrompt?: string): Promise<void>
   aiCheck(nodeId: string): Promise<void>
+  cancelAi(): void
   adoptCheck(): void
   editAnnotation(nodeId: string, lineIndex: number, text: string): void
   removeAnnotation(nodeId: string, lineIndex: number): void
@@ -709,13 +714,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   async aiStructureSelection(text) {
     const { filePath } = get()
     if (!text.trim() || !filePath) return
+    aiAbort?.abort()
+    const controller = new AbortController()
+    aiAbort = controller
     const reqId = ++aiRequestSeq
     set({ aiBusy: true, streamText: '', streamAction: 'structure', error: null })
     try {
       const res = await streamAiStructure(text, (chunk) => {
         if (reqId !== aiRequestSeq || get().filePath !== filePath) return
         set((s) => ({ streamText: (s.streamText ?? '') + chunk, streamAction: 'structure' }))
-      })
+      }, controller.signal)
       if (!res.ok || !res.tree) {
         if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
         return
@@ -727,6 +735,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (reqId !== aiRequestSeq) return
       set({ aiBusy: false, streamText: null, streamAction: null, treeDraft: treeSpecToLines(res.tree).join('\n'), dialog: 'tree' })
     } catch (e) {
+      if (isAbort(e)) return
       if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
     }
   },
@@ -776,6 +785,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ promptHistory })
       writePromptHistory(filePath, promptHistory)
     }
+    aiAbort?.abort()
+    const controller = new AbortController()
+    aiAbort = controller
     const reqId = ++aiRequestSeq
     set({ aiBusy: true, streamText: '', streamAction: 'reason', error: null })
     try {
@@ -792,6 +804,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           if (reqId !== aiRequestSeq || get().filePath !== filePath) return
           set((s) => ({ streamText: (s.streamText ?? '') + chunk, streamAction: 'reason' }))
         },
+        controller.signal,
       )
       if (!res.ok || !res.candidates) {
         if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
@@ -817,6 +830,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().applyLines((l, p) => insertCandidates(l, p, current.id, res.candidates!), { autosave: true })
       set({ aiBusy: false, streamText: null, streamAction: null })
     } catch (e) {
+      if (isAbort(e)) return
       if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
     }
   },
@@ -830,6 +844,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const block = pr!.blocks[node.blockIndex]
     const blockIndex = block.blockIndex
     const rootText = blockRootText(pr!, block)
+    aiAbort?.abort()
+    const controller = new AbortController()
+    aiAbort = controller
     const reqId = ++aiRequestSeq
     set({ aiBusy: true, streamText: '', streamAction: 'check', error: null })
     try {
@@ -839,6 +856,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           if (reqId !== aiRequestSeq || get().filePath !== filePath) return
           set((s) => ({ streamText: (s.streamText ?? '') + chunk, streamAction: 'check' }))
         },
+        controller.signal,
       )
       if (!res.ok || !res.check) {
         if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
@@ -851,8 +869,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (reqId !== aiRequestSeq) return
       set({ aiBusy: false, streamText: null, streamAction: null, checkDraft: { filePath, blockIndex, blockRootText: rootText, targetText, targetLine, text: res.check } })
     } catch (e) {
+      if (isAbort(e)) return
       if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
     }
+  },
+
+  cancelAi() {
+    aiAbort?.abort()
+    aiAbort = null
+    aiRequestSeq++
+    set({ aiBusy: false, streamText: null, streamAction: null, error: null })
   },
 
   adoptCheck() {

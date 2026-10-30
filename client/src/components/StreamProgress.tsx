@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAppStore } from '../store'
 
 export default function StreamProgress() {
-  const { streamText, streamAction } = useAppStore()
+  const { streamText, streamAction, cancelAi } = useAppStore()
   const preRef = useRef<HTMLPreElement>(null)
   const [sec, setSec] = useState(0)
   const [collapsed, setCollapsed] = useState(true) // 默认收起，避免挡住画布
@@ -29,14 +29,17 @@ export default function StreamProgress() {
   // 收起态：右上角状态按钮，不阻挡仪表盘其他点击
   if (collapsed) {
     return (
-      <button
-        className="stream-mini"
-        onClick={() => setCollapsed(false)}
-        title="展开 AI 思考框"
-      >
-        <span className="stream-mini-dot" />
-        AI 思考中 · {sec}s · {streamText.length} 字
-      </button>
+      <div className="stream-mini-wrap">
+        <button
+          className="stream-mini"
+          onClick={() => setCollapsed(false)}
+          title="展开 AI 思考框"
+        >
+          <span className="stream-mini-dot" />
+          AI 思考中 · {sec}s · {streamText.length} 字
+        </button>
+        <button className="stream-cancel" onClick={cancelAi} title="取消这次 AI 请求">✕</button>
+      </div>
     )
   }
 
@@ -45,6 +48,7 @@ export default function StreamProgress() {
       <div className="modal stream-modal">
         <div className="stream-head">
           <h4>{title}</h4>
+          <button onClick={cancelAi} title="取消这次 AI 请求">取消</button>
           <button onClick={() => setCollapsed(true)} title="收起后不阻挡画布操作">收起</button>
         </div>
         <p>
