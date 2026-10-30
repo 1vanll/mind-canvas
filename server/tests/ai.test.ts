@@ -383,3 +383,108 @@ describe('parseBranches / parsePremise', () => {
     expect(() => parsePremise('<PREMISE>\n甲\n乙\n</PREMISE>')).toThrow('bad-output')
   })
 })
+
+describe('POST /api/ai/stream：explain 两动作', () => {
+  const mk = (deps: Parameters<typeof createApp>[1]) => {
+    const cfg: AppConfig = { vaultRoot: vault, workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 1, claudeModel: '', explainSearch: false }
+    const s = createApp(cfg, deps).listen(0)
+    return { s, p: (s.address() as { port: number }).port }
+  }
+
+  it('explain-down：返回 candidates，prompt 不注入 vault 层', async () => {
+    let captured = ''
+    const { s, p } = mk({
+      runClaudeStream: async (prompt, _c, onToken) => {
+        captured = prompt
+        onToken('x')
+        return '<BRANCHES>\n物理层\n链路层\n</BRANCHES>'
+      },
+    })
+    const res = await fetch(`${base}:${p}/api/ai/stream`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'explain-down', blockMarkdown: '文本', targetText: '计算机网络' }),
+    })
+    const text = await res.text()
+    expect(text).toContain('event: done')
+    expect(text).toContain('"candidates":["物理层","链路层"]')
+    expect(captured).toContain('【方法要点】')
+    expect(captured).not.toContain('第一层：方法论')
+    await new Promise<void>((r) => s.close(() => r()))
+  })
+
+  it('explain-up：返回 premise', async () => {
+    const { s, p } = mk({
+      runClaudeStream: async () => '<PREMISE>\n没有直通线：网络由短链路接力\n</PREMISE>',
+    })
+    const res = await fetch(`${base}:${p}/api/ai/stream`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'explain-up', blockMarkdown: '文本', parentText: '计算机网络', childText: '相邻两站不出错' }),
+    })
+    const text = await res.text()
+    expect(text).toContain('"premise":"没有直通线：网络由短链路接力"')
+    await new Promise<void>((r) => s.close(() => r()))
+  })
+
+  it('explain-up 缺 parentText/childText → 400', async () => {
+    const { s, p } = mk({ runClaudeStream: async () => '<PREMISE>\nx\n</PREMISE>' })
+    const res = await fetch(`${base}:${p}/api/ai/stream`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'explain-up', blockMarkdown: '文本' }),
+    })
+    expect(res.status).toBe(400)
+    await new Promise<void>((r) => s.close(() => r()))
+  })
+
+  it('explain-up 输出多行 <PREMISE> → SSE error bad-output（不崩）', async () => {
+    const { s, p } = mk({ runClaudeStream: async () => '<PREMISE>\n甲\n乙\n</PREMISE>' })
+    const res = await fetch(`${base}:${p}/api/ai/stream`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'explain-up', blockMarkdown: '文本', parentText: 'a', childText: 'b' }),
+    })
+    const text = await res.text()
+    expect(text).toContain('event: error')
+    expect(text).toContain('bad-output')
+    await new Promise<void>((r) => s.close(() => r()))
+  })
+
+  it('explainSearch=true 时仅 explain 调用放行（opts.allowWebSearch），reason 仍 false', async () => {
+    const cfg: AppConfig = { vaultRoot: vault, workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 1, claudeModel: '', explainSearch: true }
+    const seen: (boolean | undefined)[] = []
+    const s = createApp(cfg, {
+      runClaudeStream: async (_p, _c, _on, opts) => {
+        seen.push(opts?.allowWebSearch)
+        return '<CANDIDATES>\nA\n</CANDIDATES>'
+      },
+    }).listen(0)
+    const p = (s.address() as { port: number }).port
+    for (const action of ['explain-down', 'reason']) {
+      await fetch(`${base}:${p}/api/ai/stream`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action, blockMarkdown: '文本', targetText: 'A' }),
+      }).then((r) => r.text())
+    }
+    expect(seen).toEqual([true, false])
+    await new Promise<void>((r) => s.close(() => r()))
+  })
+
+  it('runClaudeStreamJson：allowWebSearch 换工具旗标（其余隔离参数不变）', async () => {
+    const captured: string[][] = []
+    const fakeSpawn = ((_cmd: string, args: string[]) => {
+      captured.push(args)
+      const ee = new EventEmitter() as any
+      ee.stdout = new EventEmitter()
+      ee.stderr = new EventEmitter()
+      ee.stdin = { write() {}, end() {}, on() {} }
+      setTimeout(() => { ee.stdout.emit('data', Buffer.from('{"type":"result","result":"ok"}\n')); ee.emit('close', 0) }, 1)
+      return ee
+    }) as any
+    const cfg: AppConfig = { vaultRoot: '', workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 1, claudeModel: '', explainSearch: false }
+    await runClaudeStreamJson('p', cfg, () => {}, fakeSpawn, undefined, { allowWebSearch: true })
+    await runClaudeStreamJson('p', cfg, () => {}, fakeSpawn)
+    expect(captured[0]).toContain('--tools=WebSearch')
+    expect(captured[0]).not.toContain('--tools=')
+    expect(captured[0]).toContain('--strict-mcp-config')
+    expect(captured[1]).toContain('--tools=')
+    expect(captured[1]).not.toContain('--tools=WebSearch')
+  })
+})

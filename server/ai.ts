@@ -32,6 +32,12 @@ const CLI_ISOLATION_ARGS = [
 ]
 const cliSpawnOptions = { shell: process.platform === 'win32', cwd: tmpdir() }
 
+/** 工具放行：仅解释类动作在 config.explainSearch=true 时把 `--tools=` 换成 `--tools=WebSearch` */
+function isolationArgs(allowWebSearch?: boolean): string[] {
+  if (!allowWebSearch) return CLI_ISOLATION_ARGS
+  return CLI_ISOLATION_ARGS.map((a) => (a === '--tools=' ? '--tools=WebSearch' : a))
+}
+
 const INSTRUCTIONS: Record<AiAction, string> = {
   reason: `你的任务：从「目标卡片」往下继续推演，产出 2-5 条候选推理，每条候选推理代表不同方向。
 格式：每条一行，裸文本（可用 →/↓ 前缀表达推导），不要树符、不要编号、不要解释。
@@ -246,6 +252,7 @@ export async function runClaude(
   spawnImpl: SpawnFn = defaultSpawn,
   onToken?: (chunk: string) => void,
   onSpawn?: (kill: () => void) => void,
+  opts?: { allowWebSearch?: boolean },
 ): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     if (spawnImpl === defaultSpawn && !claudeAvailable()) {
@@ -254,7 +261,7 @@ export async function runClaude(
     }
     let child: any
     try {
-      const args = ['-p', '--output-format', 'text', ...CLI_ISOLATION_ARGS, ...(config.claudeModel ? ['--model', config.claudeModel] : [])]
+      const args = ['-p', '--output-format', 'text', ...isolationArgs(opts?.allowWebSearch), ...(config.claudeModel ? ['--model', config.claudeModel] : [])]
       child = spawnImpl('claude', args, cliSpawnOptions)
     } catch (e) {
       reject(new Error('cli-missing'))
@@ -324,6 +331,7 @@ export function runClaudeStreamJson(
   onToken: (chunk: string) => void,
   spawnImpl: SpawnFn = defaultSpawn,
   onSpawn?: (kill: () => void) => void,
+  opts?: { allowWebSearch?: boolean },
 ): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     if (spawnImpl === defaultSpawn && !claudeAvailable()) {
@@ -334,7 +342,7 @@ export function runClaudeStreamJson(
     try {
       const args = [
         '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-        ...CLI_ISOLATION_ARGS,
+        ...isolationArgs(opts?.allowWebSearch),
         ...(config.claudeModel ? ['--model', config.claudeModel] : []),
       ]
       child = spawnImpl('claude', args, cliSpawnOptions)
@@ -434,7 +442,7 @@ function renumberCase(caseMd: string, existing: string): string {
 
 export interface AiDeps {
   runClaude?: (prompt: string, config: AppConfig) => Promise<string>
-  runClaudeStream?: (prompt: string, config: AppConfig, onToken: (chunk: string) => void) => Promise<string>
+  runClaudeStream?: (prompt: string, config: AppConfig, onToken: (chunk: string) => void, opts?: { allowWebSearch?: boolean }) => Promise<string>
 }
 
 export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
@@ -443,32 +451,41 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
   let activeAi = 0
 
   router.post('/api/ai/stream', async (req, res) => {
-    const { action, blockMarkdown, targetText, annotations, userPrompt } = req.body as {
-      action?: string; blockMarkdown?: string; targetText?: string; annotations?: string[]; userPrompt?: string
+    const { action, blockMarkdown, targetText, annotations, userPrompt, parentText, childText, prevText, note } = req.body as {
+      action?: string; blockMarkdown?: string; targetText?: string; annotations?: string[]
+      userPrompt?: string; parentText?: string; childText?: string; prevText?: string; note?: string
     }
-    const allowed = action === 'structure' || action === 'reason' || action === 'check'
+    const allowed = action === 'structure' || action === 'reason' || action === 'check' || action === 'explain-down' || action === 'explain-up'
+    const isExplain = action === 'explain-down' || action === 'explain-up'
     const badAnnotations = annotations !== undefined && (!Array.isArray(annotations) || annotations.length > 50 || annotations.some((a) => typeof a !== 'string' || a.length > 10_000))
-    const badPrompt = userPrompt !== undefined && (typeof userPrompt !== 'string' || userPrompt.length > 20_000)
+    const badPrompt = [userPrompt, prevText, note].some((v) => v !== undefined && (typeof v !== 'string' || v.length > 20_000))
+    const badText = (v: string | undefined) => v !== undefined && (typeof v !== 'string' || v.length > 20_000)
+    // 解释动作的目标：down 要卡片文本；up 要断档边的两端
+    const badExplainTarget = isExplain && (
+      action === 'explain-down'
+        ? typeof targetText !== 'string' || targetText.trim() === ''
+        : typeof parentText !== 'string' || parentText.trim() === '' || typeof childText !== 'string' || childText.trim() === ''
+    )
     if (
       !allowed ||
       typeof blockMarkdown !== 'string' || blockMarkdown.trim() === '' || blockMarkdown.length > 2_000_000 ||
-      (targetText !== undefined && (typeof targetText !== 'string' || targetText.length > 20_000)) ||
-      badAnnotations || badPrompt
+      badText(targetText) || badText(parentText) || badText(childText) ||
+      badAnnotations || badPrompt || badExplainTarget
     ) {
       res.status(400).json({ ok: false, error: '参数不完整或超限' })
       return
     }
-    const act = action as AiAction
+    const act = action as AiAction | ExplainAction
     if (activeAi >= 2) {
       res.status(429).json({ ok: false, error: 'too-many-ai-requests' })
       return
     }
     activeAi++
     res.once('close', () => { activeAi = Math.max(0, activeAi - 1) })
-    const runStream = deps.runClaudeStream ?? ((p: string, c: AppConfig, onToken: (t: string) => void) =>
+    const runStream = deps.runClaudeStream ?? ((p: string, c: AppConfig, onToken: (t: string) => void, o?: { allowWebSearch?: boolean }) =>
       runClaudeStreamJson(p, c, onToken, defaultSpawn, (kill) => {
         res.once('close', () => { if (!res.writableEnded) kill() })
-      }))
+      }, o))
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
     res.setHeader('Cache-Control', 'no-cache, no-transform')
     res.setHeader('Connection', 'keep-alive')
@@ -479,17 +496,26 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
     }
 
     try {
-      const [method, meta, std, tpl] = await Promise.all(
-        CONTEXT_FILES.map((f) => readFile(join(config.vaultRoot, f), 'utf8')),
-      )
-      const prompt = buildPrompt(
-        { methodology: method + '\n' + meta, style: std + '\n' + tpl },
-        act,
-        { blockMarkdown, targetText: targetText ?? blockMarkdown, annotations: act === 'reason' ? annotations : undefined, userPrompt: act === 'reason' ? userPrompt : undefined },
-      )
-      const raw = await runStream(prompt, config, (text) => send('token', { text }))
+      let prompt: string
+      if (act === 'explain-down' || act === 'explain-up') {
+        // 解释动作不读 vault 四层文件：内嵌方法要点 + 当前树 + 目标
+        prompt = buildExplainPrompt(act, { blockMarkdown, targetText, parentText, childText, userPrompt, prevText, note })
+      } else {
+        const [method, meta, std, tpl] = await Promise.all(
+          CONTEXT_FILES.map((f) => readFile(join(config.vaultRoot, f), 'utf8')),
+        )
+        prompt = buildPrompt(
+          { methodology: method + '\n' + meta, style: std + '\n' + tpl },
+          act,
+          { blockMarkdown, targetText: targetText ?? blockMarkdown, annotations: act === 'reason' ? annotations : undefined, userPrompt: act === 'reason' ? userPrompt : undefined },
+        )
+      }
+      const allowWebSearch = (act === 'explain-down' || act === 'explain-up') && config.explainSearch === true
+      const raw = await runStream(prompt, config, (text) => send('token', { text }), { allowWebSearch })
       if (act === 'structure') send('done', { ok: true, tree: parseTreeSpec(raw) })
       else if (act === 'reason') send('done', { ok: true, candidates: parseCandidates(raw) })
+      else if (act === 'explain-down') send('done', { ok: true, candidates: parseBranches(raw) })
+      else if (act === 'explain-up') send('done', { ok: true, premise: parsePremise(raw) })
       else send('done', { ok: true, check: parseCheck(raw) })
     } catch (e) {
       const msg = (e as Error).message
