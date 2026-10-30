@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 卡片自动容纳内容：未手动调整尺寸时高度随内容自然增长，并回传实测高度给画布布局
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, cleanup } from '@testing-library/react'
+import { render, cleanup, act } from '@testing-library/react'
 import Card from './Card'
 import { useAppStore } from '../store'
 import { parseMd } from '../lib/tree'
@@ -78,5 +78,19 @@ describe('卡片自动容纳内容', () => {
     expect(card.className).not.toContain('card-auto')
     expect(card.style.height).toBe('70px')
     expect(onAutoSize).not.toHaveBeenCalled()
+  })
+
+  it('新增的空白子卡默认高度是普通卡片的 2 倍（108px）', () => {
+    const parent = cardNode()
+    act(() => useAppStore.getState().addBlankChild(parent.id))
+    const parent2 = useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.id === parent.id)!
+    const blank = useAppStore.getState().pr!.blocks[0].nodes.find(
+      (n) => n.id === parent2.children[parent2.children.length - 1],
+    )!
+
+    render(<Card node={blank} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} autoFit />)
+
+    const card = document.querySelector('.card') as HTMLElement
+    expect(card.style.minHeight).toBe('108px')
   })
 })

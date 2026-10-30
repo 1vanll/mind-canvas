@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import type { TreeNode } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
+import { BLANK_CARD_HEIGHT } from '../lib/layout'
 import { useAppStore, focusCanvas } from '../store'
 import { getNode } from '../lib/tree'
 import { updateNodeContent, deleteSubtree, deleteNodes, toggleControllable, unprotectContentLine } from '../lib/lineOps'
@@ -154,6 +155,14 @@ function Card({
   const textAlign: 'left' | 'center' | 'right' = f.alignCenter ? 'center' : f.alignRight ? 'right' : 'left'
   const rect = cardRef.current?.getBoundingClientRect()
   const popupAnchor = rect ? { x: rect.right + 14, y: rect.top } : undefined
+  const blankCard = autoHeight && !display.trim() && node.contLines.length === 0
+  // 所有节点级弹窗统一贴结点：右侧优先，空间不足放左侧
+  const anchorBesideCard = (width = 540) => {
+    const r = cardRef.current?.getBoundingClientRect()
+    if (!r) return
+    const x = r.right + 14 + width < window.innerWidth ? r.right + 14 : Math.max(8, r.left - width)
+    setAnchor({ x, y: Math.max(8, r.top) })
+  }
 
   return (
     <div
@@ -164,6 +173,7 @@ function Card({
         top: pos.y,
         width: liveSize?.w ?? pos.w,
         height: autoHeight ? 'auto' : liveSize?.h ?? pos.h,
+        minHeight: blankCard ? BLANK_CARD_HEIGHT : undefined,
       }}
       data-node-id={node.id}
       onContextMenu={(e) => {
@@ -172,10 +182,7 @@ function Card({
         // 右键的结点不在多选集合里 → 切回单选；已在集合里 → 保留多选
         if (!selectedIds.includes(node.id)) setSelectedId(node.id)
         setCtx({ x: e.clientX, y: e.clientY })
-        // 所有节点级弹窗统一贴结点：标准锚点（右侧优先，空间不足放左侧）
-        const r = cardRef.current?.getBoundingClientRect()
-        const x = r ? (r.right + 14 + 540 < window.innerWidth ? r.right + 14 : Math.max(8, r.left - 540)) : 40
-        setAnchor({ x, y: r ? Math.max(8, r.top) : 40 })
+        anchorBesideCard()
       }}
     >
       <div className="card-tools">
@@ -192,7 +199,7 @@ function Card({
         <button className={`tool-btn color-blue${f.blue ? ' active' : ''}`} title="蓝色边框" onClick={() => setColor(node.id, f.blue ? 'none' : 'blue')}>🔵</button>
         <button className="tool-btn todo" title="标记/取消 待续" onClick={() => toggleTodoNode(node.id)}>★</button>
         <button className="tool-btn toggle-ctrl" title="标记/取消 可控环节" onClick={() => applyLines((l, pr) => toggleControllable(l, pr, node.id), { autosave: true })}>✓</button>
-        <button className="tool-btn del" title="删除整棵子树" onClick={() => setConfirmDel(true)}>✕</button>
+        <button className="tool-btn del" title="删除整棵子树" onClick={() => { anchorBesideCard(420); setConfirmDel(true) }}>✕</button>
       </div>
 
       <div className="card-text" style={{ textAlign }} onClick={(e) => {

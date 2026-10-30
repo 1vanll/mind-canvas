@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
 import { WORKSPACE_DIR } from './lib/workspace'
-import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
+import { insertCandidates, insertChild, insertSibling, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNode, absorbSiblings, splitNodeToNewBlock, mergeNodeToBlock, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, nodeLabels, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -31,6 +31,31 @@ function readLastCard(path: string): { text: string; lineIndex: number } | null 
 }
 function writeLastCard(path: string, node: { text: string; lineIndex: number }): void {
   try { localStorage.setItem(lastCardKey(path), JSON.stringify({ text: node.text, lineIndex: node.lineIndex })) } catch { /* 隐私模式等 */ }
+}
+
+/** 一条 AI 推理主动提问：记下提问内容与当时对应的结点（视图历史，不写入 .md） */
+export interface PromptEntry {
+  id: string
+  prompt: string
+  nodeText: string
+  nodeLabel: string
+  at: number
+}
+
+const promptsKey = (path: string) => `td:aiPrompts:${path}`
+function readPromptHistory(path: string): PromptEntry[] {
+  try {
+    const raw = localStorage.getItem(promptsKey(path))
+    const parsed = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((e): e is PromptEntry =>
+      !!e && typeof e.id === 'string' && typeof e.prompt === 'string' && typeof e.nodeText === 'string')
+  } catch {
+    return []
+  }
+}
+function writePromptHistory(path: string, entries: PromptEntry[]): void {
+  try { localStorage.setItem(promptsKey(path), JSON.stringify(entries)) } catch { /* 隐私模式等 */ }
 }
 
 /** 键盘流用：操作结束后把焦点还给画布，保证「Tab→输入→Enter→再 Tab」连续 */
@@ -68,6 +93,8 @@ interface AppState {
   archiveDraft: string | null
   dialog: 'archive' | 'new' | 'tree' | null
   showCandidates: boolean
+  promptHistory: PromptEntry[]
+  showPrompts: boolean
   loadFiles(): Promise<void>
   openFile(path: string): Promise<void>
   renameFile(path: string, newName: string): Promise<string | null>
@@ -116,6 +143,7 @@ interface AppState {
   rejectCandidateNode(id: string): void
   setDialog(d: 'archive' | 'new' | 'tree' | null): void
   setShowCandidates(v: boolean): void
+  setShowPrompts(v: boolean): void
 }
 
 /** 目标结点所在 shell 块的原文（AI 第三层 context） */
@@ -242,6 +270,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   archiveDraft: null,
   dialog: null,
   showCandidates: false,
+  promptHistory: [],
+  showPrompts: false,
 
   async loadFiles() {
     try {
@@ -261,6 +291,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         filePath: path, pr, lines: pr.lines, hash, dirty: false, collapsed: new Set<string>(),
         error: null, addingTo: null, lastFile: path, selectedId: null, selectedIds: [], editingId: null, saving: false,
         aiBusy: false, checkDraft: null, docVersion: get().docVersion + 1, streamText: null, streamAction: null, treeDraft: null,
+        promptHistory: readPromptHistory(path),
       })
       try { localStorage.setItem(LAST_FILE_KEY, path) } catch { /* 忽略 */ }
       // 续思：恢复上次选中的卡片（文本优先；重复文本取行号最近者，行号仅作兜底）
@@ -289,6 +320,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           const card = localStorage.getItem(lastCardKey(path))
           if (card) localStorage.setItem(lastCardKey(res.path), card)
           localStorage.removeItem(lastCardKey(path))
+          const prompts = localStorage.getItem(promptsKey(path))
+          if (prompts) localStorage.setItem(promptsKey(res.path), prompts)
+          localStorage.removeItem(promptsKey(path))
           localStorage.setItem(LAST_FILE_KEY, res.path)
         } catch { /* 忽略 */ }
         set({ filePath: res.path, lastFile: res.path })
@@ -434,7 +468,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextPr = get().pr!
     const parent = getNode(nextPr, nodeId)
     const createdId = parent?.children[parent.children.length - 1]
-    if (createdId) set({ selectedId: createdId, selectedIds: [createdId], focusRequest: get().focusRequest + 1 })
+    if (createdId) set({ selectedId: createdId, selectedIds: [createdId] })
   },
   cancelAdd() { set({ addingTo: null }); focusCanvas() },
   submitAdd(text, fork) {
@@ -608,6 +642,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     const block = pr!.blocks[node.blockIndex]
     const blockIndex = block.blockIndex
     const rootText = blockRootText(pr!, block)
+    const prompt = userPrompt?.trim() || ''
+    // 只记录人主动写的提问；留空走默认推理的不进历史
+    if (prompt) {
+      const entry: PromptEntry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        prompt,
+        nodeText: targetText,
+        nodeLabel: nodeLabels(pr!).get(node.id) ?? '',
+        at: Date.now(),
+      }
+      const promptHistory = [...get().promptHistory, entry]
+      set({ promptHistory })
+      writePromptHistory(filePath, promptHistory)
+    }
     set({ aiBusy: true, streamText: '', streamAction: 'reason', error: null })
     try {
       const res = await streamAi(
@@ -616,7 +664,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           blockMarkdown: withoutAnnotationLines(get().blockMarkdownOf(nodeId)),
           targetText: targetText.replace(/^❓\s*/, ''),
           annotations: node.annotations.map((a) => a.text),
-          userPrompt: userPrompt?.trim() || undefined,
+          userPrompt: prompt || undefined,
         },
         (chunk) => {
           // 已切到别的文件：后台继续生成，但不把原文件的 token 混进当前文件
@@ -767,5 +815,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setDialog(dialog) { set({ dialog }) },
-  setShowCandidates(showCandidates) { set({ showCandidates }) },
+  // 右侧内容栏互斥，避免两个面板叠在一起
+  setShowCandidates(showCandidates) { set(showCandidates ? { showCandidates, showPrompts: false } : { showCandidates }) },
+  setShowPrompts(showPrompts) { set(showPrompts ? { showPrompts, showCandidates: false } : { showPrompts }) },
 }))

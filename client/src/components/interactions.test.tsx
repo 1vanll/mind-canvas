@@ -42,6 +42,7 @@ describe('+ 直接新增空白子卡', () => {
     expect(parent.children.length).toBe(before + 1)
     const created = s.pr!.blocks[0].nodes.find((n) => n.id === parent.children[parent.children.length - 1])!
     expect(s.selectedId).toBe(created.id)
+    expect(s.focusRequest).toBe(0) // 新增后视图保持原位，不因聚焦请求跳到中心
     expect(s.pr!.blocks[0].nodes.filter((n) => n.text.trim() === '' || n.text.trim() === ' ').length).toBeGreaterThan(0)
   })
 
@@ -106,6 +107,16 @@ describe('AI 候选卡片上直接处理', () => {
 })
 
 describe('删除整子树', () => {
+  it('工具栏删除：确认框贴在卡片旁，不用居中遮罩', () => {
+    const node = findNodeByText('「方案 B」')
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={3} onToggle={() => {}} />)
+
+    fireEvent.click(screen.getByTitle('删除整棵子树'))
+
+    expect(document.querySelector('.move-popover')).toBeTruthy()
+    expect(document.querySelector('.modal-overlay')).toBeNull()
+  })
+
   it('确认后子树消失；取消不动', () => {
     const node = findNodeByText('「方案 B」') // 有子树
     render(<Card node={node} pos={POS} collapsed={false} descendantCount={3} onToggle={() => {}} />)

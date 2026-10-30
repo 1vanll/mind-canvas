@@ -8,6 +8,7 @@ import MarkdownView from './components/MarkdownView'
 import Canvas from './components/Canvas'
 import NewRootPrompt from './components/NewRootPrompt'
 import CandidatePanel from './components/CandidatePanel'
+import PromptHistoryPanel from './components/PromptHistoryPanel'
 import CheckDraftModal from './components/CheckDraftModal'
 import ArchiveDialog from './components/ArchiveDialog'
 import NewFileDialog from './components/NewFileDialog'
@@ -30,9 +31,10 @@ const ERROR_TEXT: Record<string, string> = {
 }
 
 export default function App() {
-  const { view, filePath, pr, error, clearError, openFile, showCandidates, checkDraft, dialog, dirty } = useAppStore(useShallow((s) => ({
+  const { view, filePath, pr, error, clearError, openFile, showCandidates, showPrompts, checkDraft, dialog, dirty } = useAppStore(useShallow((s) => ({
     view: s.view, filePath: s.filePath, pr: s.pr, error: s.error, clearError: s.clearError,
-    openFile: s.openFile, showCandidates: s.showCandidates, checkDraft: s.checkDraft,
+    openFile: s.openFile, showCandidates: s.showCandidates, showPrompts: s.showPrompts,
+    checkDraft: s.checkDraft,
     dialog: s.dialog, dirty: s.dirty,
   })))
 
@@ -92,6 +94,7 @@ export default function App() {
           )}
         </div>
         {showCandidates && <CandidatePanel />}
+        {showPrompts && <PromptHistoryPanel />}
         <StreamProgress />
         {checkDraft && <CheckDraftModal />}
         {dialog === 'archive' && <ArchiveDialog />}

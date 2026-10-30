@@ -20,12 +20,13 @@ function sse(frames: string[]): Response {
 }
 
 beforeEach(() => {
+  localStorage.clear()
   const pr = parseMd(raw)
   useAppStore.setState({
     pr, lines: pr.lines, filePath: 'fixture.md', hash: 'h1', dirty: false,
     view: 'canvas', dir: 'TB', collapsed: new Set<string>(), error: null,
     aiBusy: false, selectedId: null, checkDraft: null, archiveDraft: null,
-    streamText: null, streamAction: null,
+    streamText: null, streamAction: null, promptHistory: [], showPrompts: false,
   })
 })
 
@@ -77,12 +78,38 @@ describe('aiReason 流', () => {
     expect(s.lines).toEqual(before)
   })
 
-  it('主动提问进入请求体 userPrompt', async () => {
+  it('主动提问进入请求体 userPrompt，并记录对应结点', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => sse([frame('done', { ok: true, candidates: ['候选'] })])))
     const target = nodeOf('检查清单')
     await useAppStore.getState().aiReason(target.id, '重点看成本端')
     const body = JSON.parse((fetch as any).mock.calls[0][1].body)
     expect(body.userPrompt).toBe('重点看成本端')
+
+    const s = useAppStore.getState()
+    expect(s.promptHistory).toHaveLength(1)
+    expect(s.promptHistory[0].prompt).toBe('重点看成本端')
+    expect(s.promptHistory[0].nodeText).toContain('检查清单')
+    expect(s.promptHistory[0].nodeLabel).toMatch(/^L\d/)
+    const saved = JSON.parse(localStorage.getItem('td:aiPrompts:fixture.md')!)
+    expect(saved).toHaveLength(1)
+  })
+
+  it('未填写提问（默认推理）不写入提问记录', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => sse([frame('done', { ok: true, candidates: ['候选'] })])))
+    await useAppStore.getState().aiReason(nodeOf('检查清单').id)
+    expect(useAppStore.getState().promptHistory).toHaveLength(0)
+  })
+
+  it('重新打开文件时读回该文件的提问记录', async () => {
+    localStorage.setItem('td:aiPrompts:A.md', JSON.stringify([
+      { id: 'x', prompt: '成本端怎么看', nodeText: '检查清单', nodeLabel: 'L3-b', at: 1 },
+    ]))
+    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ content: raw, hash: 'hA' })))
+    await useAppStore.getState().openFile('A.md')
+
+    const s = useAppStore.getState()
+    expect(s.promptHistory).toHaveLength(1)
+    expect(s.promptHistory[0].prompt).toBe('成本端怎么看')
   })
 })
 

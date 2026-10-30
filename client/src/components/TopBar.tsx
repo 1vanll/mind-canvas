@@ -5,12 +5,13 @@ import { subtreeMarkdown } from '../lib/lineOps'
 import { getNode } from '../lib/tree'
 
 export default function TopBar() {
-  const { filePath, dirty, view, dir, align, saving, save, setView, setDir, setAlign, pr, lines, selectedId, selectedIds, clearSelectedIds, startArchive, setDialog, showCandidates, setShowCandidates, nextTodo } = useAppStore(useShallow((s) => ({
+  const { filePath, dirty, view, dir, align, saving, save, setView, setDir, setAlign, pr, lines, selectedId, selectedIds, clearSelectedIds, startArchive, setDialog, showCandidates, setShowCandidates, nextTodo, promptHistory, showPrompts, setShowPrompts } = useAppStore(useShallow((s) => ({
     filePath: s.filePath, dirty: s.dirty, view: s.view, dir: s.dir, align: s.align,
     saving: s.saving, save: s.save, setView: s.setView, setDir: s.setDir, setAlign: s.setAlign,
     pr: s.pr, lines: s.lines, selectedId: s.selectedId, selectedIds: s.selectedIds,
     clearSelectedIds: s.clearSelectedIds, startArchive: s.startArchive, setDialog: s.setDialog,
     showCandidates: s.showCandidates, setShowCandidates: s.setShowCandidates, nextTodo: s.nextTodo,
+    promptHistory: s.promptHistory, showPrompts: s.showPrompts, setShowPrompts: s.setShowPrompts,
   })))
   const pendingCount = pr ? pr.blocks.flatMap((b) => b.nodes.filter((n) => n.flags.pending)).length : 0
   const todoCount = pr ? pr.blocks.flatMap((b) => b.nodes.filter((n) => n.flags.todo)).length : 0
@@ -40,6 +41,9 @@ export default function TopBar() {
       </button>
       <button onClick={() => setShowCandidates(!showCandidates)} disabled={!pr}>
         候选 {pendingCount > 0 ? `(${pendingCount})` : ''}
+      </button>
+      <button onClick={() => setShowPrompts(!showPrompts)} disabled={!pr} title="查看当前文件所有 AI 推理主动提问">
+        提问记录 {promptHistory.length > 0 ? `(${promptHistory.length})` : ''}
       </button>
       <button onClick={() => nextTodo()} disabled={todoCount === 0} title="跳到下一张 ★待续 卡片">
         ★待续 {todoCount > 0 ? todoCount : ''}

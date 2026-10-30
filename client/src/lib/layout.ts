@@ -113,9 +113,13 @@ function layoutByDepth(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
   })
 }
 
+/** 新建空白子卡的默认高度：普通空内容高度的 2 倍 */
+export const BLANK_CARD_HEIGHT = 108
+
 /** 卡片尺寸估算：内容越长卡片越宽（280/320/360），高按行数估算 */
 export function estimateSize(node: { text: string; contLines: number[] }): { w: number; h: number } {
   const display = node.text.replace(/^❓\s*/, '')
+  if (!display.trim() && node.contLines.length === 0) return { w: 280, h: BLANK_CARD_HEIGHT }
   const totalChars = display.length + node.contLines.length * 40
   const w = totalChars > 180 ? 360 : totalChars > 90 ? 320 : 280
   const perLine = Math.max(10, Math.floor((w - 30) / 13.5))
