@@ -23,12 +23,12 @@ beforeAll(async () => {
   writeFileSync(join(vault, '.superpowers/hidden.md'), '# hidden\n', 'utf8')
   writeFileSync(join(vault, '外部.md'), 'outside\n', 'utf8')
 
-  const config: AppConfig = { vaultRoot: vault, workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 5, claudeModel: '' }
+  const config: AppConfig = { vaultRoot: vault, workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 5, claudeModel: '', explainSearch: false }
   server = createApp(config).listen(0)
   port = (server.address() as { port: number }).port
 
   // 第二个实例：自定义 workspaceDir，验证可配置性
-  const customConfig: AppConfig = { vaultRoot: vault, workspaceDir: '我的思考', aiTimeoutSec: 5, claudeModel: '' }
+  const customConfig: AppConfig = { vaultRoot: vault, workspaceDir: '我的思考', aiTimeoutSec: 5, claudeModel: '', explainSearch: false }
   customServer = createApp(customConfig).listen(0)
   customPort = (customServer.address() as { port: number }).port
 })

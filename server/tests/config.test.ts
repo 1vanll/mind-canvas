@@ -61,3 +61,17 @@ describe('loadConfig workspaceDir', () => {
     expect(() => loadConfig(cfgPath('m.json', { vaultRoot: dir, workspaceDir: '\\\\server\\share' }))).toThrow(/workspaceDir/)
   })
 })
+
+describe('loadConfig explainSearch', () => {
+  it('缺省 → false（老配置零迁移）', () => {
+    expect(loadConfig(cfgPath('n.json', { vaultRoot: dir })).explainSearch).toBe(false)
+  })
+
+  it('显式 true 通过', () => {
+    expect(loadConfig(cfgPath('o.json', { vaultRoot: dir, explainSearch: true })).explainSearch).toBe(true)
+  })
+
+  it('非布尔值 → 启动报错', () => {
+    expect(() => loadConfig(cfgPath('p.json', { vaultRoot: dir, explainSearch: 'yes' }))).toThrow(/explainSearch/)
+  })
+})

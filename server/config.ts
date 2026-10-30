@@ -10,6 +10,8 @@ export interface AppConfig {
   workspaceDir: string
   aiTimeoutSec: number
   claudeModel: string
+  /** 解释类 AI 动作（explain-*）是否放行 WebSearch；默认 false */
+  explainSearch: boolean
 }
 
 /** workspace 缺省值：侧栏显示范围 + 新建文件默认目录（相对 vault 根） */
@@ -66,10 +68,14 @@ export function loadConfig(path = resolve(projectRoot, 'config.json')): AppConfi
   if (typeof parsed.claudeModel === 'string' && parsed.claudeModel && !/^[A-Za-z0-9._:-]+$/.test(parsed.claudeModel)) {
     throw new Error('config.json 的 claudeModel 只能包含字母/数字/._:-')
   }
+  if (parsed.explainSearch !== undefined && typeof parsed.explainSearch !== 'boolean') {
+    throw new Error('config.json 的 explainSearch 须为布尔值')
+  }
   return {
     vaultRoot,
     workspaceDir: parsed.workspaceDir === undefined ? DEFAULT_WORKSPACE_DIR : normalizeWorkspaceDir(parsed.workspaceDir),
     aiTimeoutSec: parsed.aiTimeoutSec ?? 600,
     claudeModel: parsed.claudeModel ?? '',
+    explainSearch: parsed.explainSearch ?? false,
   }
 }
