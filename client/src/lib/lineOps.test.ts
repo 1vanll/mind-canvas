@@ -36,6 +36,14 @@ describe('insertChild', () => {
     expect(byText(pr2, 0, '「方案 B」').parent).toBe(child.parent)
   })
 
+  it('不修改输入的 lines 数组（叶子结点也返回新数组）', () => {
+    const pr = parseMd(raw)
+    const target = byText(pr, 0, '检查清单')
+    const before = pr.lines.slice()
+    insertChild(pr.lines, pr, target.id, '新子')
+    expect(pr.lines).toEqual(before)
+  })
+
   it('带 fork：子行上方插入一行 ↓ <fork>，再解析后成为 edgeLabel', () => {
     const pr = parseMd(raw)
     const target = byText(pr, 0, '「新功能上线计划」')

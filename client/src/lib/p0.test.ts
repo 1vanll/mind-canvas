@@ -69,6 +69,15 @@ describe('候选树符与编辑语义', () => {
     expect(pr3.blocks[0].roots.length).toBe(1)
   })
 
+  it('拒绝候选：连同其子结点/续行一起删除', () => {
+    const md = '```shell\n「根」\n└─ ❓ 候选\n   └─ 候选的子卡\n```\n'
+    const pr = parseMd(md)
+    const candidate = pr.blocks[0].nodes.find((n) => n.text.includes('候选'))!
+    const lines = rejectCandidate(pr.lines, pr, candidate.id)
+    expect(lines.some((l) => l.includes('候选的子卡'))).toBe(false)
+    expect(lines.some((l) => l.includes('❓ 候选'))).toBe(false)
+  })
+
   it('编辑待定候选保留 ❓（不能绕过候选机制）', () => {
     const pr = parseMd(raw)
     const pending = byText(pr, 0, '❓ 候选')

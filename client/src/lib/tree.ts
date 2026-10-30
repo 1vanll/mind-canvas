@@ -148,7 +148,7 @@ function parseTreeBlock(blockIndex: number, startLine: number, endLine: number, 
     const r = rest(line)
 
     if (r.startsWith('#')) {
-      lastNode = undefined // 块内注释行
+      // 块内注释：跳过，但不重置 lastNode（注释后的缩进续行仍属于上一张卡）
       continue
     }
     if (r.startsWith('↓')) {

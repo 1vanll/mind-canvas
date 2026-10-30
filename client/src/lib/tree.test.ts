@@ -117,6 +117,14 @@ describe('parseMd 树结构', () => {
     expect(fw.parent).toBe(byText(pr, 1, '独立子结点').id)
   })
 
+  it('块内注释不打断上一卡片的续行归属', () => {
+    const pr = parseMd('```shell\n「根」\n└─ A\n   → cont1\n# 注释\n   → cont2\n```\n')
+    const block = pr.blocks[0]
+    const a = block.nodes.find((n) => n.text === 'A')!
+    expect(a.contLines).toHaveLength(2)
+    expect(block.nodes.filter((n) => n.depth < 0)).toHaveLength(1)
+  })
+
   it('独立 ⚠ 行解析为卡片附注，不进入续行/子结点', () => {
     const md = '```shell\n「根」\n└─ 卡片\n   ⚠ 附注一\n   ⚠ 附注二\n```\n'
     const p = parseMd(md)

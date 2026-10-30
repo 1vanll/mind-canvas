@@ -67,7 +67,7 @@ function childPrefix(pr: ParseResult, node: TreeNode): string {
 
 /** 原末子的 └ 修正为 ├ */
 function fixPrevLastChild(lines: string[], pr: ParseResult, node: TreeNode): string[] {
-  if (node.children.length === 0) return lines
+  if (node.children.length === 0) return lines.slice()
   const lastChild = nodeOf(pr, node.children[node.children.length - 1])
   const i = lastChild.lineIndex
   const out = lines.slice()
@@ -312,9 +312,7 @@ export function adoptCandidate(lines: string[], pr: ParseResult, nodeId: string)
 
 export function rejectCandidate(lines: string[], pr: ParseResult, nodeId: string): string[] {
   const node = nodeOf(pr, nodeId)
-  const out = lines.slice()
-  out.splice(node.lineIndex, 1)
-  return normalizeGlyphs(out, pr.eol)
+  return deleteSubtree(lines, pr, node.id).lines
 }
 
 export function toggleControllable(lines: string[], pr: ParseResult, nodeId: string): string[] {
