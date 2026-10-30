@@ -58,6 +58,23 @@ describe('Edges 向上分叉徽标（^）', () => {
     expect(container.querySelectorAll('.edge-upfork-badge')).toHaveLength(0)
   })
 
+  it('同一条边同时有 ↓ 标签与 ^：两者位置错开（不被整块盖住）', () => {
+    const { container } = render(
+      <Edges
+        positions={positions3}
+        edges={[{ from: 'a', to: 'b', label: '分类讨论', labelFrom: 'a' }]}
+        dir="TB"
+        upForkFrom="a"
+        onUpFork={() => {}}
+      />,
+    )
+    const upT = container.querySelector('.edge-upfork-badge')!.getAttribute('transform')
+    const labelT = container.querySelector('.edge-label-badge')!.getAttribute('transform')
+    expect(upT).toBeTruthy()
+    expect(labelT).toBeTruthy()
+    expect(upT).not.toBe(labelT)
+  })
+
   it('双击 ^ 不触发改标签', () => {
     const onEditLabel = vi.fn()
     const onUpFork = vi.fn()

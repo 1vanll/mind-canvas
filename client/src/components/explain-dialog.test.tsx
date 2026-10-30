@@ -73,7 +73,7 @@ describe('↻ 重新生成徽标', () => {
   it('regenTarget 匹配当前卡片时渲染 ↻；点击弹附注框，提交调 aiExplainRegen', async () => {
     const node = renderCard()
     useAppStore.setState({
-      regenTarget: { filePath: 'e.md', key: '卡片', parentText: '「根」', childText: '卡片', hintLine: node.lineIndex },
+      regenTarget: { filePath: 'e.md', blockIndex: 0, rootText: '「根」', key: '卡片', parentText: '「根」', childText: '卡片', hintLine: node.lineIndex },
     })
     // 重新渲染让订阅生效
     cleanup()
@@ -94,7 +94,7 @@ describe('↻ 重新生成徽标', () => {
   it('regenTarget 指向别的文件 → 不渲染 ↻', () => {
     renderCard()
     useAppStore.setState({
-      regenTarget: { filePath: 'other.md', key: '卡片', parentText: '「根」', childText: '卡片', hintLine: 1 },
+      regenTarget: { filePath: 'other.md', blockIndex: 0, rootText: '「根」', key: '卡片', parentText: '「根」', childText: '卡片', hintLine: 1 },
     })
     cleanup()
     renderCard()

@@ -386,3 +386,67 @@ describe('aiExplainRegen（↻ 重新生成）', () => {
     expect(streamCalls()).toBe(before)
   })
 })
+
+describe('CR 修复回归', () => {
+  it('↻ 重新生成后该行恰有一个 ✦（不出现 ✦ ✦）', async () => {
+    const parent = nodeOf('「新功能上线计划」')
+    const child = nodeOf('「方案 B」，已采用')
+    let n = 0
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      n++
+      return sse([frame('done', { ok: true, premise: n === 1 ? '旧版' : '新版' })])
+    }))
+    await useAppStore.getState().aiExplainUp(parent.id, child.id)
+    await useAppStore.getState().aiExplainRegen('改一下')
+    const line = useAppStore.getState().lines.find((l) => l.includes('新版'))!
+    expect(line.match(/✦/g)?.length).toBe(1)
+  })
+
+  it('跨文件写回成功后记录 ↻ 上下文（切回原文件可用）', async () => {
+    const pr0 = parseMd(raw)
+    const parent = pr0.blocks[0].nodes.find((n) => n.text.includes('「新功能上线计划」'))!
+    const child = pr0.blocks[0].nodes.find((n) => n.text.includes('「方案 B」'))!
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: any) => {
+      const u = String(url)
+      if (u.includes('/api/ai/stream')) {
+        useAppStore.setState({ filePath: 'other.md' })
+        return sse([frame('done', { ok: true, premise: '跨文件中间层' })])
+      }
+      if (u.includes('/api/file?')) return jsonRes({ content: raw, hash: 'h2' })
+      if (u.includes('/api/file') && init?.method === 'PUT') return jsonRes({ ok: true, hash: 'h3' })
+      return jsonRes({})
+    }))
+    await useAppStore.getState().aiExplainUp(parent.id, child.id)
+    const rt = useAppStore.getState().regenTarget
+    expect(rt).not.toBeNull()
+    expect(rt!.filePath).toBe('fixture.md')
+    expect(rt!.key).toContain('跨文件中间层')
+  })
+
+  it('↻ 定位限定在发起时的那棵树：另一棵树同文本结点即使行号更近也不误改', async () => {
+    const parent = nodeOf('「新功能上线计划」')
+    const child = nodeOf('「方案 B」，已采用')
+    let n = 0
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      n++
+      return sse([frame('done', { ok: true, premise: n === 1 ? '中间层Q' : '新版Q' })])
+    }))
+    await useAppStore.getState().aiExplainUp(parent.id, child.id)
+    const rt = useAppStore.getState().regenTarget!
+    expect(rt.blockIndex).toBe(0)
+
+    // 追加另一棵树，含同文本结点；并把 hintLine 人为指向它（模拟"距离更近"）
+    const st = useAppStore.getState()
+    const lines2 = [...st.lines, '', '```shell', '另一棵树', '└─ 中间层Q ✦', '```']
+    const pr2 = parseMd(lines2.join('\n'))
+    const dupLine = lines2.findIndex((l, i) => i > st.lines.length && l.includes('中间层Q'))
+    useAppStore.setState({ lines: lines2, pr: pr2, regenTarget: { ...rt, hintLine: dupLine } })
+
+    await useAppStore.getState().aiExplainRegen()
+    const s2 = useAppStore.getState()
+    expect(s2.lines.some((l) => l.includes('新版Q'))).toBe(true)
+    // 另一棵树的同名结点保持原样
+    expect(s2.lines[dupLine]).toContain('中间层Q')
+    expect(s2.lines[dupLine]).not.toContain('新版Q')
+  })
+})

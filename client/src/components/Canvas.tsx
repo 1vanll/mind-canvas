@@ -1,6 +1,6 @@
 // 画布：每个 shell 树块 = 一棵卡片树（dagre 自动布局）；块间纵向堆叠 + 标题标签；
 // 滚轮缩放、空白拖拽平移；折叠隐藏整棵子树。
-import { useMemo, useState, useRef, useEffect } from 'react'
+import { useMemo, useState, useRef, useEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore, focusCanvas } from '../store'
@@ -82,6 +82,17 @@ export default function Canvas() {
   const [autoSizes, setAutoSizes] = useState<Record<string, number>>({})
   const [edgeLabelTarget, setEdgeLabelTarget] = useState<{ nodeId: string; anchor: { x: number; y: number } } | null>(null)
   const [hoverNodeId, setHoverNodeId] = useState<string | null>(null)
+  // hover 宽限：从卡片移向边中点徽标时会先触发 mouseleave，立即卸载徽标会让 ^ 永不可点
+  const hoverClearRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const scheduleHover = useCallback((id: string | null) => {
+    if (hoverClearRef.current) { clearTimeout(hoverClearRef.current); hoverClearRef.current = null }
+    if (id) setHoverNodeId(id)
+    else hoverClearRef.current = setTimeout(() => setHoverNodeId(null), 250)
+  }, [])
+  const cancelHoverClear = useCallback(() => {
+    if (hoverClearRef.current) { clearTimeout(hoverClearRef.current); hoverClearRef.current = null }
+  }, [])
+  useEffect(() => () => { if (hoverClearRef.current) clearTimeout(hoverClearRef.current) }, [])
   const [explainUpTarget, setExplainUpTarget] = useState<{ parentId: string; childId: string; anchor: { x: number; y: number } } | null>(null)
   const [blankCtx, setBlankCtx] = useState<{ x: number; y: number; worldX: number; worldY: number } | null>(null)
   const [rootPrompt, setRootPrompt] = useState<{ anchor: { x: number; y: number }; worldX: number; worldY: number } | null>(null)
@@ -301,7 +312,7 @@ export default function Canvas() {
         if (e.button !== 0) return // 右键只开菜单，不启动拖动/不改变选中
         const target = e.target as HTMLElement
         // 输入/按钮/链接/弹窗内不启动拖动，也不把这次操作当成“点击空白”
-        if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu, .card-resize, .edge-hit, .edge-label-badge')) {
+        if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu, .card-resize, .edge-hit, .edge-label-badge, .edge-upfork-badge')) {
           dragBlockRef.current = -1
           return
         }
@@ -380,6 +391,7 @@ export default function Canvas() {
               onEditLabel={(toId, anchor) => setEdgeLabelTarget({ nodeId: toId, anchor })}
               upForkFrom={hoverNodeId}
               onUpFork={(fromId, toId, anchor) => setExplainUpTarget({ parentId: fromId, childId: toId, anchor })}
+              onUpForkHover={cancelHoverClear}
             />
             {b.visible.map((n: TreeNode) => {
               const p = b.posMap[n.id]
@@ -397,7 +409,7 @@ export default function Canvas() {
                   onToggle={() => toggleCollapse(n.id)}
                   autoFit={!cardSizes[sizeKey]}
                   onAutoSize={(h) => reportAutoSize(n.id, h)}
-                  onHover={setHoverNodeId}
+                  onHover={scheduleHover}
                   onResize={(size) => {
                     const next = { ...sizesRef.current, [sizeKey]: size }
                     sizesRef.current = next

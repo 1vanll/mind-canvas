@@ -32,10 +32,14 @@ const CLI_ISOLATION_ARGS = [
 ]
 const cliSpawnOptions = { shell: process.platform === 'win32', cwd: tmpdir() }
 
-/** 工具放行：仅解释类动作在 config.explainSearch=true 时把 `--tools=` 换成 `--tools=WebSearch` */
+/**
+ * 工具放行：仅解释类动作在 config.explainSearch=true 时放行 WebSearch。
+ * 只换 `--tools=` 不够——它只决定"工具可用"，不授予权限；实测缺 `--allowedTools`
+ * 时调用被拒（TOOL_DENIED）。两者都用等号形式，避免可变参数吞掉后续旗标。
+ */
 function isolationArgs(allowWebSearch?: boolean): string[] {
   if (!allowWebSearch) return CLI_ISOLATION_ARGS
-  return CLI_ISOLATION_ARGS.map((a) => (a === '--tools=' ? '--tools=WebSearch' : a))
+  return [...CLI_ISOLATION_ARGS.map((a) => (a === '--tools=' ? '--tools=WebSearch' : a)), '--allowedTools=WebSearch']
 }
 
 const INSTRUCTIONS: Record<AiAction, string> = {

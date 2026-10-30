@@ -483,6 +483,8 @@ describe('POST /api/ai/stream：explain 两动作', () => {
     await runClaudeStreamJson('p', cfg, () => {}, fakeSpawn)
     expect(captured[0]).toContain('--tools=WebSearch')
     expect(captured[0]).not.toContain('--tools=')
+    // 只换 --tools 不授予权限（实测会 TOOL_DENIED），必须同时 --allowedTools
+    expect(captured[0]).toContain('--allowedTools=WebSearch')
     expect(captured[0]).toContain('--strict-mcp-config')
     expect(captured[1]).toContain('--tools=')
     expect(captured[1]).not.toContain('--tools=WebSearch')

@@ -120,7 +120,7 @@ interface AppState {
   docVersion: number
   checkDraft: { filePath: string; blockIndex: number; blockRootText: string; targetText: string; targetLine: number; text: string } | null
   /** 向上分叉刚插入的中间层：↻ 重新生成的上下文（任何其他编辑即失效） */
-  regenTarget: { filePath: string; key: string; parentText: string; childText: string; hintLine: number } | null
+  regenTarget: { filePath: string; blockIndex: number; rootText: string; key: string; parentText: string; childText: string; hintLine: number } | null
   treeDraft: string | null
   streamText: string | null
   streamAction: 'structure' | 'reason' | 'check' | 'explain-down' | 'explain-up' | null
@@ -325,12 +325,12 @@ async function insertBetweenToFile(
   premise: string,
   parentHint?: number,
   childHint?: number,
-): Promise<'ok' | 'stale' | 'conflict'> {
+): Promise<{ outcome: 'ok' | 'stale' | 'conflict'; lineIndex: number }> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const { content, hash } = await api.file(filePath)
     const pr = parseMd(content)
     const block = findSameBlock(pr, blockIndex, rootText)
-    if (!block) return 'stale'
+    if (!block) return { outcome: 'stale', lineIndex: -1 }
     const pick = (text: string, hint?: number) => {
       const key = nodeTextKey(text)
       const matches = block.nodes.filter((n) => nodeTextKey(n.text) === key)
@@ -339,21 +339,21 @@ async function insertBetweenToFile(
     }
     const parent = pick(parentText, parentHint)
     const child = pick(childText, childHint)
-    if (!parent || !child || child.parent !== parent.id) return 'stale'
-    const { lines } = insertBetween(pr.lines, pr, parent.id, child.id, premise)
+    if (!parent || !child || child.parent !== parent.id) return { outcome: 'stale', lineIndex: -1 }
+    const { lines, lineIndex } = insertBetween(pr.lines, pr, parent.id, child.id, premise)
     const nextPr = parseMd(serializeMd(pr, lines))
     try {
       await api.putFile(filePath, serializeMd(nextPr, lines), hash)
-      return 'ok'
+      return { outcome: 'ok', lineIndex }
     } catch (e) {
       if (e instanceof ApiError && e.code === 'conflict') {
         if (attempt === 0) continue
-        return 'conflict'
+        return { outcome: 'conflict', lineIndex: -1 }
       }
       throw e
     }
   }
-  return 'conflict'
+  return { outcome: 'conflict', lineIndex: -1 }
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -1013,8 +1013,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (get().filePath !== filePath) {
         // 切走了：中间层写回发起时的文件（与 aiReason 同一条回写路径）
         try {
-          const outcome = await insertBetweenToFile(filePath, blockIndex, rootText, parentText, childText, withMark, parentLine, childLine)
-          if (outcome !== 'ok') set({ error: outcome === 'stale' ? 'ai:stale' : 'ai:write-failed' })
+          const { outcome, lineIndex } = await insertBetweenToFile(filePath, blockIndex, rootText, parentText, childText, withMark, parentLine, childLine)
+          if (outcome !== 'ok') {
+            set({ error: outcome === 'stale' ? 'ai:stale' : 'ai:write-failed' })
+          } else if (reqId === aiRequestSeq) {
+            // 切回原文件且会话仍在时 ↻ 可用（spec 承诺）
+            set({ regenTarget: { filePath, blockIndex, rootText, key: nodeTextKey(premise), parentText, childText, hintLine: lineIndex } })
+          }
         } catch {
           set({ error: 'ai:write-failed' })
         }
@@ -1035,7 +1040,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }, { autosave: true, keepRegen: true })
       set({
         aiBusy: false, streamText: null, streamAction: null,
-        regenTarget: { filePath, key: nodeTextKey(premise), parentText, childText, hintLine: newLine },
+        regenTarget: { filePath, blockIndex, rootText, key: nodeTextKey(premise), parentText, childText, hintLine: newLine },
       })
     } catch (e) {
       if (isAbort(e)) return
@@ -1046,9 +1051,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   async aiExplainRegen(note) {
     const { pr, filePath, regenTarget: rt } = get()
     if (!pr || !filePath || !rt || rt.filePath !== filePath) return
-    const matches = pr.blocks.flatMap((b) => b.nodes).filter((n) => nodeTextKey(n.text) === rt.key)
-    matches.sort((a, b) => Math.abs(a.lineIndex - rt.hintLine) - Math.abs(b.lineIndex - rt.hintLine))
-    const current = matches[0]
+    // 限定在发起时的那棵树：另一棵树的同文本结点绝不误改
+    const current = sameBlockNode(pr, rt.blockIndex, rt.rootText, rt.key, rt.hintLine)
     if (!current) return
     const prevText = current.text.replace(/^❓\s*/, '').replace(/\s*✦\s*$/, '')
     const block = pr.blocks[current.blockIndex]
@@ -1093,16 +1097,17 @@ export const useAppStore = create<AppState>((set, get) => ({
         set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:stale' })
         return
       }
-      const target = sameBlockNode(get().pr!, blockIndex, rootText, prevText, rt.hintLine)
+      const target = sameBlockNode(get().pr!, rt.blockIndex, rt.rootText, rt.key, rt.hintLine)
       if (!target) {
         set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:stale' })
         return
       }
-      const withMark = premise.replace(/\s*✦\s*$/, '') + ' ✦'
-      get().applyLines((l, p) => updateNodeText(l, p, target.id, withMark), { autosave: true, keepRegen: true })
+      // 传裸文本：updateNodeText 会按 aiOrigin 标记补且只补一个 ✦
+      const bare = premise.replace(/\s*✦\s*$/g, '').replace(/\s*✦\s*/g, ' ').trim()
+      get().applyLines((l, p) => updateNodeText(l, p, target.id, bare), { autosave: true, keepRegen: true })
       set({
         aiBusy: false, streamText: null, streamAction: null,
-        regenTarget: { ...rt, key: nodeTextKey(premise), hintLine: target.lineIndex },
+        regenTarget: { ...rt, key: nodeTextKey(bare), hintLine: target.lineIndex },
       })
     } catch (e) {
       if (isAbort(e)) return

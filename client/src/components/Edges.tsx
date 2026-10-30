@@ -19,6 +19,7 @@ export default function Edges({
   markerId = 'arr',
   upForkFrom,
   onUpFork,
+  onUpForkHover,
 }: {
   positions: Record<string, PositionedNode>
   edges: (EdgeSpec & { labelFrom: string })[]
@@ -28,6 +29,8 @@ export default function Edges({
   /** hover 中的父结点：只给它的出边显示 ^ 向上分叉徽标 */
   upForkFrom?: string | null
   onUpFork?: (fromId: string, toId: string, anchor: { x: number; y: number }) => void
+  /** 指针进入 ^ 徽标：调用方据此取消 hover 清除定时器 */
+  onUpForkHover?: () => void
 }) {
   const pathOf = (a: PositionedNode, b: PositionedNode) => {
     if (dir === 'TB') {
@@ -81,7 +84,12 @@ export default function Edges({
             />
             {onUpFork && e.from === upForkFrom && (
               <g
-                transform={showBadge}
+                /* 沿边 35% 处（靠父卡）：边中点常被 ↓ 标签徽标整块盖住 */
+                /* 沿边 35% 处（靠父卡）：边中点常被 ↓ 标签徽标整块盖住 */
+                transform={dir === 'TB'
+                  ? `translate(${(a.x + a.w / 2) + 0.35 * ((b.x + b.w / 2) - (a.x + a.w / 2))},${(a.y + a.h) + 0.35 * (b.y - (a.y + a.h))})`
+                  : `translate(${(a.x + a.w) + 0.35 * (b.x - (a.x + a.w))},${(a.y + a.h / 2) + 0.35 * ((b.y + b.h / 2) - (a.y + a.h / 2))})`}
+                onMouseEnter={() => onUpForkHover?.()}
                 className="edge-upfork-badge"
                 data-edge-from={e.from}
                 data-edge-to={e.to}
