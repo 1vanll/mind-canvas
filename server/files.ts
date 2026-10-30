@@ -14,6 +14,12 @@ function sha256(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
 }
 
+/** 严格 UTF-8 读取：非法编码直接失败，避免 U+FFFD 替换字符被写回 */
+async function readUtf8(abs: string): Promise<string> {
+  const buf = await readFile(abs)
+  return new TextDecoder('utf-8', { fatal: true }).decode(buf)
+}
+
 /** 相对路径 → 绝对路径；越界/Windows 非法名返回 null（守卫：resolve 后必须仍在 vaultRoot 内） */
 function safePath(vaultRoot: string, rel: string): string | null {
   const abs = resolve(vaultRoot, rel)
@@ -117,7 +123,7 @@ export function createFilesRouter(config: AppConfig): Router {
         res.status(400).json({ error: '路径越界' })
         return
       }
-      const content = await readFile(abs, 'utf8')
+      const content = await readUtf8(abs)
       res.json({ content, hash: sha256(content) })
     } catch (e) {
       next(e)
@@ -138,7 +144,7 @@ export function createFilesRouter(config: AppConfig): Router {
         return
       }
       const disk = await withFileLocks([abs], async () => {
-        const current = await readFile(abs, 'utf8')
+        const current = await readUtf8(abs)
         if (sha256(current) !== baseHash) return { conflict: true as const, hash: sha256(current) }
         await writeFileAtomic(abs, content)
         return { conflict: false as const }
@@ -209,7 +215,8 @@ export function createFilesRouter(config: AppConfig): Router {
 
   router.post('/api/file/rename', async (req, res, next) => {
     try {
-      const { path: rel, newName } = req.body as { path?: string; newName?: string }
+      const { path: rawRel, newName } = req.body as { path?: string; newName?: string }
+      const rel = rawRel?.trim().replace(/\\/g, '/')
       if (!rel || !newName || !rel.toLowerCase().endsWith('.md')) {
         res.status(400).json({ error: '需要原文件路径与新文件名' })
         return
@@ -240,6 +247,11 @@ export function createFilesRouter(config: AppConfig): Router {
       const dirRel = rel.split('/').slice(0, -1).join('/')
       const targetRel = dirRel ? `${dirRel}/${finalName}` : finalName
       if (targetRel === rel) {
+        const exists = await readFile(abs, 'utf8').then(() => true, () => false)
+        if (!exists) {
+          res.status(404).json({ error: '文件不存在' })
+          return
+        }
         res.json({ ok: true, path: targetRel })
         return
       }
@@ -251,6 +263,13 @@ export function createFilesRouter(config: AppConfig): Router {
       const moved = await withFileLocks([abs, targetAbs], async () => {
         const sourceOk = await readFile(abs, 'utf8').then(() => true, () => false)
         if (!sourceOk) return 'missing'
+        // Windows 大小写不敏感：仅改大小写时目标“已存在”其实是同一个文件
+        if (targetAbs.toLowerCase() === abs.toLowerCase()) {
+          const tmp = `${abs}.rename-${Date.now()}`
+          await rename(abs, tmp)
+          await rename(tmp, targetAbs)
+          return 'ok'
+        }
         const exists = await readFile(targetAbs, 'utf8').then(() => true, () => false)
         if (exists) return 'exists'
         await rename(abs, targetAbs)
@@ -287,6 +306,10 @@ export function errorMiddleware(err: unknown, _req: Request, res: Response, _nex
   }
   if (code === 'EACCES' || code === 'EPERM') {
     res.status(403).json({ error: '无权限' })
+    return
+  }
+  if (code === 'ERR_ENCODING_INVALID_ENCODED_DATA' || /encoded data/i.test(e?.message ?? '')) {
+    res.status(415).json({ error: '文件不是合法 UTF-8' })
     return
   }
   const status = e?.status ?? e?.statusCode

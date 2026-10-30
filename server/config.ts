@@ -63,6 +63,9 @@ export function loadConfig(path = resolve(projectRoot, 'config.json')): AppConfi
   if (parsed.claudeModel !== undefined && typeof parsed.claudeModel !== 'string') {
     throw new Error('config.json 的 claudeModel 须为字符串')
   }
+  if (typeof parsed.claudeModel === 'string' && parsed.claudeModel && !/^[A-Za-z0-9._:-]+$/.test(parsed.claudeModel)) {
+    throw new Error('config.json 的 claudeModel 只能包含字母/数字/._:-')
+  }
   return {
     vaultRoot,
     workspaceDir: parsed.workspaceDir === undefined ? DEFAULT_WORKSPACE_DIR : normalizeWorkspaceDir(parsed.workspaceDir),

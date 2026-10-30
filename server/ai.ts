@@ -2,7 +2,7 @@
 // 约定：AI 只产出候选文本，标记段 <CANDIDATES>/<CHECK>/<CASE>；解析失败=bad-output（降级，不写任何文件）。
 
 import { Router } from 'express'
-import { spawn } from 'node:child_process'
+import { spawn, execFileSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -125,26 +125,42 @@ export function parseTreeSpec(text: string): TreeSpec {
   } catch {
     throw new Error('bad-output')
   }
-  const validate = (n: any): n is TreeSpec => {
+  let count = 0
+  const validate = (n: any, depth: number): n is TreeSpec => {
     if (!n || typeof n.root !== 'string' || n.root.trim() === '') return false
-    if (n.children !== undefined && (!Array.isArray(n.children) || !n.children.every(validate))) return false
+    if (n.root.length > 10_000 || depth > 40 || ++count > 5_000) return false
+    if (n.children !== undefined && (!Array.isArray(n.children) || n.children.length > 200 || !n.children.every((c: unknown) => validate(c, depth + 1)))) return false
     return true
   }
-  if (!validate(obj)) throw new Error('bad-output')
+  if (!validate(obj, 0)) throw new Error('bad-output')
   return obj
 }
 
 /** 子进程注入点：默认 node:child_process.spawn，测试注入 fake */
-type SpawnFn = (cmd: string, args: string[], opts: { shell: boolean }) => any
+type SpawnFn = (cmd: string, args: string[], opts: { shell: boolean; cwd?: string }) => any
 const defaultSpawn: SpawnFn = (cmd, args, opts) => spawn(cmd, args, opts)
+
+function claudeAvailable(): boolean {
+  try {
+    execFileSync(process.platform === 'win32' ? 'where' : 'which', ['claude'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
 
 export async function runClaude(
   prompt: string,
   config: AppConfig,
   spawnImpl: SpawnFn = defaultSpawn,
   onToken?: (chunk: string) => void,
+  onSpawn?: (kill: () => void) => void,
 ): Promise<string> {
   return new Promise<string>((resolve, reject) => {
+    if (spawnImpl === defaultSpawn && !claudeAvailable()) {
+      reject(new Error('cli-missing'))
+      return
+    }
     let child: any
     try {
       const args = ['-p', '--output-format', 'text', ...CLI_ISOLATION_ARGS, ...(config.claudeModel ? ['--model', config.claudeModel] : [])]
@@ -184,6 +200,7 @@ export async function runClaude(
     }
 
     const timer = setTimeout(() => { killTree(); fail('timeout') }, config.aiTimeoutSec * 1000)
+    onSpawn?.(killTree)
 
     child.on?.('error', (err: NodeJS.ErrnoException) => fail(err?.code === 'ENOENT' ? 'cli-missing' : 'cli-missing'))
     child.stdout?.on('data', (d: Buffer) => {
@@ -215,8 +232,13 @@ export function runClaudeStreamJson(
   config: AppConfig,
   onToken: (chunk: string) => void,
   spawnImpl: SpawnFn = defaultSpawn,
+  onSpawn?: (kill: () => void) => void,
 ): Promise<string> {
   return new Promise<string>((resolve, reject) => {
+    if (spawnImpl === defaultSpawn && !claudeAvailable()) {
+      reject(new Error('cli-missing'))
+      return
+    }
     let child: any
     try {
       const args = [
@@ -260,6 +282,7 @@ export function runClaudeStreamJson(
       } catch { /* 忽略 */ }
     }
     const timer = setTimeout(() => { killTree(); fail('timeout') }, config.aiTimeoutSec * 1000)
+    onSpawn?.(killTree)
 
     const handleLine = (line: string) => {
       const t = line.trim()
@@ -325,20 +348,36 @@ export interface AiDeps {
 
 export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
   const router = Router()
-  const runner = deps.runClaude ?? ((p: string, c: AppConfig) => runClaude(p, c))
-  const streamRunner = deps.runClaudeStream ?? ((p: string, c: AppConfig, onToken: (t: string) => void) => runClaudeStreamJson(p, c, onToken))
   const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex')
+  let activeAi = 0
 
   router.post('/api/ai/stream', async (req, res) => {
     const { action, blockMarkdown, targetText, annotations, userPrompt } = req.body as {
       action?: string; blockMarkdown?: string; targetText?: string; annotations?: string[]; userPrompt?: string
     }
     const allowed = action === 'structure' || action === 'reason' || action === 'check'
-    if (!allowed || typeof blockMarkdown !== 'string' || blockMarkdown.trim() === '') {
-      res.status(400).json({ ok: false, error: '仅支持 structure/reason/check 且需要 blockMarkdown' })
+    const badAnnotations = annotations !== undefined && (!Array.isArray(annotations) || annotations.length > 50 || annotations.some((a) => typeof a !== 'string' || a.length > 10_000))
+    const badPrompt = userPrompt !== undefined && (typeof userPrompt !== 'string' || userPrompt.length > 20_000)
+    if (
+      !allowed ||
+      typeof blockMarkdown !== 'string' || blockMarkdown.trim() === '' || blockMarkdown.length > 2_000_000 ||
+      (targetText !== undefined && (typeof targetText !== 'string' || targetText.length > 20_000)) ||
+      badAnnotations || badPrompt
+    ) {
+      res.status(400).json({ ok: false, error: '参数不完整或超限' })
       return
     }
     const act = action as AiAction
+    if (activeAi >= 2) {
+      res.status(429).json({ ok: false, error: 'too-many-ai-requests' })
+      return
+    }
+    activeAi++
+    res.once('close', () => { activeAi = Math.max(0, activeAi - 1) })
+    const runStream = deps.runClaudeStream ?? ((p: string, c: AppConfig, onToken: (t: string) => void) =>
+      runClaudeStreamJson(p, c, onToken, defaultSpawn, (kill) => {
+        res.once('close', () => { if (!res.writableEnded) kill() })
+      }))
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
     res.setHeader('Cache-Control', 'no-cache, no-transform')
     res.setHeader('Connection', 'keep-alive')
@@ -357,7 +396,7 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
         act,
         { blockMarkdown, targetText: targetText ?? blockMarkdown, annotations: act === 'reason' ? annotations : undefined, userPrompt: act === 'reason' ? userPrompt : undefined },
       )
-      const raw = await streamRunner(prompt, config, (text) => send('token', { text }))
+      const raw = await runStream(prompt, config, (text) => send('token', { text }))
       if (act === 'structure') send('done', { ok: true, tree: parseTreeSpec(raw) })
       else if (act === 'reason') send('done', { ok: true, candidates: parseCandidates(raw) })
       else send('done', { ok: true, check: parseCheck(raw) })
@@ -369,12 +408,27 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
   })
 
   router.post('/api/ai', async (req, res) => {
+    let counted = false
     try {
       const { action, blockMarkdown, targetText } = req.body as { action?: AiAction; blockMarkdown?: string; targetText?: string }
-      if (!action || !INSTRUCTIONS[action] || typeof blockMarkdown !== 'string' || typeof targetText !== 'string') {
-        res.status(400).json({ ok: false, error: '参数不完整' })
+      if (
+        !action || !Object.prototype.hasOwnProperty.call(INSTRUCTIONS, action) ||
+        typeof blockMarkdown !== 'string' || blockMarkdown.length > 2_000_000 ||
+        typeof targetText !== 'string' || targetText.length > 20_000
+      ) {
+        res.status(400).json({ ok: false, error: '参数不完整或超限' })
         return
       }
+      if (activeAi >= 2) {
+        res.status(429).json({ ok: false, error: 'too-many-ai-requests' })
+        return
+      }
+      activeAi++
+      counted = true
+      const run = deps.runClaude ?? ((p: string, c: AppConfig) =>
+        runClaude(p, c, defaultSpawn, undefined, (kill) => {
+          res.once('close', () => { if (!res.writableEnded) kill() })
+        }))
       // 四层 context：读 vault 文件
       const [method, meta, std, tpl] = await Promise.all(
         CONTEXT_FILES.map((f) => readFile(join(config.vaultRoot, f), 'utf8')),
@@ -386,7 +440,7 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
         ctx.caseSample = blocks.filter((b) => b.includes('### #案例')).slice(-1)[0] ?? cases.slice(-2000)
       }
       const prompt = buildPrompt({ methodology: method + '\n' + meta, style: std + '\n' + tpl }, action, ctx)
-      const raw = await runner(prompt, config)
+      const raw = await run(prompt, config)
 
       if (action === 'reason') res.json({ ok: true, candidates: parseCandidates(raw) })
       else if (action === 'check') res.json({ ok: true, check: parseCheck(raw) })
@@ -401,6 +455,8 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
       }
       console.error('[ai] 内部错误:', e)
       res.status(500).json({ ok: false, error: 'internal' })
+    } finally {
+      if (counted) activeAi = Math.max(0, activeAi - 1)
     }
   })
 
