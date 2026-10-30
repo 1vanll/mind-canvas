@@ -86,6 +86,26 @@ describe('moveNode 挂到结点下', () => {
     expect(byText(pr2, '1）没有意识到的事').parent).toBe(moved.id)
   })
 
+  it('挂到紧邻的前一个兄弟下：插入点等于自身起点也应允许', () => {
+    const pr = parseMd(raw)
+    const node = byText(pr, '「方案 B」') // 紧跟在「方案 A」之后
+    const target = byText(pr, '「方案 A」')
+    const lines = moveNode(pr.lines, pr, node.id, target.id, 'child')
+    const pr2 = apply(pr, lines)
+
+    const moved = byText(pr2, '「方案 B」')
+    const target2 = byText(pr2, '「方案 A」')
+    expect(moved.parent).toBe(target2.id)
+    expect(target2.children[target2.children.length - 1]).toBe(moved.id)
+  })
+
+  it('移到紧邻前一个兄弟的右边：不应报错（位置不变）', () => {
+    const pr = parseMd(raw)
+    const node = byText(pr, '「方案 B」')
+    const target = byText(pr, '「方案 A」')
+    expect(() => moveNode(pr.lines, pr, node.id, target.id, 'right')).not.toThrow()
+  })
+
   it('不能挂到自己的后代下', () => {
     const pr = parseMd(raw)
     const node = byText(pr, '对这件事要不要做')

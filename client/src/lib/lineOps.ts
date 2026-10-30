@@ -500,7 +500,9 @@ export function moveNode(
     isRoot = true
   }
 
-  if (insertAt >= start && insertAt <= end) throw new Error('不能移动到自身子树内')
+  // 插入点恰好等于自身起点是合法的（挂到紧邻的前一个兄弟下 / 移到其后）：
+  // 移走自身后在该位置插入，不会落进自己的子树。
+  if (insertAt > start && insertAt <= end) throw new Error('不能移动到自身子树内')
   const removed = end - start + 1
   if (insertAt > start) insertAt -= removed
 
