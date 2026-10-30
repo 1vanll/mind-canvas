@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
 import { WORKSPACE_DIR } from './lib/workspace'
-import { insertCandidates, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblingsWithInfo, splitNodeToNewBlock, mergeNodeToBlockWithInfo, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
+import { insertBetween, updateNodeText, insertCandidates, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblingsWithInfo, splitNodeToNewBlock, mergeNodeToBlockWithInfo, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -119,6 +119,8 @@ interface AppState {
   lastFile: string | null
   docVersion: number
   checkDraft: { filePath: string; blockIndex: number; blockRootText: string; targetText: string; targetLine: number; text: string } | null
+  /** 向上分叉刚插入的中间层：↻ 重新生成的上下文（任何其他编辑即失效） */
+  regenTarget: { filePath: string; key: string; parentText: string; childText: string; hintLine: number } | null
   treeDraft: string | null
   streamText: string | null
   streamAction: 'structure' | 'reason' | 'check' | 'explain-down' | 'explain-up' | null
@@ -131,7 +133,7 @@ interface AppState {
   openFile(path: string): Promise<void>
   renameFile(path: string, newName: string): Promise<string | null>
   save(): Promise<boolean>
-  applyLines(mut: (lines: string[], pr: ParseResult) => string[], opts?: { autosave?: boolean }): void
+  applyLines(mut: (lines: string[], pr: ParseResult) => string[], opts?: { autosave?: boolean; keepRegen?: boolean }): void
   setMarkdownAll(text: string): void
   setView(v: ViewMode): void
   setDir(d: LayoutDir): void
@@ -162,6 +164,8 @@ interface AppState {
   blockMarkdownOf(nodeId: string): string
   aiReason(nodeId: string, userPrompt?: string): Promise<void>
   aiExplainDown(nodeId: string, userPrompt?: string): Promise<void>
+  aiExplainUp(parentId: string, childId: string, userPrompt?: string): Promise<void>
+  aiExplainRegen(note?: string): Promise<void>
   aiCheck(nodeId: string): Promise<void>
   cancelAi(): void
   adoptCheck(): void
@@ -308,6 +312,50 @@ async function writeCandidatesToFile(
   return 'conflict'
 }
 
+/**
+ * AI 返回时用户已切到别的文件（向上分叉）：把中间层写回发起时的文件。
+ * 重新读盘再定位父/子两结点（校验父子关系仍在），conflict 重试一次。
+ */
+async function insertBetweenToFile(
+  filePath: string,
+  blockIndex: number,
+  rootText: string,
+  parentText: string,
+  childText: string,
+  premise: string,
+  parentHint?: number,
+  childHint?: number,
+): Promise<'ok' | 'stale' | 'conflict'> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { content, hash } = await api.file(filePath)
+    const pr = parseMd(content)
+    const block = findSameBlock(pr, blockIndex, rootText)
+    if (!block) return 'stale'
+    const pick = (text: string, hint?: number) => {
+      const key = nodeTextKey(text)
+      const matches = block.nodes.filter((n) => nodeTextKey(n.text) === key)
+      matches.sort((a, b) => Math.abs(a.lineIndex - (hint ?? a.lineIndex)) - Math.abs(b.lineIndex - (hint ?? b.lineIndex)))
+      return matches[0]
+    }
+    const parent = pick(parentText, parentHint)
+    const child = pick(childText, childHint)
+    if (!parent || !child || child.parent !== parent.id) return 'stale'
+    const { lines } = insertBetween(pr.lines, pr, parent.id, child.id, premise)
+    const nextPr = parseMd(serializeMd(pr, lines))
+    try {
+      await api.putFile(filePath, serializeMd(nextPr, lines), hash)
+      return 'ok'
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'conflict') {
+        if (attempt === 0) continue
+        return 'conflict'
+      }
+      throw e
+    }
+  }
+  return 'conflict'
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   files: [],
   filePath: null,
@@ -332,6 +380,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   lastFile: readLastFile(),
   docVersion: 0,
   checkDraft: null,
+  regenTarget: null,
   treeDraft: null,
   streamText: null,
   streamAction: null,
@@ -491,6 +540,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       editingId: nextEditing,
       collapsed: nextCollapsed,
       addingTo: nextAdding,
+      // 任何非本次 explain-up 结果的编辑都让 ↻ 失效（不挂到语义已变的行上）
+      regenTarget: opts?.keepRegen ? get().regenTarget : null,
     })
     if (opts?.autosave) void get().save()
   },
@@ -503,6 +554,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       selectedIds: pr ? relocateSelections(pr, nextPr, selectedIds) : [],
       selectedId: pr ? relocateSelection(pr, nextPr, selectedId) : null,
       editingId: null,
+      regenTarget: null,
     })
   },
 
@@ -907,6 +959,151 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       get().applyLines((l, p) => insertCandidates(l, p, current.id, res.candidates!), { autosave: true })
       set({ aiBusy: false, streamText: null, streamAction: null })
+    } catch (e) {
+      if (isAbort(e)) return
+      if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
+    }
+  },
+
+  async aiExplainUp(parentId, childId, userPrompt) {
+    const { pr, filePath } = get()
+    if (!pr || !filePath) return
+    const parent = getNode(pr, parentId)
+    const child = getNode(pr, childId)
+    if (!parent || !child || child.parent !== parent.id) return
+    const parentText = parent.text
+    const childText = child.text
+    const parentLine = parent.lineIndex
+    const childLine = child.lineIndex
+    const block = pr.blocks[parent.blockIndex]
+    const blockIndex = block.blockIndex
+    const rootText = blockRootText(pr, block)
+    const prompt = userPrompt?.trim() || ''
+    if (prompt) {
+      const label = nodeLabels(pr).get(parent.id) ?? ''
+      set({ promptHistory: appendPromptHistory(get().promptHistory, filePath, 'explain-up', parentText, label, prompt) })
+    }
+    aiAbort?.abort()
+    const controller = new AbortController()
+    aiAbort = controller
+    const reqId = ++aiRequestSeq
+    set({ aiBusy: true, streamText: '', streamAction: 'explain-up', error: null })
+    try {
+      const res = await streamAi(
+        {
+          action: 'explain-up',
+          blockMarkdown: withoutAnnotationLines(blockMarkdownOf(pr, parent.id)),
+          targetText: parentText.replace(/^❓\s*/, ''),
+          parentText: parentText.replace(/^❓\s*/, ''),
+          childText: childText.replace(/^❓\s*/, ''),
+          userPrompt: prompt || undefined,
+        },
+        (chunk) => {
+          if (reqId !== aiRequestSeq || get().filePath !== filePath) return
+          set((s) => ({ streamText: (s.streamText ?? '') + chunk, streamAction: 'explain-up' }))
+        },
+        controller.signal,
+      )
+      const premise = (res.premise ?? '').trim()
+      if (!res.ok || !premise) {
+        if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
+        return
+      }
+      const withMark = premise.replace(/\s*✦\s*$/, '') + ' ✦'
+      if (get().filePath !== filePath) {
+        // 切走了：中间层写回发起时的文件（与 aiReason 同一条回写路径）
+        try {
+          const outcome = await insertBetweenToFile(filePath, blockIndex, rootText, parentText, childText, withMark, parentLine, childLine)
+          if (outcome !== 'ok') set({ error: outcome === 'stale' ? 'ai:stale' : 'ai:write-failed' })
+        } catch {
+          set({ error: 'ai:write-failed' })
+        }
+        return
+      }
+      if (reqId !== aiRequestSeq) return
+      const curParent = sameBlockNode(get().pr!, blockIndex, rootText, parentText, parentLine)
+      const curChild = sameBlockNode(get().pr!, blockIndex, rootText, childText, childLine)
+      if (!curParent || !curChild || curChild.parent !== curParent.id) {
+        set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:stale' })
+        return
+      }
+      let newLine = curChild.lineIndex
+      get().applyLines((l, p) => {
+        const r = insertBetween(l, p, curParent.id, curChild.id, withMark)
+        newLine = r.lineIndex
+        return r.lines
+      }, { autosave: true, keepRegen: true })
+      set({
+        aiBusy: false, streamText: null, streamAction: null,
+        regenTarget: { filePath, key: nodeTextKey(premise), parentText, childText, hintLine: newLine },
+      })
+    } catch (e) {
+      if (isAbort(e)) return
+      if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })
+    }
+  },
+
+  async aiExplainRegen(note) {
+    const { pr, filePath, regenTarget: rt } = get()
+    if (!pr || !filePath || !rt || rt.filePath !== filePath) return
+    const matches = pr.blocks.flatMap((b) => b.nodes).filter((n) => nodeTextKey(n.text) === rt.key)
+    matches.sort((a, b) => Math.abs(a.lineIndex - rt.hintLine) - Math.abs(b.lineIndex - rt.hintLine))
+    const current = matches[0]
+    if (!current) return
+    const prevText = current.text.replace(/^❓\s*/, '').replace(/\s*✦\s*$/, '')
+    const block = pr.blocks[current.blockIndex]
+    const blockIndex = block.blockIndex
+    const rootText = blockRootText(pr, block)
+    const noteText = note?.trim() || ''
+    if (noteText) {
+      const label = nodeLabels(pr).get(current.id) ?? ''
+      set({ promptHistory: appendPromptHistory(get().promptHistory, filePath, 'explain-up', current.text, label, noteText) })
+    }
+    aiAbort?.abort()
+    const controller = new AbortController()
+    aiAbort = controller
+    const reqId = ++aiRequestSeq
+    set({ aiBusy: true, streamText: '', streamAction: 'explain-up', error: null })
+    try {
+      const res = await streamAi(
+        {
+          action: 'explain-up',
+          blockMarkdown: withoutAnnotationLines(blockMarkdownOf(pr, current.id)),
+          targetText: rt.parentText,
+          parentText: rt.parentText,
+          childText: rt.childText,
+          prevText,
+          note: noteText || undefined,
+        },
+        (chunk) => {
+          if (reqId !== aiRequestSeq || get().filePath !== filePath) return
+          set((s) => ({ streamText: (s.streamText ?? '') + chunk, streamAction: 'explain-up' }))
+        },
+        controller.signal,
+      )
+      const premise = (res.premise ?? '').trim()
+      if (!res.ok || !premise) {
+        if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: `ai:${res.error ?? 'bad-output'}` })
+        return
+      }
+      if (reqId !== aiRequestSeq) return
+      // 期间若有其他编辑：regenTarget 已被清空，不往语义已变的行上写
+      const still = get().regenTarget
+      if (!still || still.key !== rt.key || get().filePath !== filePath) {
+        set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:stale' })
+        return
+      }
+      const target = sameBlockNode(get().pr!, blockIndex, rootText, prevText, rt.hintLine)
+      if (!target) {
+        set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:stale' })
+        return
+      }
+      const withMark = premise.replace(/\s*✦\s*$/, '') + ' ✦'
+      get().applyLines((l, p) => updateNodeText(l, p, target.id, withMark), { autosave: true, keepRegen: true })
+      set({
+        aiBusy: false, streamText: null, streamAction: null,
+        regenTarget: { ...rt, key: nodeTextKey(premise), hintLine: target.lineIndex },
+      })
     } catch (e) {
       if (isAbort(e)) return
       if (reqId === aiRequestSeq) set({ aiBusy: false, streamText: null, streamAction: null, error: 'ai:internal' })

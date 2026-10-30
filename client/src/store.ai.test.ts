@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { useAppStore } from './store'
 import { parseMd } from './lib/tree'
-import { subtreeMarkdown } from './lib/lineOps'
+import { subtreeMarkdown, updateNodeText } from './lib/lineOps'
 import raw from './lib/fixtures/sample.md?raw'
 
 function jsonRes(obj: unknown, status = 200) {
@@ -26,7 +26,7 @@ beforeEach(() => {
     pr, lines: pr.lines, filePath: 'fixture.md', hash: 'h1', dirty: false,
     view: 'canvas', dir: 'TB', collapsed: new Set<string>(), error: null,
     aiBusy: false, selectedId: null, checkDraft: null, archiveDraft: null,
-    streamText: null, streamAction: null, promptHistory: [], showPrompts: false,
+    streamText: null, streamAction: null, promptHistory: [], showPrompts: false, regenTarget: null,
   })
 })
 
@@ -269,5 +269,120 @@ describe('aiExplainDown 流（AI解释·向下分叉）', () => {
     const s = useAppStore.getState()
     expect(s.error).toBe('ai:bad-output')
     expect(s.lines).toEqual(before)
+  })
+})
+
+describe('aiExplainUp 流（AI解释·向上分叉）', () => {
+  it('premise 直插父与子之间：子结点降一级、新行带 ✦、regenTarget 已设', async () => {
+    const parent = nodeOf('「新功能上线计划」')
+    const child = nodeOf('「方案 B」，已采用')
+    vi.stubGlobal('fetch', vi.fn(async () => sse([frame('done', { ok: true, premise: '没有直通线：网络由短链路接力' })])))
+    await useAppStore.getState().aiExplainUp(parent.id, child.id)
+
+    const s = useAppStore.getState()
+    const nodes = s.pr!.blocks.flatMap((b) => b.nodes)
+    const mid = nodes.find((n) => n.text.includes('没有直通线'))!
+    const c = nodes.find((n) => n.text.includes('「方案 B」'))!
+    const p = nodes.find((n) => n.text.includes('「新功能上线计划」'))!
+    expect(mid.parent).toBe(p.id)
+    expect(c.parent).toBe(mid.id)
+    expect(s.lines[s.lines.findIndex((l) => l.includes('没有直通线'))]).toContain('✦')
+    expect(s.regenTarget).not.toBeNull()
+    expect(s.regenTarget!.key).toContain('没有直通线')
+    expect(s.regenTarget!.filePath).toBe('fixture.md')
+
+    const body = JSON.parse((fetch as any).mock.calls[0][1].body)
+    expect(body.action).toBe('explain-up')
+    expect(body.parentText).toContain('「新功能上线计划」')
+    expect(body.childText).toContain('「方案 B」')
+  })
+
+  it('流式期间子结点被编辑 → ai:stale，中间层不写入', async () => {
+    const parent = nodeOf('「新功能上线计划」')
+    const child = nodeOf('「方案 B」，已采用')
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      const st = useAppStore.getState()
+      const c = st.pr!.blocks.flatMap((b) => b.nodes).find((n) => n.text.includes('「方案 B」'))!
+      st.applyLines((l, p) => updateNodeText(l, p, c.id, '「方案 B」改名'))
+      return sse([frame('done', { ok: true, premise: '中间层Y' })])
+    }))
+    await useAppStore.getState().aiExplainUp(parent.id, child.id)
+    const s = useAppStore.getState()
+    expect(s.error).toBe('ai:stale')
+    expect(s.lines.some((l) => l.includes('中间层Y'))).toBe(false)
+  })
+
+  it('流式期间切到别的文件 → 写回发起时的文件，当前文件不动', async () => {
+    const pr0 = parseMd(raw)
+    const parent = pr0.blocks[0].nodes.find((n) => n.text.includes('「新功能上线计划」'))!
+    const child = pr0.blocks[0].nodes.find((n) => n.text.includes('「方案 B」'))!
+    const puts: any[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: any) => {
+      const u = String(url)
+      if (u.includes('/api/ai/stream')) {
+        useAppStore.setState({ filePath: 'other.md' }) // 模拟切走
+        return sse([frame('done', { ok: true, premise: '跨文件中间层' })])
+      }
+      if (u.includes('/api/file?')) return jsonRes({ content: raw, hash: 'h2' })
+      if (u.includes('/api/file') && init?.method === 'PUT') {
+        puts.push(JSON.parse(init.body))
+        return jsonRes({ ok: true, hash: 'h3' })
+      }
+      return jsonRes({})
+    }))
+    await useAppStore.getState().aiExplainUp(parent.id, child.id)
+
+    expect(puts).toHaveLength(1)
+    expect(puts[0].path).toBe('fixture.md')
+    expect(puts[0].content).toContain('跨文件中间层')
+    const s = useAppStore.getState()
+    expect(s.filePath).toBe('other.md')
+    expect(s.lines.some((l) => l.includes('跨文件中间层'))).toBe(false)
+  })
+})
+
+describe('aiExplainRegen（↻ 重新生成）', () => {
+  it('携带上一版+附注重发，替换该行文本并更新 regenTarget', async () => {
+    const parent = nodeOf('「新功能上线计划」')
+    const child = nodeOf('「方案 B」，已采用')
+    let n = 0
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      n++
+      return sse([frame('done', { ok: true, premise: n === 1 ? '旧版中间层' : '新版中间层' })])
+    }))
+    await useAppStore.getState().aiExplainUp(parent.id, child.id)
+    expect(useAppStore.getState().lines.some((l) => l.includes('旧版中间层'))).toBe(true)
+
+    await useAppStore.getState().aiExplainRegen('太抽象，从物理距离讲起')
+    const s = useAppStore.getState()
+    expect(s.lines.some((l) => l.includes('新版中间层'))).toBe(true)
+    expect(s.lines.some((l) => l.includes('旧版中间层'))).toBe(false)
+    expect(s.regenTarget!.key).toContain('新版中间层')
+
+    // 只取 /api/ai/stream 的第 2 次调用（autosave 的 PUT 也走 fetch，会混进 calls）
+    const streamCalls = (fetch as any).mock.calls.filter((c: any[]) => String(c[0]).includes('/api/ai/stream'))
+    const body = JSON.parse(streamCalls[1][1].body)
+    expect(body.action).toBe('explain-up')
+    expect(body.prevText).toContain('旧版中间层')
+    expect(body.note).toBe('太抽象，从物理距离讲起')
+    // 附注进提问记录
+    expect(s.promptHistory.some((e) => e.prompt === '太抽象，从物理距离讲起' && e.kind === 'explain-up')).toBe(true)
+  })
+
+  it('其他编辑后 regenTarget 清空 → aiExplainRegen 直接 return（不发请求）', async () => {
+    const parent = nodeOf('「新功能上线计划」')
+    const child = nodeOf('「方案 B」，已采用')
+    vi.stubGlobal('fetch', vi.fn(async () => sse([frame('done', { ok: true, premise: '中间层Z' })])))
+    await useAppStore.getState().aiExplainUp(parent.id, child.id)
+    expect(useAppStore.getState().regenTarget).not.toBeNull()
+
+    const other = nodeOf('检查清单')
+    useAppStore.getState().applyLines((l, p) => updateNodeText(l, p, other.id, '检查清单：评审 & 排期（改）'))
+    expect(useAppStore.getState().regenTarget).toBeNull()
+
+    const streamCalls = () => (fetch as any).mock.calls.filter((c: any[]) => String(c[0]).includes('/api/ai/stream')).length
+    const before = streamCalls()
+    await useAppStore.getState().aiExplainRegen()
+    expect(streamCalls()).toBe(before)
   })
 })
