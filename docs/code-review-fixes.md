@@ -41,7 +41,7 @@
 - [ ] 条件 hook：Move/Merge 弹窗 node 消失时先 return 再 useState。
 - [ ] 服务端测试缺口：symlink/ADS、SSE disconnect、AI 并发 429、malformed body/EISDIR、rename case-only。
 - [ ] E2E 仍写真实 vault、依赖真实 CLI、失败不清理。
-- [ ] 布局 level 模式对环无限递归；O(E·V) 可优化。
+- [ ] 布局 O(E·V)/O(D·V) 可优化（环递归已修）。
 
 ### Minor
 - [ ] 标记子串在任意位置解析；正文包含 ✦/✓可控/★待续/🔴/🔵/居中 会被改写。
