@@ -25,9 +25,9 @@ export async function withFileLocks<T>(paths: string[], fn: () => Promise<T>): P
 }
 
 /** 同目录临时文件 + rename；避免 writeFile 截断留下的半截文件 */
-export async function writeFileAtomic(abs: string, content: string): Promise<void> {
+export async function writeFileAtomic(abs: string, content: string | Buffer): Promise<void> {
   const tmp = join(dirname(abs), `.${randomUUID()}.tmp`)
-  await fs.writeFile(tmp, content, { encoding: 'utf8', flag: 'wx' })
+  await fs.writeFile(tmp, content, typeof content === 'string' ? { encoding: 'utf8', flag: 'wx' } : { flag: 'wx' })
   try {
     await fs.rename(tmp, abs)
   } catch (e) {
