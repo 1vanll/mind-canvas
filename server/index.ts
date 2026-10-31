@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import type { AppConfig } from './config'
 import { createFilesRouter, errorMiddleware } from './files'
 import { createAiRouter, type AiDeps } from './ai'
+import { createAttachmentsRouter } from './attachments'
 
 // Express 应用工厂：测试与启动共用；传 config 才挂文件/AI 路由（测试可注入临时 vault 与 fake runner）
 
@@ -29,7 +30,8 @@ function isLocalOrigin(origin: string): boolean {
 export function createApp(config?: AppConfig, aiDeps?: AiDeps): express.Express {
   const app = express()
   app.disable('x-powered-by')
-  app.use(express.json({ limit: '10mb' }))
+  // 16mb：10MB 图片转 base64 ≈ 13.4MB（附件路由再按解码后大小校验 10MB 上限）
+  app.use(express.json({ limit: '16mb' }))
 
   app.use((req, res, next) => {
     if (!isLocalHostHeader(req.headers.host)) {
@@ -51,6 +53,7 @@ export function createApp(config?: AppConfig, aiDeps?: AiDeps): express.Express 
   if (config) {
     app.use(createFilesRouter(config))
     app.use(createAiRouter(config, aiDeps))
+    app.use(createAttachmentsRouter(config))
   }
 
   // 生产模式：托管前端产物 dist/

@@ -21,7 +21,7 @@ async function readUtf8(abs: string): Promise<string> {
 }
 
 /** 相对路径 → 绝对路径；越界/Windows 非法名返回 null（守卫：resolve 后必须仍在 vaultRoot 内） */
-function safePath(vaultRoot: string, rel: string): string | null {
+export function safePath(vaultRoot: string, rel: string): string | null {
   const abs = resolve(vaultRoot, rel)
   const relChecked = relative(vaultRoot, abs)
   if (!relChecked || relChecked.startsWith('..') || resolve(relChecked) === relChecked) return null
@@ -32,7 +32,7 @@ function safePath(vaultRoot: string, rel: string): string | null {
 }
 
 /** 解析 symlink/junction 后再确认仍在 vaultRoot 内（不存在的尾部按最近存在祖先解析） */
-async function realPathInside(vaultRoot: string, abs: string): Promise<boolean> {
+export async function realPathInside(vaultRoot: string, abs: string): Promise<boolean> {
   try {
     const rootReal = await realpath(vaultRoot)
     let probe = abs
