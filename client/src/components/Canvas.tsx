@@ -16,6 +16,22 @@ import RootNodeDialog from './RootNodeDialog'
 const MIN_ZOOM = 0.1 // 最小缩放 10%（大文件可缩到整棵树总览）
 const MAX_ZOOM = 2.5
 
+function cardSizeKey(text: string): string {
+  return text
+    .replace(/^❓\s*/, '')
+    .replace(/\s*✦\s*/g, ' ')
+    .replace(/\s*✓可控\s*/g, ' ')
+    .replace(/\s*★待续\s*/g, ' ')
+    .replace(/\s*(?:🔴|🔵)/g, '')
+    .replace(/\s*〔居中〕/g, '')
+    .replace(/\s*〔右对齐〕/g, '')
+    .replace(/\s*〔左侧〕/g, '')
+    .replace(/\s*〔右侧〕/g, '')
+    .replace(/\s*〔分叉[红橙绿蓝紫]〕/g, '')
+    .replace(/\s*〔文在上〕/g, '')
+    .trim()
+}
+
 function parseOffsets(raw: string | null): Record<number, { x: number; y: number }> {
   if (!raw) return {}
   try {

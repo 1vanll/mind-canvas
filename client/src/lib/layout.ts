@@ -6,6 +6,7 @@
 // 存在「横向」边（〔左侧〕/〔右侧〕）时一律走 mind map 双侧布局（align 不参与）。
 
 import dagre from '@dagrejs/dagre'
+import { parseImageRef } from './imageRef'
 
 export interface SizeItem { id: string; w: number; h: number }
 export interface GraphEdge { from: string; to: string; side?: 'left' | 'right'; label?: string }
@@ -365,9 +366,11 @@ export function estimateSize(node: { text: string; contLines: number[] }): { w: 
   // 剥离已知行内装饰标记后判空（不误伤正文里的普通〔〕）；带 〔左侧〕/〔右侧〕 的空白子卡仍是空白卡
   const display = node.text
     .replace(/^❓\s*/, '')
-    .replace(/\s*〔(?:居中|右对齐|左侧|右侧|分叉[红橙绿蓝紫])〕/g, '')
+    .replace(/\s*〔(?:居中|右对齐|左侧|右侧|分叉[红橙绿蓝紫]|文在上)〕/g, '')
     .trim()
   if (!display && node.contLines.length === 0) return { w: 280, h: BLANK_CARD_HEIGHT }
+  // 图片结点：按图片起始尺寸估，说明按行追加
+  if (parseImageRef(display)) return { w: 320, h: 240 + node.contLines.length * 21 }
   const totalChars = display.length + node.contLines.length * 40
   const w = totalChars > 180 ? 360 : totalChars > 90 ? 320 : 280
   const perLine = Math.max(10, Math.floor((w - 30) / 13.5))

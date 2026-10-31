@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
 import Card from './Card'
+import MarkdownText from './MarkdownText'
 import { useAppStore } from '../store'
 import { parseMd } from '../lib/tree'
 
@@ -31,5 +32,17 @@ describe('MarkdownText', () => {
     expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.com')
     expect(container.querySelector('code')?.textContent).toBe('code')
     expect(screen.queryByText(/\*\*加粗\*\*/)).toBeNull() // 不显示原始标记
+  })
+})
+
+describe('MarkdownText 图片路径映射', () => {
+  it('相对 attachments/ 路径改写到同源附件 API；外链与 /api 路径不动', () => {
+    const { container } = render(<MarkdownText text={'![](attachments/a.png)'} />)
+    const img = container.querySelector('img')!
+    expect(img.getAttribute('src')).toBe('/api/attachment?path=attachments%2Fa.png')
+
+    cleanup()
+    const { container: c2 } = render(<MarkdownText text={'![x](https://example.com/a.png)'} />)
+    expect(c2.querySelector('img')!.getAttribute('src')).toBe('https://example.com/a.png')
   })
 })

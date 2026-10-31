@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
 import { WORKSPACE_DIR } from './lib/workspace'
-import { insertBetween, updateNodeText, insertCandidates, type NodeSide, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblingsWithInfo, splitNodeToNewBlock, mergeNodeToBlockWithInfo, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, toggleNodeSide, setForkColor as setForkColorOp, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
+import { insertBetween, updateNodeText, setImageTextAbove, insertCandidates, type NodeSide, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblingsWithInfo, splitNodeToNewBlock, mergeNodeToBlockWithInfo, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, toggleNodeSide, setForkColor as setForkColorOp, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
 import type { ForkColor } from './lib/forkColors'
 
 export type ViewMode = 'canvas' | 'markdown'
@@ -193,6 +193,7 @@ interface AppState {
   setNodeAlign(nodeId: string, align: CardAlign): void
   toggleNodeSide(nodeId: string): void
   setForkColor(nodeId: string, color: ForkColor | null): void
+  toggleImageTextAbove(nodeId: string): void
   setRelationLabel(nodeId: string, label: string | null): void
   rejectCheck(): void
   startArchive(nodeId: string): Promise<boolean>
@@ -1254,6 +1255,13 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setColor(nodeId, color) {
     get().applyLines((l, p) => setCardColor(l, p, nodeId, color), { autosave: true })
+  },
+
+  toggleImageTextAbove(nodeId) {
+    const { pr } = get()
+    const node = pr && getNode(pr, nodeId)
+    if (!pr || !node) return
+    get().applyLines((l, p) => setImageTextAbove(l, p, nodeId, !node.flags.imageTextAbove), { autosave: true })
   },
 
   setNodeAlign(nodeId, align) {

@@ -19,6 +19,7 @@ import MoveNodeDialog from './MoveNodeDialog'
 import MergeNodeDialog from './MergeNodeDialog'
 import MarkdownText from './MarkdownText'
 import DialogShell from './DialogShell'
+import { parseImageRef, attachmentUrl } from '../lib/imageRef'
 import AnnotationPanel from './AnnotationPanel'
 import ReasonPromptDialog from './ReasonPromptDialog'
 
@@ -71,7 +72,7 @@ function Card({
   /** hover 上报：画布据此显示该结点出边上的 ^ 向上分叉徽标 */
   onHover?: (id: string | null) => void
 }) {
-  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, addBlankChild, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor, setNodeAlign, toggleNodeSide, adoptCandidateNode, rejectCandidateNode, regenTarget, filePath, aiExplainRegen } = useAppStore(useShallow((s) => ({
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, addBlankChild, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor, setNodeAlign, toggleNodeSide, adoptCandidateNode, rejectCandidateNode, regenTarget, filePath, aiExplainRegen, toggleImageTextAbove } = useAppStore(useShallow((s) => ({
     applyLines: s.applyLines, aiReason: s.aiReason, aiCheck: s.aiCheck, aiBusy: s.aiBusy,
     selectedId: s.selectedId, selectedIds: s.selectedIds, setSelectedId: s.setSelectedId,
     toggleSelected: s.toggleSelected, editingId: s.editingId, startEditing: s.startEditing,
@@ -80,6 +81,7 @@ function Card({
     lines: s.lines, splitNodeToNewTree: s.splitNodeToNewTree, setColor: s.setColor, setNodeAlign: s.setNodeAlign, toggleNodeSide: s.toggleNodeSide,
     adoptCandidateNode: s.adoptCandidateNode, rejectCandidateNode: s.rejectCandidateNode,
     regenTarget: s.regenTarget, filePath: s.filePath, aiExplainRegen: s.aiExplainRegen,
+    toggleImageTextAbove: s.toggleImageTextAbove,
   })))
   const [menuOpen, setMenuOpen] = useState(false)
   const editing = editingId === node.id
@@ -91,6 +93,7 @@ function Card({
   const [explainOpen, setExplainOpen] = useState(false)
   const [regenOpen, setRegenOpen] = useState(false)
   const [regenNote, setRegenNote] = useState('')
+  const [imgError, setImgError] = useState(false)
   const [splitConfirm, setSplitConfirm] = useState(false)
   const [annotationsOpen, setAnnotationsOpen] = useState(false)
   const [reasonOpen, setReasonOpen] = useState(false)
@@ -180,6 +183,7 @@ function Card({
     .replace(/\s*〔分叉[红橙绿蓝紫]〕/g, '')
     .replace(/\s*〔文在上〕/g, '')
     .trim())
+  const img = parseImageRef(display)
   const textAlign: 'left' | 'center' | 'right' = f.alignCenter ? 'center' : f.alignRight ? 'right' : 'left'
   const rect = cardRef.current?.getBoundingClientRect()
   const popupAnchor = rect ? { x: rect.right + 14, y: rect.top } : undefined
@@ -191,6 +195,24 @@ function Card({
     const x = r.right + 14 + width < window.innerWidth ? r.right + 14 : Math.max(8, r.left - width)
     setAnchor({ x, y: Math.max(8, r.top) })
   }
+
+  // 换图（编辑主行）后清掉上一张的加载失败状态
+  useEffect(() => { setImgError(false) }, [img?.path])
+
+  const captionNodes = !editing && node.contLines.length > 0
+    ? node.contLines.map((i) => {
+        const raw = (lines[i]?.replace(/^[ 	│　]+/, '') ?? '').replace(/\s*✦\s*/g, ' ')
+        // 空白行（NBSP 保护）原样保留，避免 trim 后高度归零
+        if (/^[  ]*$/.test(raw)) {
+          return <div className="card-cont" key={i}>{' '}</div>
+        }
+        return (
+          <div className="card-cont" key={i}>
+            <MarkdownText text={breakArrows(raw)} />
+          </div>
+        )
+      })
+    : null
 
   return (
     <div
@@ -237,6 +259,13 @@ function Card({
             title={f.sideLeft ? '横向在左侧（点击切到右侧）' : f.sideRight ? '横向在右侧（点击切回下方）' : '横向展开到左侧'}
             onClick={() => toggleNodeSide(node.id)}
           >{f.sideLeft ? '◀' : f.sideRight ? '▶' : '↔'}</button>
+        )}
+        {img && (
+          <button
+            className="tool-btn img-pos"
+            title={f.imageTextAbove ? '说明放图下方' : '说明放图上方'}
+            onClick={() => toggleImageTextAbove(node.id)}
+          >⇅</button>
         )}
         <button className="tool-btn del" title="删除整棵子树" onClick={() => { anchorBesideCard(420); setConfirmDel(true) }}>✕</button>
       </div>
@@ -286,21 +315,28 @@ function Card({
             node={node}
             onDone={() => { stopEditing(); focusCanvas() }}
           />
+        ) : img ? (
+          <>
+            {f.imageTextAbove && captionNodes}
+            {imgError
+              ? <div className="card-image-missing">图片缺失：{img.path}</div>
+              : (
+                <img
+                  className="card-image"
+                  src={attachmentUrl(img.path)}
+                  alt={img.alt}
+                  draggable={false}
+                  onError={() => setImgError(true)}
+                />
+              )}
+            {!f.imageTextAbove && captionNodes}
+          </>
         ) : (
-          <MarkdownText text={display} />
+          <>
+            <MarkdownText text={display} />
+            {captionNodes}
+          </>
         )}
-        {!editing && node.contLines.map((i) => {
-          const raw = (lines[i]?.replace(/^[ \t│　]+/, '') ?? '').replace(/\s*✦\s*/g, ' ')
-          // 空白行（NBSP 保护）原样保留，避免 trim 后高度归零
-          if (/^[  ]*$/.test(raw)) {
-            return <div className="card-cont" key={i}>{' '}</div>
-          }
-          return (
-            <div className="card-cont" key={i}>
-              <MarkdownText text={breakArrows(raw)} />
-            </div>
-          )
-        })}
       </div>
 
       {f.pending && (

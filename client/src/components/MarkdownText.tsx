@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
+import { attachmentUrl } from '../lib/imageRef'
 
 const schema = {
   ...defaultSchema,
@@ -24,6 +25,12 @@ export default function MarkdownText({ text }: { text: string }) {
         a: ({ href, children }) => (
           <a href={href} target="_blank" rel="noreferrer">{children}</a>
         ),
+        // 相对 attachments/ 路径走同源附件 API（页面 URL 直连会 404）
+        img: ({ src, alt }) => {
+          const raw = typeof src === 'string' ? src : ''
+          const mapped = /^(?:https?:|data:|\/api\/)/.test(raw) ? raw : attachmentUrl(raw)
+          return <img src={mapped} alt={alt ?? ''} style={{ maxWidth: '100%' }} />
+        },
       }}
     >
       {text}

@@ -351,3 +351,9 @@ describe('estimateSize 忽略横向标记', () => {
     expect(estimateSize({ text: '\u00A0 〔右侧〕', contLines: [] })).toEqual({ w: 280, h: 108 })
   })
 })
+
+describe('estimateSize 图片结点', () => {
+  it('主行是图片引用且无续行 → 320×240 起估', () => {
+    expect(estimateSize({ text: '![](attachments/a.png)', contLines: [] })).toEqual({ w: 320, h: 240 })
+  })
+})
