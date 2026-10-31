@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // AI 流（store 层）：reason→候选插入→采纳✦/拒绝；check→⚠注记采纳；归档门禁；降级错误
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { useAppStore } from './store'
+import { useAppStore, nodeTextKey } from './store'
 import { parseMd } from './lib/tree'
 import { subtreeMarkdown, updateNodeText } from './lib/lineOps'
 import raw from './lib/fixtures/sample.md?raw'
@@ -448,5 +448,11 @@ describe('CR 修复回归', () => {
     // 另一棵树的同名结点保持原样
     expect(s2.lines[dupLine]).toContain('中间层Q')
     expect(s2.lines[dupLine]).not.toContain('新版Q')
+  })
+})
+
+describe('nodeTextKey 图片标记', () => {
+  it('剥掉〔文在上〕，图片引用本体保留', () => {
+    expect(nodeTextKey('![](attachments/a.png) 〔文在上〕')).toBe(nodeTextKey('![](attachments/a.png)'))
   })
 })

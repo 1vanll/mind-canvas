@@ -372,11 +372,12 @@ export function updateNodeContent(
   // 横向展开侧标记随编辑保留（否则编辑一次卡片就悄悄跳回下方）
   const keepSide = node.flags.sideLeft ? ' 〔左侧〕' : node.flags.sideRight ? ' 〔右侧〕' : ''
   const keepFork = node.flags.forkColor ? ' ' + FORK_COLOR_MARKERS[node.flags.forkColor] : ''
+  const keepImgAbove = node.flags.imageTextAbove ? ' 〔文在上〕' : ''
   const old = out[node.lineIndex]
   const m = /^([ \t│　]*[├└][─—━]+)(\s?)(.*)$/.exec(old)
   out[node.lineIndex] = m
-    ? `${m[1]} ${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}${keepFork}`
-    : `${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}${keepFork}`
+    ? `${m[1]} ${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}${keepFork}${keepImgAbove}`
+    : `${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}${keepFork}${keepImgAbove}`
 
   // 删掉旧续行（从后往前），再在主行后插入新续行
   for (const i of [...node.contLines].sort((a, b) => b - a)) out.splice(i, 1)

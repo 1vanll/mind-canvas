@@ -191,3 +191,22 @@ describe('〔分叉色〕标记', () => {
     expect(serializeMd(p)).toBe(md)
   })
 })
+
+describe('〔文在上〕图片说明位置标记', () => {
+  it('解析出 flags.imageTextAbove，文本保留原文，序列化往返字节一致', () => {
+    const md = '```shell\n「根」\n└─ ![](attachments/a.png) 〔文在上〕\n```\n'
+    const pr = parseMd(md)
+    const n = pr.blocks[0].nodes.find((x) => x.text.includes('attachments/a.png'))!
+    expect(n.flags.imageTextAbove).toBe(true)
+    expect(n.text).toContain('〔文在上〕')
+    expect(serializeMd(pr, pr.lines)).toBe(md)
+  })
+
+  it('无标记时 undefined；子结点/续行判定不受影响', () => {
+    const md = '```shell\n「根」\n└─ ![](attachments/a.png)\n   → 说明行\n```\n'
+    const pr = parseMd(md)
+    const n = pr.blocks[0].nodes.find((x) => x.text.includes('attachments/a.png'))!
+    expect(n.flags.imageTextAbove).toBeUndefined()
+    expect(n.contLines.length).toBe(1)
+  })
+})

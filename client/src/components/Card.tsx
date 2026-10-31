@@ -178,6 +178,7 @@ function Card({
     .replace(/\s*〔左侧〕/g, '')
     .replace(/\s*〔右侧〕/g, '')
     .replace(/\s*〔分叉[红橙绿蓝紫]〕/g, '')
+    .replace(/\s*〔文在上〕/g, '')
     .trim())
   const textAlign: 'left' | 'center' | 'right' = f.alignCenter ? 'center' : f.alignRight ? 'right' : 'left'
   const rect = cardRef.current?.getBoundingClientRect()

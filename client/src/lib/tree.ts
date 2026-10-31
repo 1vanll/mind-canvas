@@ -23,6 +23,8 @@ export interface TreeNodeFlags {
   sideLeft?: boolean
   sideRight?: boolean
   forkColor?: ForkColor // 该结点到其子结点的出边颜色（〔分叉蓝〕等），子结点的分叉不受影响
+  /** 图片结点：说明文字放图片上方（默认下方） */
+  imageTextAbove?: boolean
 }
 
 export interface TreeNode {
@@ -83,6 +85,7 @@ function parseFlags(text: string): TreeNodeFlags {
   for (const [c, marker] of Object.entries(FORK_COLOR_MARKERS) as [ForkColor, string][]) {
     if (text.includes(marker)) flags.forkColor = c
   }
+  if (text.includes('〔文在上〕')) flags.imageTextAbove = true
   return flags
 }
 

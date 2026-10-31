@@ -230,6 +230,7 @@ export function nodeTextKey(text: string): string {
     .replace(/\s*〔左侧〕/g, '')
     .replace(/\s*〔右侧〕/g, '')
     .replace(/\s*〔分叉[红橙绿蓝紫]〕/g, '')
+    .replace(/\s*〔文在上〕/g, '')
     .trim()
 }
 
