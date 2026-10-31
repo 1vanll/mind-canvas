@@ -39,6 +39,12 @@ export const api = {  tree: () => req('/api/tree') as Promise<{ files: string[];
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ path, newName }),
     }) as Promise<{ ok: boolean; path: string }>,
+  uploadAttachment: (dataBase64: string, mime: string) =>
+    req('/api/attachment', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ dataBase64, mime }),
+    }) as Promise<{ ok: boolean; path?: string; error?: string }>,
   ai: (body: { action: 'reason' | 'check' | 'archive' | 'structure'; blockMarkdown: string; targetText: string }) =>
     req('/api/ai', {
       method: 'POST',

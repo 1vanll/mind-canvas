@@ -176,6 +176,7 @@ interface AppState {
   mergeNodeTo(nodeId: string, targetId: string, mode?: MergeMode): void
   nextTodo(): void
   addRoot(text: string, opts?: { focus?: boolean }): void
+  addImageNode(path: string, parentId: string | null): void
   aiStructureSelection(text: string): Promise<void>
   submitTreeDraft(): Promise<boolean>
   setTreeDraft(text: string): void
@@ -853,6 +854,32 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (opts?.focus !== false) set({ focusRequest: get().focusRequest + 1 })
     }
     void get().save()
+  },
+
+  /** 图片结点：有父结点 → 子结点；无父结点 → 新根（addRoot 的形态）；插入后选中并居中 */
+  addImageNode(path, parentId) {
+    const { pr } = get()
+    if (!pr || !path) return
+    const text = `![](${path})`
+    if (!parentId) {
+      get().addRoot(text)
+      return
+    }
+    const parent = getNode(pr, parentId)
+    if (!parent) return
+    if (get().collapsed.has(parentId)) {
+      const collapsed = new Set(get().collapsed)
+      collapsed.delete(parentId)
+      set({ collapsed })
+    }
+    let createdLine: number | undefined
+    get().applyLines((l, p) => {
+      const res = insertChildWithInfo(l, p, parentId, text)
+      createdLine = res.lineIndex
+      return res.lines
+    }, { autosave: true })
+    const created = createdLine !== undefined ? getNode(get().pr!, `${parent.blockIndex}:${createdLine}`) : undefined
+    if (created) set({ selectedId: created.id, selectedIds: [created.id], focusRequest: get().focusRequest + 1 })
   },
 
   /** Markdown 选区 → AI 提炼为树（流式）：token 实时显示，完成后弹草稿，确认才追加 */
