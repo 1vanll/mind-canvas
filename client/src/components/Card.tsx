@@ -20,6 +20,7 @@ import MergeNodeDialog from './MergeNodeDialog'
 import MarkdownText from './MarkdownText'
 import DialogShell from './DialogShell'
 import { parseImageRef, attachmentUrl } from '../lib/imageRef'
+import { stripNodeDecorations } from '../lib/decorations'
 import AnnotationPanel from './AnnotationPanel'
 import ReasonPromptDialog from './ReasonPromptDialog'
 
@@ -170,19 +171,7 @@ function Card({
     editing ? 'card-editing' : '',
   ].filter(Boolean).join(' ')
   // 展示文本：去掉行内标记；箭头开启下一行（手动换行不合并、不改写）
-  const display = breakArrows(node.text
-    .replace(/^❓\s*/, '')
-    .replace(/\s*(?:🔴|🔵)/g, '')
-    .replace(/\s*✦\s*/g, ' ')
-    .replace(/\s*✓可控\s*/g, ' ')
-    .replace(/\s*★待续\s*/g, ' ')
-    .replace(/\s*〔居中〕/g, '')
-    .replace(/\s*〔右对齐〕/g, '')
-    .replace(/\s*〔左侧〕/g, '')
-    .replace(/\s*〔右侧〕/g, '')
-    .replace(/\s*〔分叉[红橙绿蓝紫]〕/g, '')
-    .replace(/\s*〔文在上〕/g, '')
-    .trim())
+  const display = breakArrows(stripNodeDecorations(node.text).trim())
   const img = parseImageRef(display)
   const textAlign: 'left' | 'center' | 'right' = f.alignCenter ? 'center' : f.alignRight ? 'right' : 'left'
   const rect = cardRef.current?.getBoundingClientRect()
@@ -298,7 +287,7 @@ function Card({
         >{collapsedSides?.has('right') ? `◂${sideCounts.right}` : '▸'}</button>
       )}
 
-      <div className="card-text" style={{ textAlign }} onClick={(e) => {
+      <div className={`card-text${img ? ' card-text-image' : ''}`} style={{ textAlign }} onClick={(e) => {
           if (e.ctrlKey || e.metaKey || e.shiftKey) {
             toggleSelected(node.id)
             return
@@ -569,18 +558,7 @@ function splitLineArrows(line: string): string[] {
 
 function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
   const { applyLines, lines } = useAppStore(useShallow((s) => ({ applyLines: s.applyLines, lines: s.lines })))
-  const main = unprotectContentLine(node.text
-    .replace(/^❓\s*/, '')
-    .replace(/\s*(?:🔴|🔵)/g, '')
-    .replace(/\s*✦\s*/g, ' ')
-    .replace(/\s*✓可控\s*/g, ' ')
-    .replace(/\s*★待续\s*/g, ' ')
-    .replace(/\s*〔居中〕/g, '')
-    .replace(/\s*〔右对齐〕/g, '')
-    .replace(/\s*〔左侧〕/g, '')
-    .replace(/\s*〔右侧〕/g, '')
-    .replace(/\s*〔分叉[红橙绿蓝紫]〕/g, '')
-    .replace(/\s+$/, ''))
+  const main = unprotectContentLine(stripNodeDecorations(node.text).replace(/\s+$/, ''))
   const cont = node.contLines.map((i) =>
     unprotectContentLine((lines[i]?.replace(/^[ \t│　]+/, '') ?? '').replace(/\s+$/, '')),
   )

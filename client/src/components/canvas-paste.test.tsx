@@ -106,3 +106,44 @@ describe('画布粘贴图片', () => {
     expect(screen.queryByText(/图片/)).toBeNull()
   })
 })
+
+describe('粘贴失败与切文件（CR 修复）', () => {
+  it('上传被拒（413）→ error=attachment:too-large，不插入', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).includes('/api/attachment')) return jsonRes({ ok: false, error: 'too-large' }, 413)
+      return jsonRes({ ok: true, hash: 'h2' })
+    }))
+    const { container } = render(<Canvas />)
+    fireEvent.paste(container.querySelector('.canvas-viewport') as HTMLElement, { clipboardData: clipboardWithImage() })
+    await waitFor(() => {
+      expect(useAppStore.getState().error).toBe('attachment:too-large')
+      expect(useAppStore.getState().lines.some((l) => l.includes('attachments/'))).toBe(false)
+    })
+  })
+
+  it('网络异常 → error=attachment:failed，不插入', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).includes('/api/attachment')) throw new Error('network down')
+      return jsonRes({ ok: true, hash: 'h2' })
+    }))
+    const { container } = render(<Canvas />)
+    fireEvent.paste(container.querySelector('.canvas-viewport') as HTMLElement, { clipboardData: clipboardWithImage() })
+    await waitFor(() => expect(useAppStore.getState().error).toBe('attachment:failed'))
+  })
+
+  it('上传期间切文件 → error=attachment:file-switched，当前文件不插入', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).includes('/api/attachment')) {
+        useAppStore.setState({ filePath: 'other.md' })
+        return jsonRes({ ok: true, path: 'attachments/图片-late.png' })
+      }
+      return jsonRes({ ok: true, hash: 'h2' })
+    }))
+    const { container } = render(<Canvas />)
+    fireEvent.paste(container.querySelector('.canvas-viewport') as HTMLElement, { clipboardData: clipboardWithImage() })
+    await waitFor(() => {
+      expect(useAppStore.getState().error).toBe('attachment:file-switched')
+      expect(useAppStore.getState().lines.some((l) => l.includes('图片-late'))).toBe(false)
+    })
+  })
+})

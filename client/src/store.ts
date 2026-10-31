@@ -5,6 +5,7 @@ import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
 import { WORKSPACE_DIR } from './lib/workspace'
+import { stripNodeDecorations } from './lib/decorations'
 import { insertBetween, updateNodeText, setImageTextAbove, insertCandidates, type NodeSide, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblingsWithInfo, splitNodeToNewBlock, mergeNodeToBlockWithInfo, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, toggleNodeSide, setForkColor as setForkColorOp, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
 import type { ForkColor } from './lib/forkColors'
 
@@ -219,21 +220,8 @@ function blockRootText(pr: ParseResult, block: TreeBlock): string {
   return root?.text ?? ''
 }
 
-/** 忽略装饰标记的结点文本键：AI 结果在颜色/对齐等标记变化后仍能定位 */
 export function nodeTextKey(text: string): string {
-  return text
-    .replace(/^❓\s*/, '')
-    .replace(/\s*✦\s*/g, ' ')
-    .replace(/\s*✓可控\s*/g, ' ')
-    .replace(/\s*★待续\s*/g, ' ')
-    .replace(/\s*(?:🔴|🔵)/g, '')
-    .replace(/\s*〔居中〕/g, '')
-    .replace(/\s*〔右对齐〕/g, '')
-    .replace(/\s*〔左侧〕/g, '')
-    .replace(/\s*〔右侧〕/g, '')
-    .replace(/\s*〔分叉[红橙绿蓝紫]〕/g, '')
-    .replace(/\s*〔文在上〕/g, '')
-    .trim()
+  return stripNodeDecorations(text).trim()
 }
 
 function findSameBlock(pr: ParseResult, blockIndex: number, rootText: string): TreeBlock | undefined {
@@ -867,9 +855,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const parent = getNode(pr, parentId)
     if (!parent) return
-    if (get().collapsed.has(parentId)) {
+    // 选中卡可能藏在折叠的祖先里：沿途全部展开，否则插入后看不见
+    const chain: string[] = []
+    for (let cur: TreeNode | undefined = parent; cur; cur = cur.parent ? getNode(pr, cur.parent) : undefined) {
+      chain.push(cur.id)
+    }
+    if (chain.some((id) => get().collapsed.has(id))) {
       const collapsed = new Set(get().collapsed)
-      collapsed.delete(parentId)
+      for (const id of chain) collapsed.delete(id)
       set({ collapsed })
     }
     let createdLine: number | undefined

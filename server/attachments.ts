@@ -4,7 +4,7 @@
 import express, { Router } from 'express'
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile } from 'node:fs/promises'
-import { extname, join } from 'node:path'
+import { extname, join, relative, resolve } from 'node:path'
 import type { AppConfig } from './config'
 import { withFileLocks, writeFileAtomic } from './fsSafe'
 import { safePath, realPathInside } from './files'
@@ -87,6 +87,11 @@ export function createAttachmentsRouter(config: AppConfig): Router {
         return
       }
       await mkdir(join(config.vaultRoot, 'attachments'), { recursive: true })
+      // 目录可能是 junction/symlink：解析后必须仍在 vault 内
+      if (!(await realPathInside(config.vaultRoot, abs))) {
+        res.status(400).json({ ok: false, error: 'bad-path' })
+        return
+      }
       await withFileLocks([abs], () => writeFileAtomic(abs, buf))
       res.json({ ok: true, path: rel })
     } catch (e) {
@@ -98,12 +103,19 @@ export function createAttachmentsRouter(config: AppConfig): Router {
     try {
       const rel = typeof req.query.path === 'string' ? req.query.path : ''
       const mime = MIME_BY_EXT[extname(rel).slice(1).toLowerCase()]
-      if (!rel.startsWith('attachments/') || !mime) {
+      // 只认正斜杠路径：Windows 上反斜杠也是分隔符，混用可绕过前缀检查
+      if (!rel.startsWith('attachments/') || rel.includes('\\') || !mime) {
         res.status(404).json({ error: 'not-found' })
         return
       }
       const abs = safePath(config.vaultRoot, rel)
       if (!abs || !(await realPathInside(config.vaultRoot, abs))) {
+        res.status(404).json({ error: 'not-found' })
+        return
+      }
+      // 解析后必须仍在 <vault>/attachments 下（相对路径按平台语义比较）
+      const inAttachments = relative(resolve(config.vaultRoot, 'attachments'), abs)
+      if (!inAttachments || inAttachments.startsWith('..') || resolve(inAttachments) === inAttachments) {
         res.status(404).json({ error: 'not-found' })
         return
       }

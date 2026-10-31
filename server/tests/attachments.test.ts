@@ -1,6 +1,6 @@
 // 附件 API：截图入库（magic-bytes 校验、原子写）与 nosniff 读取
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../index'
@@ -93,6 +93,37 @@ describe('GET /api/attachment', () => {
     for (const p of ['notes/任意.md', 'attachments/不存在.png', '../escape.png', 'attachments/图片-1.exe']) {
       const res = await fetch(`${base}/api/attachment?path=${encodeURIComponent(p)}`)
       expect(res.status).toBe(404)
+    }
+  })
+})
+
+describe('GET 路径穿越（反斜杠与混合分隔符）', () => {
+  it('反斜杠与混合分隔符不得读到 attachments 之外', async () => {
+    writeFileSync(join(vault, 'secret.png'), PNG_1PX)
+    const BS = String.fromCharCode(92)
+    const cases = [`attachments/..${BS}secret.png`, `attachments${BS}secret.png`, 'attachments/../secret.png']
+    for (const p of cases) {
+      const res = await fetch(`${base}/api/attachment?path=${encodeURIComponent(p)}`)
+      expect(res.status, p).toBe(404)
+    }
+  })
+})
+
+describe('允许的四类图片格式', () => {
+  it('jpeg / gif / webp 均能入库（magic bytes 通过）', async () => {
+    const gif = Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(10)])
+    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP'), Buffer.alloc(8)])
+    for (const [mime, buf] of [
+      ['image/jpeg', JPEG_HEAD],
+      ['image/gif', gif],
+      ['image/webp', webp],
+    ] as const) {
+      const res = await post({ dataBase64: buf.toString('base64'), mime })
+      expect(res.status, mime).toBe(200)
+      const json = await res.json()
+      const ext = mime === 'image/jpeg' ? 'jpg' : mime.split('/')[1]
+      expect(json.path.startsWith('attachments/图片-')).toBe(true)
+      expect(json.path.endsWith(`.${ext}`)).toBe(true)
     }
   })
 })

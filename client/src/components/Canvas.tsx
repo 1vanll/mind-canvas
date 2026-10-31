@@ -4,7 +4,8 @@ import { useMemo, useState, useRef, useEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore, focusCanvas, nodeTextKey } from '../store'
-import { api } from '../api'
+import { api, ApiError } from '../api'
+import { stripNodeDecorations } from '../lib/decorations'
 import { getNode, type TreeNode } from '../lib/tree'
 import { layoutGraph, estimateSize, type PositionedNode } from '../lib/layout'
 import { nodeLabels } from '../lib/lineOps'
@@ -18,19 +19,7 @@ const MIN_ZOOM = 0.1 // 最小缩放 10%（大文件可缩到整棵树总览）
 const MAX_ZOOM = 2.5
 
 function cardSizeKey(text: string): string {
-  return text
-    .replace(/^❓\s*/, '')
-    .replace(/\s*✦\s*/g, ' ')
-    .replace(/\s*✓可控\s*/g, ' ')
-    .replace(/\s*★待续\s*/g, ' ')
-    .replace(/\s*(?:🔴|🔵)/g, '')
-    .replace(/\s*〔居中〕/g, '')
-    .replace(/\s*〔右对齐〕/g, '')
-    .replace(/\s*〔左侧〕/g, '')
-    .replace(/\s*〔右侧〕/g, '')
-    .replace(/\s*〔分叉[红橙绿蓝紫]〕/g, '')
-    .replace(/\s*〔文在上〕/g, '')
-    .trim()
+  return stripNodeDecorations(text).trim()
 }
 
 function parseOffsets(raw: string | null): Record<number, { x: number; y: number }> {
@@ -356,19 +345,28 @@ export default function Canvas() {
         const reader = new FileReader()
         reader.onload = () => {
           void (async () => {
-            const m = /^data:([^;]+);base64,(.*)$/.exec(String(reader.result ?? ''))
-            if (!m) {
-              useAppStore.setState({ error: 'attachment:bad-file' })
-              return
+            try {
+              const m = /^data:([^;]+);base64,(.*)$/.exec(String(reader.result ?? ''))
+              if (!m) {
+                useAppStore.setState({ error: 'attachment:bad-file' })
+                return
+              }
+              const res = await api.uploadAttachment(m[2], m[1])
+              if (!res.ok || !res.path) {
+                useAppStore.setState({ error: `attachment:${res.error ?? 'failed'}` })
+                return
+              }
+              // 上传期间切了文件：丢弃，不把图插到别的文件里
+              if (useAppStore.getState().filePath !== startedIn) {
+                useAppStore.setState({ error: 'attachment:file-switched' })
+                return
+              }
+              useAppStore.getState().addImageNode(res.path, parentId)
+            } catch (err) {
+              // api.req 对非 2xx 抛 ApiError；网络异常走 'failed'——都要让用户看见
+              const code = err instanceof ApiError ? err.code : 'failed'
+              useAppStore.setState({ error: `attachment:${code}` })
             }
-            const res = await api.uploadAttachment(m[2], m[1])
-            if (!res.ok || !res.path) {
-              useAppStore.setState({ error: `attachment:${res.error ?? 'failed'}` })
-              return
-            }
-            // 上传期间切了文件：丢弃，不把图插到别的文件里
-            if (useAppStore.getState().filePath !== startedIn) return
-            useAppStore.getState().addImageNode(res.path!, parentId)
           })()
         }
         reader.onerror = () => useAppStore.setState({ error: 'attachment:read-failed' })

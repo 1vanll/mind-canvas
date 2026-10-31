@@ -7,6 +7,7 @@
 
 import dagre from '@dagrejs/dagre'
 import { parseImageRef } from './imageRef'
+import { stripNodeDecorations } from './decorations'
 
 export interface SizeItem { id: string; w: number; h: number }
 export interface GraphEdge { from: string; to: string; side?: 'left' | 'right'; label?: string }
@@ -363,11 +364,7 @@ export const BLANK_CARD_HEIGHT = 108
 
 /** 卡片尺寸估算：内容越长卡片越宽（280/320/360），高按行数估算 */
 export function estimateSize(node: { text: string; contLines: number[] }): { w: number; h: number } {
-  // 剥离已知行内装饰标记后判空（不误伤正文里的普通〔〕）；带 〔左侧〕/〔右侧〕 的空白子卡仍是空白卡
-  const display = node.text
-    .replace(/^❓\s*/, '')
-    .replace(/\s*〔(?:居中|右对齐|左侧|右侧|分叉[红橙绿蓝紫]|文在上)〕/g, '')
-    .trim()
+  const display = stripNodeDecorations(node.text).trim()
   if (!display && node.contLines.length === 0) return { w: 280, h: BLANK_CARD_HEIGHT }
   // 图片结点：按图片起始尺寸估，说明按行追加
   if (parseImageRef(display)) return { w: 320, h: 240 + node.contLines.length * 21 }

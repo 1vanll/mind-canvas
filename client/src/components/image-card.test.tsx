@@ -75,3 +75,20 @@ describe('说明位置切换按钮', () => {
     expect(line).not.toContain('〔文在上〕')
   })
 })
+
+describe('编辑器与说明位置标记（CR 修复）', () => {
+  it('编辑器不显示 〔文在上〕；编辑保存后行尾只有一个标记', () => {
+    const node = setup('```shell\n「根」\n└─ ![](attachments/a.png) 〔文在上〕\n   → 旧说明\n```\n')
+    const { container } = render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+    fireEvent.doubleClick(container.querySelector('.card-text')!)
+    const ta = container.querySelector('textarea.card-edit') as HTMLTextAreaElement
+    expect(ta.value).not.toContain('〔文在上〕')
+
+    fireEvent.change(ta, { target: { value: '![](attachments/a.png)\n→ 新说明' } })
+    fireEvent.keyDown(ta, { key: 'Enter' })
+
+    const line = useAppStore.getState().lines.find((l) => l.includes('attachments/a.png'))!
+    expect(line.match(/〔文在上〕/g)?.length).toBe(1)
+    expect(useAppStore.getState().lines.some((l) => l.includes('新说明'))).toBe(true)
+  })
+})

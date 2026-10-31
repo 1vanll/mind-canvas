@@ -279,6 +279,10 @@ button.primary {
   box-shadow: 0 0 12px rgba(155, 89, 182, 0.7); display: none; align-items: center; justify-content: center;
 }
 .card-image { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+/* 固定尺寸（用户拖过）时：图占剩余空间、说明完整可见，不被挤出卡片 */
+.card-text-image { display: flex; flex-direction: column; min-height: 0; }
+.card-text-image .card-image { flex: 1 1 0; min-height: 0; height: auto; }
+.card-text-image .card-cont { flex: 0 0 auto; }
 .card-image-missing { color: var(--muted, #8a93a5); font-size: 12px; text-align: center; padding: 12px 6px; }
 .card .regen-badge {
   position: absolute; right: -9px; bottom: -9px;

@@ -357,3 +357,10 @@ describe('estimateSize 图片结点', () => {
     expect(estimateSize({ text: '![](attachments/a.png)', contLines: [] })).toEqual({ w: 320, h: 240 })
   })
 })
+
+describe('estimateSize 图片结点（带标记）', () => {
+  it('行尾标记不影响图片识别：仍按 320×240 起估', () => {
+    expect(estimateSize({ text: '![](attachments/a.png) 〔文在上〕', contLines: [] })).toEqual({ w: 320, h: 240 })
+    expect(estimateSize({ text: '![](attachments/a.png) ✦', contLines: [] })).toEqual({ w: 320, h: 240 })
+  })
+})

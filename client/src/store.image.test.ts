@@ -60,3 +60,14 @@ describe('store.addImageNode', () => {
     expect(useAppStore.getState().collapsed.has(nodeOf('A').id)).toBe(false)
   })
 })
+
+describe('addImageNode 折叠祖先（CR 修复）', () => {
+  it('选中卡被折叠祖先隐藏时，沿途所有祖先都展开', () => {
+    const md2 = '```shell\n「根」\n└─ P\n   └─ C\n```\n'
+    const pr2 = parseMd(md2)
+    useAppStore.setState({ pr: pr2, lines: pr2.lines, collapsed: new Set(['0:1']), selectedId: '0:2', selectedIds: ['0:2'] })
+    useAppStore.getState().addImageNode('attachments/w.png', '0:2')
+    const s = useAppStore.getState()
+    expect(s.collapsed.has('0:1')).toBe(false) // 祖先 P 已展开
+  })
+})

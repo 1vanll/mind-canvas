@@ -29,6 +29,12 @@ const ERROR_TEXT: Record<string, string> = {
   'ai:internal': '⚠ AI 调用失败——可重试；手动路径不受影响。',
   'ai:file-changed': '⚠ 等待 AI 期间已切换到其他文件——结果已丢弃，未写入任何文件。',
   'ai:stale': '⚠ AI 返回时原卡片已不存在（可能被编辑/删除）——结果已丢弃。',
+  'attachment:too-large': '⚠ 图片超过 10MB，未插入。可压缩后重试。',
+  'attachment:unsupported-mime': '⚠ 只支持 png / jpeg / gif / webp 图片，未插入。',
+  'attachment:mime-mismatch': '⚠ 图片内容与类型不符（文件可能损坏），未插入。',
+  'attachment:file-switched': '⚠ 上传期间已切换到其他文件——图片已丢弃，未插入。',
+  'attachment:bad-file': '⚠ 读不到剪贴板里的图片数据。',
+  'attachment:failed': '⚠ 图片上传失败（网络/服务器）——未插入，可重试。',
   'ai:write-failed': '⚠ AI 已完成，但写回原文件失败（文件被外部修改或网络异常）——请回到该文件重新触发。',
   'open-failed': '⚠ 打开文件失败（文件可能已删除或路径不可读）。',
 }

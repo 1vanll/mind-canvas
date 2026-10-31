@@ -279,7 +279,6 @@ export function insertBetween(
 
 export type CardAlign = 'left' | 'center' | 'right'
 
-/** 设置卡片正文对齐；标记写进行尾，默认左对齐不加标记 */
 /** 图片结点：说明文字放图片上方（行尾 〔文在上〕）或下方（默认） */
 export function setImageTextAbove(lines: string[], pr: ParseResult, nodeId: string, above: boolean): string[] {
   const node = nodeOf(pr, nodeId)
@@ -293,6 +292,7 @@ export function setImageTextAbove(lines: string[], pr: ParseResult, nodeId: stri
   return out
 }
 
+/** 设置卡片正文对齐；标记写进行尾，默认左对齐不加标记 */
 export function setCardAlign(lines: string[], pr: ParseResult, nodeId: string, align: CardAlign): string[] {
   const node = nodeOf(pr, nodeId)
   const out = lines.slice()
