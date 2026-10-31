@@ -5,5 +5,7 @@ export default defineConfig({
   test: {
     include: ['server/tests/**/*.test.ts', 'client/**/*.test.{ts,tsx}'],
     environment: 'node',
+    // 本机 jsdom 组件测试在并行满载时会超过默认 5s（单独跑均 ~2s）：抬高到 15s 防误报
+    testTimeout: 15000,
   },
 })

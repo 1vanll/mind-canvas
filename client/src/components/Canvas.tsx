@@ -4,6 +4,7 @@ import { useMemo, useState, useRef, useEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore, focusCanvas, nodeTextKey } from '../store'
+import { api } from '../api'
 import { getNode, type TreeNode } from '../lib/tree'
 import { layoutGraph, estimateSize, type PositionedNode } from '../lib/layout'
 import { nodeLabels } from '../lib/lineOps'
@@ -334,6 +335,44 @@ export default function Canvas() {
           worldX: ((e.clientX - (r?.left ?? 0)) - pan.x) / zoom,
           worldY: ((e.clientY - (r?.top ?? 0)) - pan.y) / zoom,
         })
+      }}
+      onPaste={(e) => {
+        // 输入框/编辑器里的粘贴保持原生；只接画布上的图片粘贴
+        const target = e.target as HTMLElement
+        if (target.closest('input, textarea, [contenteditable="true"]')) return
+        const items = e.clipboardData?.items
+        if (!items) return
+        let file: File | null = null
+        for (const it of Array.from(items)) {
+          if (it.type.startsWith('image/')) {
+            file = it.getAsFile()
+            if (file) break
+          }
+        }
+        if (!file) return
+        e.preventDefault()
+        const startedIn = filePath
+        const parentId = useAppStore.getState().selectedId
+        const reader = new FileReader()
+        reader.onload = () => {
+          void (async () => {
+            const m = /^data:([^;]+);base64,(.*)$/.exec(String(reader.result ?? ''))
+            if (!m) {
+              useAppStore.setState({ error: 'attachment:bad-file' })
+              return
+            }
+            const res = await api.uploadAttachment(m[2], m[1])
+            if (!res.ok || !res.path) {
+              useAppStore.setState({ error: `attachment:${res.error ?? 'failed'}` })
+              return
+            }
+            // 上传期间切了文件：丢弃，不把图插到别的文件里
+            if (useAppStore.getState().filePath !== startedIn) return
+            useAppStore.getState().addImageNode(res.path!, parentId)
+          })()
+        }
+        reader.onerror = () => useAppStore.setState({ error: 'attachment:read-failed' })
+        reader.readAsDataURL(file)
       }}
       onMouseDown={(e) => {
         if (e.button !== 0) return // 右键只开菜单，不启动拖动/不改变选中
