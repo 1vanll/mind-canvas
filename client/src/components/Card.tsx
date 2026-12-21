@@ -531,6 +531,39 @@ function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
     setText(next)
     requestAnimationFrame(() => { ta.setSelectionRange(selStart, selEnd); ta.focus() })
   }
+  // Ctrl/Cmd+U：对选中内容加下划线（<u> 包裹，再按一次取消）
+  const toggleUnderline = (ta: HTMLTextAreaElement) => {
+    const value = ta.value
+    const start = ta.selectionStart
+    const end = ta.selectionEnd
+    if (start === end) {
+      const next = value.slice(0, start) + '<u></u>' + value.slice(end)
+      setText(next)
+      requestAnimationFrame(() => { ta.setSelectionRange(start + 3, start + 3); ta.focus() })
+      return
+    }
+    const before = value.slice(0, start)
+    const selected = value.slice(start, end)
+    const after = value.slice(end)
+    let next: string
+    let selStart: number
+    let selEnd: number
+    if (before.endsWith('<u>') && after.startsWith('</u>')) {
+      next = before.slice(0, -3) + selected + after.slice(4)
+      selStart = start - 3
+      selEnd = end - 3
+    } else if (selected.startsWith('<u>') && selected.endsWith('</u>') && selected.length >= 7) {
+      next = before + selected.slice(3, -4) + after
+      selStart = start
+      selEnd = end - 7
+    } else {
+      next = before + '<u>' + selected + '</u>' + after
+      selStart = start + 3
+      selEnd = end + 3
+    }
+    setText(next)
+    requestAnimationFrame(() => { ta.setSelectionRange(selStart, selEnd); ta.focus() })
+  }
   return (
     <textarea
       className="card-edit"
@@ -544,6 +577,11 @@ function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
           e.preventDefault()
           toggleBold(e.currentTarget)
+          return
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'u') {
+          e.preventDefault()
+          toggleUnderline(e.currentTarget)
           return
         }
         if (e.key === 'Enter' && !e.shiftKey) {
