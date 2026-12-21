@@ -213,6 +213,46 @@ describe('Mind map 布局（存在横向子结点时启用）', () => {
     for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) expect(overlap(pos[i], pos[j])).toBe(false)
     expect(by.b.x).toBeGreaterThanOrEqual(by.s2.x + by.s2.w) // b 让出 s2 的横向占地
   })
+  it('只有一条向下分叉：子卡与父卡中心对齐（横向子树造成的非对称占地不推偏，线条保持垂直/水平）', () => {
+    // 复现 真实文件 L2-d→L3-d：L3-d 只有一个右横子 L4-e，占地偏右，旧逻辑按占地居中把 L3-d 推偏
+    const items = [
+      { id: 'p', w: 280, h: 80 },
+      { id: 'c', w: 280, h: 80 },
+      { id: 'r', w: 320, h: 80 },
+    ]
+    const edges = [
+      { from: 'p', to: 'c' },
+      { from: 'c', to: 'r', side: 'right' as const },
+    ]
+    const tb = Object.fromEntries(layoutGraph(items, edges, 'TB').map((p) => [p.id, p]))
+    expect(tb.c.x + tb.c.w / 2).toBeCloseTo(tb.p.x + tb.p.w / 2, 0) // TB：竖直对齐
+    expect(tb.r.y).toBe(tb.c.y)
+
+    const lr = Object.fromEntries(layoutGraph(items, edges, 'LR').map((p) => [p.id, p]))
+    expect(lr.c.y + lr.c.h / 2).toBeCloseTo(lr.p.y + lr.p.h / 2, 0) // LR：水平对齐
+  })
+
+  it('单链分支带横向子树时，仍给相邻兄弟留足空间（不重叠）', () => {
+    const items = [
+      { id: 'root', w: 280, h: 80 },
+      { id: 'a', w: 280, h: 80 },
+      { id: 'c', w: 280, h: 80 },
+      { id: 'r', w: 320, h: 80 },
+      { id: 'b', w: 280, h: 80 },
+    ]
+    const edges = [
+      { from: 'root', to: 'a' }, { from: 'root', to: 'b' },
+      { from: 'a', to: 'c' },
+      { from: 'c', to: 'r', side: 'right' as const },
+    ]
+    const pos = layoutGraph(items, edges, 'TB')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    const overlap = (p: typeof pos[0], q: typeof pos[0]) =>
+      Math.min(p.x + p.w, q.x + q.w) > Math.max(p.x, q.x) && Math.min(p.y + p.h, q.y + q.h) > Math.max(p.y, q.y)
+    for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) expect(overlap(pos[i], pos[j])).toBe(false)
+    expect(by.b.x).toBeGreaterThanOrEqual(by.r.x + by.r.w)
+    expect(by.c.x + by.c.w / 2).toBeCloseTo(by.a.x + by.a.w / 2, 0)
+  })
 })
 
 describe('横向分叉线文字 → 间距随文字自适应', () => {

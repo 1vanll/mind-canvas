@@ -246,7 +246,12 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
     let l = own / 2
     let r = own / 2
     const dk = downKids(id)
-    if (dk.length) {
+    if (dk.length === 1) {
+      // 只有一条向下分叉：子卡与父卡中心对齐（线条保持垂直），占地按子子树实际左右伸展计入
+      const e = ext(dk[0])
+      l = Math.max(l, e.l)
+      r = Math.max(r, e.r)
+    } else if (dk.length > 1) {
       const kidsSpan = dk.reduce((sum, c) => sum + span(c), 0) + GAP_SIB * (dk.length - 1)
       l = Math.max(l, kidsSpan / 2)
       r = Math.max(r, kidsSpan / 2)
@@ -317,8 +322,13 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
     sibStart.set(id, center - own / 2)
     const dk = downKids(id)
     const kidsSpan = dk.length ? dk.reduce((sum, c) => sum + span(c), 0) + GAP_SIB * (dk.length - 1) : 0
-    let cursor = center - kidsSpan / 2
-    for (const k of dk) { layout(k, cursor + ext(k).l); cursor += span(k) + GAP_SIB }
+    // 只有一条向下分叉时子卡中心直接对齐父卡中心（不被横向子树造成的非对称占地推偏）
+    if (dk.length === 1) {
+      layout(dk[0], center)
+    } else {
+      let cursor = center - kidsSpan / 2
+      for (const k of dk) { layout(k, cursor + ext(k).l); cursor += span(k) + GAP_SIB }
+    }
     // 横向子：左组从父左缘向负方向、右组从父右缘向正方向；各自沿 rank 轴堆叠
     for (const side of ['left', 'right'] as const) {
       const group = sideKids(id).filter((k) => sideOf.get(k) === side)
@@ -343,8 +353,12 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
     sibStart.set(id, center - own / 2)
     const dk = downKids(id)
     const kidsSpan = dk.length ? dk.reduce((sum, c) => sum + span(c), 0) + GAP_SIB * (dk.length - 1) : 0
-    let cursor = center - kidsSpan / 2
-    for (const k of dk) { layoutSub(k, cursor + ext(k).l, rOff); cursor += span(k) + GAP_SIB }
+    if (dk.length === 1) {
+      layoutSub(dk[0], center, rOff)
+    } else {
+      let cursor = center - kidsSpan / 2
+      for (const k of dk) { layoutSub(k, cursor + ext(k).l, rOff); cursor += span(k) + GAP_SIB }
+    }
     // 横向子自己也可能有横向孙
     for (const side of ['left', 'right'] as const) {
       const group = sideKids(id).filter((k) => sideOf.get(k) === side)
