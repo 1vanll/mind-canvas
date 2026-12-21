@@ -42,10 +42,20 @@ export default function Edges({
     const lo = Math.max(lo1, lo2), hi = Math.min(hi1, hi2)
     return hi > lo ? (lo + hi) / 2 : fallback
   }
-  const anchors = (a: PositionedNode, b: PositionedNode, side?: 'left' | 'right') => {
+  const anchors = (a: PositionedNode, b: PositionedNode, side?: 'left' | 'right', fan = false) => {
     if (dir === 'TB') {
       if (side === 'left' || side === 'right') {
-        // 横向分叉线保持水平：两端取同一个 y（父子卡片竖直范围的重叠中点）
+        if (fan) {
+          // 同侧多个横向分叉：像向下分叉一样，从父卡侧缘中点成扇形发散（线条连贯）
+          const y1 = a.y + a.h / 2, y2 = b.y + b.h / 2
+          if (side === 'left') {
+            const x1 = a.x, x2 = b.x + b.w
+            return { x1, y1, x2, y2, c1: (x1 + x2) / 2, vertical: false }
+          }
+          const x1 = a.x + a.w, x2 = b.x
+          return { x1, y1, x2, y2, c1: (x1 + x2) / 2, vertical: false }
+        }
+        // 单分支横向线保持水平：两端取同一个 y（父子卡片竖直范围的重叠中点）
         const y = overlapMid(a.y, a.y + a.h, b.y, b.y + b.h, b.y + b.h / 2)
         if (side === 'left') return { x1: a.x, y1: y, x2: b.x + b.w, y2: y, c1: (a.x + b.x + b.w) / 2, vertical: false }
         return { x1: a.x + a.w, y1: y, x2: b.x, y2: y, c1: (a.x + a.w + b.x) / 2, vertical: false }
@@ -53,7 +63,18 @@ export default function Edges({
       const x1 = a.x + a.w / 2, y1 = a.y + a.h, x2 = b.x + b.w / 2, y2 = b.y
       return { x1, y1, x2, y2, c1: (y1 + y2) / 2, vertical: true }
     }
-    if (side === 'left' || side === 'right') { // LR：左横=父上方、右横=父下方，保持竖直
+    if (side === 'left' || side === 'right') { // LR：左横=父上方、右横=父下方
+      if (fan) {
+        // 同侧多个横向分叉：从父卡上/下缘中点成扇形发散（线条连贯）
+        const x1 = a.x + a.w / 2, x2 = b.x + b.w / 2
+        if (side === 'left') {
+          const y1 = a.y, y2 = b.y + b.h
+          return { x1, y1, x2, y2, c1: (y1 + y2) / 2, vertical: true }
+        }
+        const y1 = a.y + a.h, y2 = b.y
+        return { x1, y1, x2, y2, c1: (y1 + y2) / 2, vertical: true }
+      }
+      // 单分支保持竖直
       const x = overlapMid(a.x, a.x + a.w, b.x, b.x + b.w, b.x + b.w / 2)
       if (side === 'left') return { x1: x, y1: a.y, x2: x, y2: b.y + b.h, c1: (a.y + b.y + b.h) / 2, vertical: true }
       return { x1: x, y1: a.y + a.h, x2: x, y2: b.y, c1: (a.y + a.h + b.y) / 2, vertical: true }
@@ -131,7 +152,8 @@ export default function Edges({
         if (!a || !b) return null
         const isSide = e.side === 'left' || e.side === 'right'
         const singleSide = isSide && sideCounts.get(`${e.from}|${e.side}`) === 1
-        const baseK = anchors(a, b, isSide ? e.side : undefined)
+        // 单分支横向线保持水平/竖直（直线）；同侧多分支改为从父卡中点成扇形发散的曲线
+        const baseK = anchors(a, b, isSide ? e.side : undefined, isSide && !singleSide)
         const k = isSide ? baseK : routeAvoidingCards(baseK, e.from, e.to)
         const d = pathOf(k, singleSide)
         const strokeColor = e.color ? FORK_COLOR_HEX[e.color] : e.dashed ? '#9b59b6' : '#5a6274'
@@ -184,7 +206,7 @@ export default function Edges({
               /* 水平侧分叉：文字放在线条上方（线条长度在布局里按文字宽度自动留足） */
               <text
                 x={pointAt(k, 0.5, singleSide).x}
-                y={k.y1 - 6}
+                y={pointAt(k, 0.5, singleSide).y - 6}
                 textAnchor="middle"
                 fontSize="10.5"
                 fill={LABEL_COLOR}

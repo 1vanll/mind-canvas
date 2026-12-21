@@ -159,6 +159,25 @@ describe('Edges 右侧横边（side=right）', () => {
     expect(ds).toHaveLength(2)
     for (const d of ds) expect(d).toContain(' C')
   })
+
+  it('同侧多个横向子：从父卡右缘中点成扇形发散（同一起点，分别到达各子左缘中点）', () => {
+    const { container } = render(
+      <Edges
+        positions={pos}
+        edges={[
+          { from: 'root', to: 'rightKid', side: 'right', labelFrom: 'root' },
+          { from: 'root', to: 'rightKid2', side: 'right', labelFrom: 'root' },
+        ]}
+        dir="TB"
+      />,
+    )
+    const ds = [...container.querySelectorAll('path.edge-hit')].map((p) => p.getAttribute('d')!)
+    // 父卡右缘中点 (680,140)；两子左缘中点分别为 (728,140) / (728,260)
+    expect(ds[0].startsWith('M680,140 C')).toBe(true)
+    expect(ds[1].startsWith('M680,140 C')).toBe(true)
+    expect(ds[0].endsWith(' 728,140')).toBe(true)
+    expect(ds[1].endsWith(' 728,260')).toBe(true)
+  })
 })
 
 describe('Edges 横向分叉线：保持水平 + 颜色 + 文字在线上方', () => {
