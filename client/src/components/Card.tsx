@@ -622,6 +622,47 @@ function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
     setText(next)
     requestAnimationFrame(() => { ta.setSelectionRange(selStart, selEnd); ta.focus() })
   }
+  // Ctrl/Cmd+I：对选中内容加斜体（Markdown *…*，再按一次取消；注意与 **加粗** 区分）
+  const toggleItalic = (ta: HTMLTextAreaElement) => {
+    const value = ta.value
+    const start = ta.selectionStart
+    const end = ta.selectionEnd
+    if (start === end) {
+      // 空选区：插入 ** 并把光标放在中间（继续输入即为 *斜体*）
+      const next = value.slice(0, start) + '**' + value.slice(end)
+      setText(next)
+      requestAnimationFrame(() => { ta.setSelectionRange(start + 1, start + 1); ta.focus() })
+      return
+    }
+    const before = value.slice(0, start)
+    const selected = value.slice(start, end)
+    const after = value.slice(end)
+    const trailingStars = /\*+$/.exec(before)?.[0].length ?? 0
+    const leadingStars = /^\*+/.exec(after)?.[0].length ?? 0
+    const selLead = /^\*+/.exec(selected)?.[0].length ?? 0
+    const selTrail = /\*+$/.exec(selected)?.[0].length ?? 0
+    // 奇数个 * 才含斜体（1=斜体，3=粗斜体；2=仅加粗）
+    const wrappedOutside = trailingStars > 0 && leadingStars > 0 && trailingStars % 2 === 1 && leadingStars % 2 === 1
+    const wrappedInside = selected.length >= 2 && selLead > 0 && selTrail > 0 && selLead % 2 === 1 && selTrail % 2 === 1
+    let next: string
+    let selStart: number
+    let selEnd: number
+    if (wrappedOutside) {
+      next = before.slice(0, -1) + selected + after.slice(1)
+      selStart = start - 1
+      selEnd = end - 1
+    } else if (wrappedInside) {
+      next = before + selected.slice(1, -1) + after
+      selStart = start
+      selEnd = end - 2
+    } else {
+      next = before + '*' + selected + '*' + after
+      selStart = start + 1
+      selEnd = end + 1
+    }
+    setText(next)
+    requestAnimationFrame(() => { ta.setSelectionRange(selStart, selEnd); ta.focus() })
+  }
   return (
     <textarea
       className="card-edit"
@@ -635,6 +676,11 @@ function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
           e.preventDefault()
           toggleBold(e.currentTarget)
+          return
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
+          e.preventDefault()
+          toggleItalic(e.currentTarget)
           return
         }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'u') {

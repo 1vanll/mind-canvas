@@ -78,6 +78,39 @@ describe('卡片编辑交互', () => {
     await waitFor(() => expect(ta.value).toBe('卡片内容'))
   })
 
+  it('编辑时 Ctrl/Cmd+I 对选中内容加斜体（*…*）；再按一次取消', async () => {
+    render(<Canvas />)
+    const textEl = [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('卡片内容')) as HTMLElement
+    fireEvent.doubleClick(textEl)
+    const ta = editor()!
+    ta.setSelectionRange(0, 4) // 选中「卡片内容」
+    fireEvent.keyDown(ta, { key: 'i', metaKey: true })
+    await waitFor(() => expect(ta.value).toContain('*卡片内容*'))
+
+    // 再按一次取消斜体（选中的是 * 内部文字）
+    ta.setSelectionRange(1, 5)
+    fireEvent.keyDown(ta, { key: 'i', metaKey: true })
+    await waitFor(() => expect(ta.value).toBe('卡片内容'))
+  })
+
+  it('编辑时 Ctrl/Cmd+I 与加粗兼容：**加粗** 内按 I → ***粗斜体***；再按恢复 **加粗**', async () => {
+    render(<Canvas />)
+    const textEl = [...document.querySelectorAll('.card-text')].find((e) => e.textContent?.includes('卡片内容')) as HTMLElement
+    fireEvent.doubleClick(textEl)
+    const ta = editor()!
+    ta.setSelectionRange(0, 4)
+    fireEvent.keyDown(ta, { key: 'b', ctrlKey: true })
+    await waitFor(() => expect(ta.value).toBe('**卡片内容**'))
+
+    ta.setSelectionRange(2, 6) // 选中 ** 内部的「卡片内容」
+    fireEvent.keyDown(ta, { key: 'i', metaKey: true })
+    await waitFor(() => expect(ta.value).toBe('***卡片内容***'))
+
+    ta.setSelectionRange(3, 7)
+    fireEvent.keyDown(ta, { key: 'i', metaKey: true })
+    await waitFor(() => expect(ta.value).toBe('**卡片内容**'))
+  })
+
   it('编辑时滚轮滚动卡片内容，不平移画布', () => {
     render(<Canvas />)
     fireEvent.doubleClick(document.querySelector('.card-text') as HTMLElement)

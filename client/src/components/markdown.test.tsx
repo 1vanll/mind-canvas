@@ -10,7 +10,7 @@ const POS = { id: 'p', x: 0, y: 0, w: 230, h: 60 }
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => ({ status: 200, ok: true, json: async () => ({ ok: true }) } as Response)))
-  const pr = parseMd('```shell\n「根」\n└─ **加粗** 与 <u>下划线</u> 和 [链接](https://example.com) 与 `code`\n```\n')
+  const pr = parseMd('```shell\n「根」\n└─ **加粗** 与 <u>下划线</u> 与 *斜体* 和 [链接](https://example.com) 与 `code`\n```\n')
   useAppStore.setState({
     pr, lines: pr.lines, filePath: 'md.md', hash: 'h', dirty: false,
     view: 'canvas', dir: 'TB', aligned: 'leaf', collapsed: new Set<string>(),
@@ -27,6 +27,7 @@ describe('MarkdownText', () => {
 
     expect(container.querySelector('strong')?.textContent).toBe('加粗')
     expect(container.querySelector('u')?.textContent).toBe('下划线')
+    expect(container.querySelector('em')?.textContent).toBe('斜体')
     expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.com')
     expect(container.querySelector('code')?.textContent).toBe('code')
     expect(screen.queryByText(/\*\*加粗\*\*/)).toBeNull() // 不显示原始标记
