@@ -277,6 +277,19 @@ export function setCardAlign(lines: string[], pr: ParseResult, nodeId: string, a
   return out
 }
 
+/** 切换子结点的展开侧（〔左侧〕标记）；默认右侧无标记，再次标记即清除 */
+export function toggleNodeSide(lines: string[], pr: ParseResult, nodeId: string): string[] {
+  const node = nodeOf(pr, nodeId)
+  const out = lines.slice()
+  const line = out[node.lineIndex]
+  if (line.includes('〔左侧〕')) {
+    out[node.lineIndex] = line.replace(/\s*〔左侧〕/g, '')
+  } else {
+    out[node.lineIndex] = line.replace(/\s*$/, '') + ' 〔左侧〕'
+  }
+  return out
+}
+
 /** 设置/删除卡片的入边标签（卡片上方那条 ↓ 行）；label=null 表示删除 */
 export function setEdgeLabel(lines: string[], pr: ParseResult, nodeId: string, label: string | null): string[] {
   const node = nodeOf(pr, nodeId)

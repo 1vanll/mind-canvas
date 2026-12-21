@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { useAppStore } from './store'
+import { useAppStore, nodeTextKey } from './store'
 import { parseMd } from './lib/tree'
 
 const mdText = [
@@ -210,5 +210,12 @@ describe('loadFiles 捕获 workspaceDir', () => {  it('响应带 workspaceDir �
     useAppStore.setState({ workspaceDir: '我的思考' })
     await useAppStore.getState().loadFiles() // mockFetchOk 的 tree 响应无 workspaceDir 字段
     expect(useAppStore.getState().workspaceDir).toBe('我的思考')
+  })
+})
+
+describe('nodeTextKey 忽略装饰标记', () => {
+  it('〔左侧〕与其他行尾标记不改变键值', () => {
+    expect(nodeTextKey('分支 〔左侧〕')).toBe(nodeTextKey('分支'))
+    expect(nodeTextKey('分支 〔居中〕 ✦ ✓可控')).toBe(nodeTextKey('分支'))
   })
 })

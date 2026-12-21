@@ -9,6 +9,7 @@ export interface EdgeSpec {
   to: string
   label?: string
   dashed?: boolean // 候选（❓）路径用虚线
+  side?: 'left' // 「左侧」子结点（〔左侧〕标记）：连线从父卡侧缘出入
 }
 
 export default function Edges({
@@ -32,15 +33,26 @@ export default function Edges({
   /** 指针进入 ^ 徽标：调用方据此取消 hover 清除定时器 */
   onUpForkHover?: () => void
 }) {
-  const pathOf = (a: PositionedNode, b: PositionedNode) => {
+  // 端点按相对位置自适应：子结点在父卡的兄弟轴负方向（左侧/上方）时，从侧缘出入
+  const anchors = (a: PositionedNode, b: PositionedNode) => {
     if (dir === 'TB') {
+      if (b.x + b.w / 2 < a.x + a.w / 2) {
+        return { x1: a.x, y1: a.y + a.h / 2, x2: b.x + b.w, y2: b.y + b.h / 2, c1: (a.y + a.h / 2 + b.y + b.h / 2) / 2, vertical: false }
+      }
       const x1 = a.x + a.w / 2, y1 = a.y + a.h, x2 = b.x + b.w / 2, y2 = b.y
-      const my = (y1 + y2) / 2
-      return `M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`
+      return { x1, y1, x2, y2, c1: (y1 + y2) / 2, vertical: true }
+    }
+    if (b.y + b.h / 2 < a.y + a.h / 2) {
+      return { x1: a.x + a.w / 2, y1: a.y, x2: b.x + b.w / 2, y2: b.y + b.h, c1: (a.x + a.w / 2 + b.x + b.w / 2) / 2, vertical: true }
     }
     const y1 = a.y + a.h / 2, x1 = a.x + a.w, y2 = b.y + b.h / 2, x2 = b.x
-    const mx = (x1 + x2) / 2
-    return `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`
+    return { x1, y1, x2, y2, c1: (x1 + x2) / 2, vertical: false }
+  }
+  const pathOf = (a: PositionedNode, b: PositionedNode) => {
+    const k = anchors(a, b)
+    return k.vertical
+      ? `M${k.x1},${k.y1} C${k.x1},${k.c1} ${k.x2},${k.c1} ${k.x2},${k.y2}`
+      : `M${k.x1},${k.y1} C${k.c1},${k.y1} ${k.c1},${k.y2} ${k.x2},${k.y2}`
   }
 
   return (
@@ -54,9 +66,8 @@ export default function Edges({
         const a = positions[e.from]
         const b = positions[e.to]
         if (!a || !b) return null
-        const showBadge = dir === 'TB'
-                  ? `translate(${(a.x + a.w / 2 + b.x + b.w / 2) / 2},${(a.y + a.h + b.y) / 2})`
-                  : `translate(${(a.x + a.w + b.x) / 2},${(a.y + a.h / 2 + b.y + b.h / 2) / 2})`
+        const k = anchors(a, b)
+        const showBadge = `translate(${(k.x1 + k.x2) / 2},${(k.y1 + k.y2) / 2})`
         return (
           <g key={`${e.from}->${e.to}`}>
             <path

@@ -158,3 +158,28 @@ describe('点击编辑', () => {
     expect(selected?.text).toContain('新检查清单')
   })
 })
+
+describe('子结点左右侧展开', () => {
+  it('有子结点的卡片工具栏有「◀」：点击写入 〔左侧〕；再点清除', () => {
+    const node = findNodeByText('「新功能上线计划」') // 有子结点
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+
+    fireEvent.click(screen.getByTitle('子结点展开到左侧'))
+    expect(useAppStore.getState().lines.some((l) => l.includes('〔左侧〕'))).toBe(true)
+
+    // 用 store 最新 pr 重渲染（真实画布由 Canvas 触发），按钮呈激活态
+    cleanup()
+    render(<Card node={findNodeByText('「新功能上线计划」')} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+    const active = screen.getByTitle('子结点在左侧（点击切回右侧）')
+    expect(active.className).toContain('active')
+
+    fireEvent.click(active)
+    expect(useAppStore.getState().lines.some((l) => l.includes('〔左侧〕'))).toBe(false)
+  })
+
+  it('叶子卡片不显示「◀」按钮', () => {
+    const leaf = useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.children.length === 0)!
+    render(<Card node={leaf} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+    expect(screen.queryByTitle('子结点展开到左侧')).toBeNull()
+  })
+})

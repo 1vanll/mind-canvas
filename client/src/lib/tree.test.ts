@@ -158,3 +158,13 @@ describe('parseMd 树结构', () => {
     expect(serializeMd(p)).toBe(md)
   })
 })
+
+describe('〔左侧〕标记', () => {
+  it('解析为 flags.sideLeft；无标记则为 false；round-trip 字节一致', () => {
+    const md = '```shell\n「根」\n├─ 右侧分支\n└─ 左侧分支 〔左侧〕\n```\n'
+    const p = parseMd(md)
+    expect(p.blocks[0].nodes.find((n) => n.text === '左侧分支 〔左侧〕')!.flags.sideLeft).toBe(true)
+    expect(p.blocks[0].nodes.find((n) => n.text === '右侧分支')!.flags.sideLeft).toBeFalsy()
+    expect(serializeMd(p)).toBe(md)
+  })
+})

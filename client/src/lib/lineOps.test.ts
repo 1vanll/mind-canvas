@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { parseMd, serializeMd, type ParseResult, type TreeNode } from './tree'
 import {
-  insertChild, updateNodeText, updateNodeContent, deleteSubtree, insertCandidates,
+  insertChild, updateNodeText, updateNodeContent, deleteSubtree, insertCandidates, toggleNodeSide,
   adoptCandidate, rejectCandidate, toggleControllable, subtreeMarkdown, insertBetween,
 } from './lineOps'
 
@@ -228,5 +228,22 @@ describe('insertBetween（AI解释·向上分叉：中间层插入）', () => {
     const md = '```shell\n「根」\n└─ b5\n   └─ g\n```\n'
     const pr = parseMd(md)
     expect(() => insertBetween(pr.lines, pr, byText(pr, 0, '「根」').id, byText(pr, 0, 'g').id, 'M')).toThrow('只能插入到父子结点之间')
+  })
+})
+
+describe('toggleNodeSide 切换子结点展开侧', () => {
+  it('无标记 → 追加 〔左侧〕；再切换 → 清除并还原', () => {
+    const md = '```shell\n「根」\n└─ 分支\n```\n'
+    const pr = parseMd(md)
+    const target = byText(pr, 0, '分支')
+
+    const marked = toggleNodeSide(pr.lines, pr, target.id)
+    expect(marked.some((l) => l.trimEnd().endsWith('〔左侧〕'))).toBe(true)
+    const pr2 = apply(pr, marked)
+    expect(byText(pr2, 0, '分支').flags.sideLeft).toBe(true)
+
+    const cleared = toggleNodeSide(pr2.lines, pr2, byText(pr2, 0, '分支').id)
+    expect(cleared.some((l) => l.includes('〔左侧〕'))).toBe(false)
+    expect(cleared).toEqual(pr.lines)
   })
 })

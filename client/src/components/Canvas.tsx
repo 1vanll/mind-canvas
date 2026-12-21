@@ -3,7 +3,7 @@
 import { useMemo, useState, useRef, useEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
-import { useAppStore, focusCanvas } from '../store'
+import { useAppStore, focusCanvas, nodeTextKey } from '../store'
 import { getNode, type TreeNode } from '../lib/tree'
 import { layoutGraph, estimateSize, type PositionedNode } from '../lib/layout'
 import { nodeLabels } from '../lib/lineOps'
@@ -12,18 +12,6 @@ import ExplainDialog from './ExplainDialog'
 import Edges, { type EdgeSpec } from './Edges'
 import EdgeLabelDialog from './EdgeLabelDialog'
 import RootNodeDialog from './RootNodeDialog'
-
-function cardSizeKey(text: string): string {
-  return text
-    .replace(/^❓\s*/, '')
-    .replace(/\s*✦\s*/g, ' ')
-    .replace(/\s*✓可控\s*/g, ' ')
-    .replace(/\s*★待续\s*/g, ' ')
-    .replace(/\s*(?:🔴|🔵)/g, '')
-    .replace(/\s*〔居中〕/g, '')
-    .replace(/\s*〔右对齐〕/g, '')
-    .trim()
-}
 
 function parseOffsets(raw: string | null): Record<number, { x: number; y: number }> {
   if (!raw) return {}
@@ -178,7 +166,7 @@ export default function Canvas() {
 
       const rootText = block.nodes.find((n) => n.id === block.roots[0])?.text ?? ''
       const items = visible.map((n) => {
-        const key = `${cardSizeKey(rootText)}||${cardSizeKey(n.text)}`
+        const key = `${nodeTextKey(rootText)}||${nodeTextKey(n.text)}`
         const manual = cardSizes[key]
         const estimate = estimateSize(n)
         return {
@@ -193,7 +181,12 @@ export default function Canvas() {
         for (const c of n.children) {
           if (hidden.has(c)) continue
           const child = getNode(pr, c)
-          edges.push({ from: n.id, to: c, label: child?.edgeLabel, dashed: child?.flags.pending, labelFrom: n.id })
+          edges.push({
+            from: n.id, to: c,
+            label: child?.edgeLabel, dashed: child?.flags.pending,
+            side: child?.flags.sideLeft ? 'left' : undefined,
+            labelFrom: n.id,
+          })
         }
       }
       const positions = layoutGraph(items, edges, dir, align)
@@ -397,7 +390,7 @@ export default function Canvas() {
               const p = b.posMap[n.id]
               if (!p) return null
               const rootText = b.block.nodes.find((x) => x.id === b.block.roots[0])?.text ?? ''
-              const sizeKey = `${cardSizeKey(rootText)}||${cardSizeKey(n.text)}`
+              const sizeKey = `${nodeTextKey(rootText)}||${nodeTextKey(n.text)}`
               return (
                 <Card
                   key={n.id}

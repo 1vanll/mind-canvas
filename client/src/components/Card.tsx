@@ -59,13 +59,13 @@ function Card({
   /** hover 上报：画布据此显示该结点出边上的 ^ 向上分叉徽标 */
   onHover?: (id: string | null) => void
 }) {
-  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, addBlankChild, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor, setNodeAlign, adoptCandidateNode, rejectCandidateNode, regenTarget, filePath, aiExplainRegen } = useAppStore(useShallow((s) => ({
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, addBlankChild, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor, setNodeAlign, toggleNodeSide, adoptCandidateNode, rejectCandidateNode, regenTarget, filePath, aiExplainRegen } = useAppStore(useShallow((s) => ({
     applyLines: s.applyLines, aiReason: s.aiReason, aiCheck: s.aiCheck, aiBusy: s.aiBusy,
     selectedId: s.selectedId, selectedIds: s.selectedIds, setSelectedId: s.setSelectedId,
     toggleSelected: s.toggleSelected, editingId: s.editingId, startEditing: s.startEditing,
     stopEditing: s.stopEditing, addingTo: s.addingTo, beginAdd: s.beginAdd, addBlankChild: s.addBlankChild,
     cancelAdd: s.cancelAdd, submitAdd: s.submitAdd, toggleTodoNode: s.toggleTodoNode,
-    lines: s.lines, splitNodeToNewTree: s.splitNodeToNewTree, setColor: s.setColor, setNodeAlign: s.setNodeAlign,
+    lines: s.lines, splitNodeToNewTree: s.splitNodeToNewTree, setColor: s.setColor, setNodeAlign: s.setNodeAlign, toggleNodeSide: s.toggleNodeSide,
     adoptCandidateNode: s.adoptCandidateNode, rejectCandidateNode: s.rejectCandidateNode,
     regenTarget: s.regenTarget, filePath: s.filePath, aiExplainRegen: s.aiExplainRegen,
   })))
@@ -214,6 +214,9 @@ function Card({
         <button className={`tool-btn color-blue${f.blue ? ' active' : ''}`} title="蓝色边框" onClick={() => setColor(node.id, f.blue ? 'none' : 'blue')}>🔵</button>
         <button className="tool-btn todo" title="标记/取消 待续" onClick={() => toggleTodoNode(node.id)}>★</button>
         <button className="tool-btn toggle-ctrl" title="标记/取消 可控环节" onClick={() => applyLines((l, pr) => toggleControllable(l, pr, node.id), { autosave: true })}>✓</button>
+        {node.children.length > 0 && (
+          <button className={`tool-btn side-btn${f.sideLeft ? ' active' : ''}`} title={f.sideLeft ? '子结点在左侧（点击切回右侧）' : '子结点展开到左侧'} onClick={() => toggleNodeSide(node.id)}>◀</button>
+        )}
         <button className="tool-btn del" title="删除整棵子树" onClick={() => { anchorBesideCard(420); setConfirmDel(true) }}>✕</button>
       </div>
 

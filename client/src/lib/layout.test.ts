@@ -126,3 +126,41 @@ describe('layoutGraph（dagre 封装）', () => {
     expect(by.a.x).toBe(by.b.x)
   })
 })
+
+describe('layoutTwoSided 双侧布局（存在「左侧」子结点时启用）', () => {
+  const twoSideItems = [
+    { id: 'root', w: 230, h: 60 },
+    { id: 'right', w: 230, h: 60 },
+    { id: 'left', w: 230, h: 60 },
+  ]
+  const twoSideEdges = [
+    { from: 'root', to: 'right' },
+    { from: 'root', to: 'left', side: 'left' as const },
+  ]
+
+  it('TB：右子在父右侧、左子在父左侧、父水平居中（左右偏移对称）', () => {
+    const by = Object.fromEntries(layoutGraph(twoSideItems, twoSideEdges, 'TB').map((p) => [p.id, p]))
+    expect(by.right.x).toBeGreaterThanOrEqual(by.root.x + by.root.w)
+    expect(by.left.x + by.left.w).toBeLessThanOrEqual(by.root.x)
+    const rc = by.root.x + by.root.w / 2
+    const rOff = by.right.x + by.right.w / 2 - rc
+    const lOff = rc - (by.left.x + by.left.w / 2)
+    expect(Math.abs(rOff - lOff)).toBeLessThanOrEqual(1)
+  })
+
+  it('LR：右子在父下方（sib 轴正方向）、左子标记在父上方', () => {
+    const by = Object.fromEntries(layoutGraph(twoSideItems, twoSideEdges, 'LR').map((p) => [p.id, p]))
+    expect(by.right.y).toBeGreaterThanOrEqual(by.root.y + by.root.h)
+    expect(by.left.y + by.left.h).toBeLessThanOrEqual(by.root.y)
+  })
+
+  it('左子的子树正常向右延伸（标记只作用于直接父子侧向）；坐标归一正象限', () => {
+    const deep = [...twoSideItems, { id: 'grand', w: 230, h: 60 }]
+    const deepEdges = [...twoSideEdges, { from: 'left', to: 'grand' }]
+    const by = Object.fromEntries(layoutGraph(deep, deepEdges, 'TB').map((p) => [p.id, p]))
+    expect(by.grand.y).toBeGreaterThanOrEqual(by.left.y + by.left.h) // 孙子在下一层
+    expect(by.grand.x).toBeGreaterThanOrEqual(by.left.x)             // 孙子在左子树内部向右排
+    const pos = layoutGraph(deep, deepEdges, 'TB')
+    expect(pos.every((p) => p.x >= 0 && p.y >= 0)).toBe(true)
+  })
+})

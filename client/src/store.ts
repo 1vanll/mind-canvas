@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
 import { WORKSPACE_DIR } from './lib/workspace'
-import { insertBetween, updateNodeText, insertCandidates, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblingsWithInfo, splitNodeToNewBlock, mergeNodeToBlockWithInfo, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
+import { insertBetween, updateNodeText, insertCandidates, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblingsWithInfo, splitNodeToNewBlock, mergeNodeToBlockWithInfo, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, toggleNodeSide, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -173,6 +173,7 @@ interface AppState {
   removeAnnotation(nodeId: string, lineIndex: number): void
   setColor(nodeId: string, color: CardColor): void
   setNodeAlign(nodeId: string, align: CardAlign): void
+  toggleNodeSide(nodeId: string): void
   setRelationLabel(nodeId: string, label: string | null): void
   rejectCheck(): void
   startArchive(nodeId: string): Promise<boolean>
@@ -207,6 +208,7 @@ export function nodeTextKey(text: string): string {
     .replace(/\s*(?:🔴|🔵)/g, '')
     .replace(/\s*〔居中〕/g, '')
     .replace(/\s*〔右对齐〕/g, '')
+    .replace(/\s*〔左侧〕/g, '')
     .trim()
 }
 
@@ -1191,6 +1193,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setNodeAlign(nodeId, align) {
     get().applyLines((l, p) => setCardAlign(l, p, nodeId, align), { autosave: true })
+  },
+
+  toggleNodeSide(nodeId) {
+    get().applyLines((l, p) => toggleNodeSide(l, p, nodeId), { autosave: true })
   },
 
   setRelationLabel(nodeId, label) {

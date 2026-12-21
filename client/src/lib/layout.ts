@@ -4,7 +4,7 @@
 import dagre from '@dagrejs/dagre'
 
 export interface SizeItem { id: string; w: number; h: number }
-export interface GraphEdge { from: string; to: string }
+export interface GraphEdge { from: string; to: string; side?: 'left' }
 export interface PositionedNode { id: string; x: number; y: number; w: number; h: number }
 export type AlignMode = 'leaf' | 'level'
 
@@ -14,6 +14,8 @@ export function layoutGraph(
   dir: 'TB' | 'LR',
   align: AlignMode = 'leaf',
 ): PositionedNode[] {
+  // 存在「左侧」子结点：整块走双侧布局（dagre/单侧递归不支持左右分叉）
+  if (edges.some((e) => e.side === 'left')) return layoutTwoSided(items, edges, dir)
   if (align === 'level') return layoutByDepth(items, edges, dir)
   const g = new dagre.graphlib.Graph({ multigraph: false })
   // longest-path：父结点会居中于其子结点；network-simplex 在「长链 + 旁支」形状下
@@ -113,6 +115,110 @@ function layoutByDepth(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
 
   return items.map((i) => {
     const sib = sibStart.get(i.id) ?? 0
+    const rank = rankStart.get(depthOf.get(i.id) ?? 0) ?? 0
+    return dir === 'TB'
+      ? { id: i.id, x: sib, y: rank, w: i.w, h: i.h }
+      : { id: i.id, x: rank, y: sib, w: i.w, h: i.h }
+  })
+}
+
+/**
+ * 双侧树布局（存在「左侧」子结点时启用）：
+ * - 每个父的子结点按标记分左右两组（各保持顺序）：右组沿兄弟轴正方向排，
+ *   左组沿负方向排（TB=父卡左边，LR=父卡上方）；父结点居中于全部子结点。
+ * - rank 轴照旧按真实深度分层；无 left 边时不会进入本函数（零回归）。
+ */
+function layoutTwoSided(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'): PositionedNode[] {
+  const ids = new Set(items.map((i) => i.id))
+  const size = new Map(items.map((i) => [i.id, i]))
+  const children = new Map<string, string[]>()
+  const indeg = new Map<string, number>()
+  for (const i of items) { children.set(i.id, []); indeg.set(i.id, 0) }
+  for (const e of edges) {
+    if (!ids.has(e.from) || !ids.has(e.to)) continue
+    children.get(e.from)!.push(e.to)
+    indeg.set(e.to, (indeg.get(e.to) ?? 0) + 1)
+  }
+  const roots = items.filter((i) => (indeg.get(i.id) ?? 0) === 0).map((i) => i.id)
+  if (roots.length === 0 && items.length > 0) roots.push(items[0].id)
+
+  const GAP_SIB = 48   // 兄弟方向间距（也用作父与左右组之间的缝）
+  const GAP_RANK = 70  // 层间间距
+  const MARGIN = 24
+  const sibExtent = (id: string) => (dir === 'TB' ? size.get(id)!.w : size.get(id)!.h)
+  const rankExtent = (id: string) => (dir === 'TB' ? size.get(id)!.h : size.get(id)!.w)
+
+  const spanCache = new Map<string, number>()
+  const visiting = new Set<string>()
+  const span = (id: string): number => {
+    const cached = spanCache.get(id)
+    if (cached !== undefined) return cached
+    if (visiting.has(id)) return sibExtent(id) // 非法环：按自身尺寸截断
+    visiting.add(id)
+    const own = sibExtent(id)
+    const kids = children.get(id) ?? []
+    const kidsSpan = kids.length
+      ? kids.reduce((sum, c) => sum + span(c), 0) + GAP_SIB * kids.length // 含两侧父缝
+      : 0
+    const s = kids.length ? Math.max(own, own + GAP_SIB + kidsSpan) : own
+    spanCache.set(id, s)
+    visiting.delete(id)
+    return s
+  }
+
+  const sibStart = new Map<string, number>()
+  const depthOf = new Map<string, number>()
+  const placed = new Set<string>()
+  const sideLeftOf = new Set(
+    edges.filter((e) => e.side === 'left' && ids.has(e.to)).map((e) => e.to),
+  )
+  const place = (id: string, start: number, depth: number) => {
+    if (placed.has(id)) return // 非法环：已放置过，停止递归
+    placed.add(id)
+    const own = sibExtent(id)
+    const s = span(id)
+    const center = start + s / 2
+    sibStart.set(id, center - own / 2)
+    depthOf.set(id, depth)
+    const kids = children.get(id) ?? []
+    if (kids.length === 0) return
+    const rightKids = kids.filter((k) => !sideLeftOf.has(k))
+    const leftKids = kids.filter((k) => sideLeftOf.has(k))
+    // 右组：从父右缘向外
+    let cursor = center + own / 2 + GAP_SIB
+    for (const kid of rightKids) {
+      place(kid, cursor, depth + 1)
+      cursor += span(kid) + GAP_SIB
+    }
+    // 左组：从父左缘向外，数组第一个最靠近父
+    let cursorL = center - own / 2 - GAP_SIB
+    for (const kid of leftKids) {
+      place(kid, cursorL - span(kid), depth + 1)
+      cursorL -= span(kid) + GAP_SIB
+    }
+  }
+
+  let cursor = 0
+  for (const r of roots) {
+    place(r, cursor, 0)
+    cursor += span(r) + GAP_SIB
+  }
+
+  // 左侧布局会产生负坐标：整体平移回正象限
+  const minSib = Math.min(...items.map((i) => sibStart.get(i.id) ?? 0))
+  const shift = MARGIN - minSib
+
+  const depths = [...new Set(depthOf.values())].sort((a, b) => a - b)
+  const rankStart = new Map<number, number>()
+  let rankPos = 0
+  for (const d of depths) {
+    rankStart.set(d, rankPos)
+    const maxExtent = Math.max(...items.filter((i) => depthOf.get(i.id) === d).map((i) => rankExtent(i.id)))
+    rankPos += maxExtent + GAP_RANK
+  }
+
+  return items.map((i) => {
+    const sib = (sibStart.get(i.id) ?? 0) + shift
     const rank = rankStart.get(depthOf.get(i.id) ?? 0) ?? 0
     return dir === 'TB'
       ? { id: i.id, x: sib, y: rank, w: i.w, h: i.h }

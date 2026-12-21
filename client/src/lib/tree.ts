@@ -18,6 +18,7 @@ export interface TreeNodeFlags {
   blue?: boolean
   alignCenter?: boolean
   alignRight?: boolean
+  sideLeft?: boolean
 }
 
 export interface TreeNode {
@@ -73,6 +74,7 @@ function parseFlags(text: string): TreeNodeFlags {
   if (text.includes('🔵')) flags.blue = true
   if (text.includes('〔居中〕')) flags.alignCenter = true
   if (text.includes('〔右对齐〕')) flags.alignRight = true
+  if (text.includes('〔左侧〕')) flags.sideLeft = true
   return flags
 }
 
