@@ -4,7 +4,7 @@
 import type { ParseResult, TreeNode } from './tree'
 import { getNode, parseMd } from './tree'
 
-export const FORK_LABELS = ['等价转换', '分类讨论', '剪枝', '展开'] as const
+export const FORK_LABELS = ['等价转换', '分类讨论', '剪枝', '展开', '进一步'] as const
 export type ForkType = typeof FORK_LABELS[number]
 export type MoveSide = 'left' | 'right'
 export type MovePlacement = MoveSide | 'child'

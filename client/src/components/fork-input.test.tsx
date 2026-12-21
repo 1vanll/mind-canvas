@@ -67,4 +67,20 @@ describe('创建分叉输入框', () => {
     fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
     expect(useAppStore.getState().lines.length).toBe(before)
   })
+
+  it('分叉标签含「进一步」：点击后提交写入 ↓ 进一步', async () => {
+    render(<Card node={cardNode()} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+    openAdd()
+    fireEvent.click(screen.getByText('进一步'))
+    const input = screen.getByPlaceholderText(/按你的体例/)
+    fireEvent.change(input, { target: { value: '新分支' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await waitFor(() => {
+      const created = useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.text === '新分支')!
+      expect(created).toBeTruthy()
+      expect(created.edgeLabel).toBe('进一步')
+      expect(useAppStore.getState().lines.some((l) => l.trim() === '↓ 进一步')).toBe(true)
+    })
+  })
 })
