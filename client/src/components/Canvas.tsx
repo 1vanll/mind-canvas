@@ -13,6 +13,9 @@ import Edges, { type EdgeSpec } from './Edges'
 import EdgeLabelDialog from './EdgeLabelDialog'
 import RootNodeDialog from './RootNodeDialog'
 
+const MIN_ZOOM = 0.1 // 最小缩放 10%（大文件可缩到整棵树总览）
+const MAX_ZOOM = 2.5
+
 function parseOffsets(raw: string | null): Record<number, { x: number; y: number }> {
   if (!raw) return {}
   try {
@@ -132,7 +135,7 @@ export default function Canvas() {
       if (target.closest('textarea, input, .card-edit, .stream-pre, .move-popover, .modal, .annotation-edit')) return
       e.preventDefault()
       if (e.ctrlKey || e.metaKey) {
-        setZoom((z) => Math.min(2.5, Math.max(0.4, z - e.deltaY * 0.0012)))
+        setZoom((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z - e.deltaY * 0.0012)))
       } else {
         setPan((p) => ({ x: p.x, y: p.y - e.deltaY }))
       }

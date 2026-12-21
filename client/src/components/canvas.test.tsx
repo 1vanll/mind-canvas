@@ -94,6 +94,16 @@ describe('Canvas 渲染', () => {
     await waitFor(() => expect(inner.style.transform).toContain('scale(0.88'))
   })
 
+  it('可缩小到 10%（最小缩放幅度足够看全大树），继续滚不再变小', async () => {
+    render(<Canvas />)
+    const vp = document.querySelector('.canvas-viewport') as HTMLElement
+    const inner = document.querySelector('.canvas-inner') as HTMLElement
+    for (let i = 0; i < 20; i++) fireEvent.wheel(vp, { deltaY: 500, ctrlKey: true })
+    await waitFor(() => expect(inner.style.transform).toContain('scale(0.1)'))
+    fireEvent.wheel(vp, { deltaY: 500, ctrlKey: true })
+    await waitFor(() => expect(inner.style.transform).toContain('scale(0.1)'))
+  })
+
   it('右键空白画布：在点击位置新增根结点，镜头不跳', async () => {
     render(<Canvas />)
     const vp = document.querySelector('.canvas-viewport') as HTMLElement
