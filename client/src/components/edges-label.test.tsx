@@ -197,3 +197,52 @@ describe('Edges 横向分叉线：保持水平 + 颜色 + 文字在线上方', (
     expect(container.querySelector('.edge-label-badge')).toBeNull()
   })
 })
+
+describe('Edges 向下分叉线避让横向子结点', () => {
+  // 复现 真实文件：a 的向下子 c 在右侧远处，中间挡着 a 的右侧横子 s
+  const pos = {
+    a: { id: 'a', x: 964, y: 549, w: 280, h: 105 }, // 底 y=654，中心 x=1104
+    s: { id: 's', x: 1292, y: 549, w: 360, h: 231 }, // 右侧横子，挡住 x 1292..1652 / y 549..780
+    c: { id: 'c', x: 1740, y: 871, w: 280, h: 105 }, // 向下子，顶 y=871，中心 x=1880
+  }
+  const pathD = (container: HTMLElement) => container.querySelector('path.edge-hit')!.getAttribute('d')!
+  // 采样三次贝塞尔，看是否落在 s 卡片内
+  const hitsSide = (d: string) => {
+    const m = /^M([\d.]+),([\d.]+) C([\d.]+),([\d.]+) ([\d.]+),([\d.]+) ([\d.]+),([\d.]+)$/.exec(d)!
+    if (!m) return true
+    const [x1, y1, c1x, c1y, c2x, c2y, x2, y2] = m.slice(1).map(Number)
+    for (let i = 1; i < 40; i++) {
+      const t = i / 40, mt = 1 - t
+      const x = mt ** 3 * x1 + 3 * mt ** 2 * t * c1x + 3 * mt * t ** 2 * c2x + t ** 3 * x2
+      const y = mt ** 3 * y1 + 3 * mt ** 2 * t * c1y + 3 * mt * t ** 2 * c2y + t ** 3 * y2
+      if (x > pos.s.x && x < pos.s.x + pos.s.w && y > pos.s.y && y < pos.s.y + pos.s.h) return true
+    }
+    return false
+  }
+
+  it('默认曲线会穿过横子卡片（问题复现）', () => {
+    expect(hitsSide('M1104,654 C1104,762.5 1880,762.5 1880,871')).toBe(true)
+  })
+
+  it('检测到遮挡后调整控制点，连线绕开横子卡片且端点不变', () => {
+    const { container } = render(
+      <Edges positions={pos} edges={[{ from: 'a', to: 'c', labelFrom: 'a' }]} dir="TB" />,
+    )
+    const d = pathD(container)
+    expect(d).not.toBe('M1104,654 C1104,762.5 1880,762.5 1880,871')
+    expect(d.startsWith('M1104,654 ')).toBe(true)
+    expect(d.endsWith(' 1880,871')).toBe(true)
+    expect(hitsSide(d)).toBe(false)
+  })
+
+  it('没有遮挡时保持默认曲线不变', () => {
+    const { container } = render(
+      <Edges
+        positions={{ a: pos.a, c: pos.c }}
+        edges={[{ from: 'a', to: 'c', labelFrom: 'a' }]}
+        dir="TB"
+      />,
+    )
+    expect(pathD(container)).toBe('M1104,654 C1104,762.5 1880,762.5 1880,871')
+  })
+})

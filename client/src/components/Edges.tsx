@@ -61,12 +61,34 @@ export default function Edges({
     const y1 = a.y + a.h / 2, x1 = a.x + a.w, y2 = b.y + b.h / 2, x2 = b.x
     return { x1, y1, x2, y2, c1: (x1 + x2) / 2, vertical: false }
   }
-  const pathOf = (a: PositionedNode, b: PositionedNode, side?: 'left' | 'right', straight = false) => {
-    const k = anchors(a, b, side)
+  type Anchor = ReturnType<typeof anchors>
+  const pathOf = (k: Anchor, straight = false) => {
     if (straight) return `M${k.x1},${k.y1} L${k.x2},${k.y2}`
     return k.vertical
       ? `M${k.x1},${k.y1} C${k.x1},${k.c1} ${k.x2},${k.c1} ${k.x2},${k.y2}`
       : `M${k.x1},${k.y1} C${k.c1},${k.y1} ${k.c1},${k.y2} ${k.x2},${k.y2}`
+  }
+  // 采样一条连线的若干点，判断是否会穿过其他卡片（分叉线不遮挡其他结点）
+  const hitsOtherCard = (k: Anchor, fromId: string, toId: string): boolean => {
+    for (let i = 1; i < 24; i++) {
+      const pt = bezierAt(k, i / 24)
+      for (const [id, p] of Object.entries(positions)) {
+        if (id === fromId || id === toId) continue
+        if (pt.x > p.x + 2 && pt.x < p.x + p.w - 2 && pt.y > p.y + 2 && pt.y < p.y + p.h - 2) return true
+      }
+    }
+    return false
+  }
+  // 向下（TB）/ 向右（LR）的分叉线若穿过其他卡片（如 L3-a→L4-d 穿过右侧横子 L4-b），
+  // 逐步把控制点向终点方向推（先竖直下探再拐弯），直到绕开挡住的卡片
+  const routeAvoidingCards = (k: Anchor, fromId: string, toId: string): Anchor => {
+    if (!hitsOtherCard(k, fromId, toId)) return k
+    for (const r of [0.75, 0.87, 0.94, 1]) {
+      const c1 = k.vertical ? k.y1 + (k.y2 - k.y1) * r : k.x1 + (k.x2 - k.x1) * r
+      const kk: Anchor = { ...k, c1 }
+      if (!hitsOtherCard(kk, fromId, toId)) return kk
+    }
+    return k
   }
   // 沿边取点：直线按线性插值，曲线用三次贝塞尔
   const pointAt = (k: ReturnType<typeof anchors>, t: number, straight = false) => {
@@ -109,8 +131,9 @@ export default function Edges({
         if (!a || !b) return null
         const isSide = e.side === 'left' || e.side === 'right'
         const singleSide = isSide && sideCounts.get(`${e.from}|${e.side}`) === 1
-        const k = anchors(a, b, isSide ? e.side : undefined)
-        const d = pathOf(a, b, isSide ? e.side : undefined, singleSide)
+        const baseK = anchors(a, b, isSide ? e.side : undefined)
+        const k = isSide ? baseK : routeAvoidingCards(baseK, e.from, e.to)
+        const d = pathOf(k, singleSide)
         const strokeColor = e.color ? FORK_COLOR_HEX[e.color] : e.dashed ? '#9b59b6' : '#5a6274'
         const markerEnd = e.color && !e.dashed ? `url(#${markerId}-${e.color})` : `url(#${markerId})`
         return (
