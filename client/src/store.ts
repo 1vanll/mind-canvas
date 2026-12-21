@@ -11,6 +11,7 @@ export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
 export type AlignMode = 'center' | 'level' | 'leaf'
 export type AddMode = 'child' | 'sibling'
+export type CollapseSide = 'left' | 'right' | 'down'
 
 const ALIGN_KEY = 'td:align'
 
@@ -110,6 +111,8 @@ interface AppState {
   dir: LayoutDir
   align: AlignMode
   collapsed: Set<string>
+  /** 单侧收起：结点 id → 已收起的侧集合（left/right/down）；与 collapsed 互斥使用（collapsed=全收） */
+  collapsedSides: Record<string, Set<CollapseSide>>
   saving: boolean
   aiBusy: boolean
   error: string | null // 'conflict' | 'save-failed' | 'ai:xxx' | 'archive-gate'
@@ -143,6 +146,7 @@ interface AppState {
   setDir(d: LayoutDir): void
   setAlign(a: AlignMode): void
   toggleCollapse(id: string): void
+  toggleCollapseSide(id: string, side: CollapseSide): void
   clearError(): void
   setSelectedId(id: string | null): void
   toggleSelected(id: string): void
@@ -376,6 +380,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   dir: 'TB',
   align: readAlign(),
   collapsed: new Set<string>(),
+  collapsedSides: {},
   saving: false,
   aiBusy: false,
   error: null,
@@ -423,7 +428,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (seq !== fileLoadSeq) return // 已有更新的打开请求，旧响应作废
       const pr = parseMd(content)
       set({
-        filePath: path, pr, lines: pr.lines, hash, dirty: false, mixedEol: pr.mixedEol, collapsed: new Set<string>(),
+        filePath: path, pr, lines: pr.lines, hash, dirty: false, mixedEol: pr.mixedEol, collapsed: new Set<string>(), collapsedSides: {},
         error: null, addingTo: null, lastFile: path, selectedId: null, selectedIds: [], editingId: null, saving: false,
         aiBusy: false, checkDraft: null, docVersion: get().docVersion + 1, streamText: null, streamAction: null, treeDraft: null,
         undoStack: [],
@@ -536,6 +541,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       const nid = relocateSelection(pr, nextPr, id)
       if (nid) nextCollapsed.add(nid)
     }
+    const nextCollapsedSides: Record<string, Set<CollapseSide>> = {}
+    for (const [id, sides] of Object.entries(get().collapsedSides)) {
+      const nid = relocateSelection(pr, nextPr, id)
+      if (nid) nextCollapsedSides[nid] = sides
+    }
     const nextAdding = addingTo
       ? (() => {
           const id = relocateSelection(pr, nextPr, addingTo.anchorId)
@@ -548,6 +558,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       selectedId: nextSelected,
       editingId: nextEditing,
       collapsed: nextCollapsed,
+      collapsedSides: nextCollapsedSides,
       addingTo: nextAdding,
       // 任何非本次 explain-up 结果的编辑都让 ↻ 失效（不挂到语义已变的行上）
       regenTarget: opts?.keepRegen ? get().regenTarget : null,
@@ -593,7 +604,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   toggleCollapse(id) {
     const collapsed = new Set(get().collapsed)
     collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id)
-    set({ collapsed })
+    // 全收/全展与单侧收起互斥：切换整体时清掉该结点的单侧状态
+    const collapsedSides = { ...get().collapsedSides }
+    delete collapsedSides[id]
+    set({ collapsed, collapsedSides })
+  },
+  toggleCollapseSide(id, side) {
+    const collapsedSides = { ...get().collapsedSides }
+    const cur = new Set(collapsedSides[id] ?? [])
+    cur.has(side) ? cur.delete(side) : cur.add(side)
+    if (cur.size === 0) delete collapsedSides[id]
+    else collapsedSides[id] = cur
+    // 单侧操作取消「全收」
+    const collapsed = new Set(get().collapsed)
+    collapsed.delete(id)
+    set({ collapsed, collapsedSides })
   },
   clearError() { set({ error: null }) },
   setSelectedId(selectedId) {

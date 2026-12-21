@@ -26,7 +26,7 @@ import ReasonPromptDialog from './ReasonPromptDialog'
 const MemoCard = memo(Card, (a, b) =>
   a.node === b.node &&
   a.label === b.label &&
-  a.collapsed === b.collapsed &&
+  a.collapsed === b.collapsed && a.collapsedSides === b.collapsedSides &&
   a.autoFit === b.autoFit &&
   a.descendantCount === b.descendantCount &&
   a.pos.x === b.pos.x && a.pos.y === b.pos.y &&
@@ -40,6 +40,9 @@ function Card({
   label,
   dir = 'TB',
   collapsed,
+  collapsedSides,
+  sideCounts,
+  onToggleSide,
   descendantCount,
   onToggle,
   onResize,
@@ -52,6 +55,9 @@ function Card({
   label?: string
   dir?: 'TB' | 'LR'
   collapsed: boolean
+  collapsedSides?: Set<'left' | 'right' | 'down'>
+  sideCounts?: { left: number; right: number; down: number }
+  onToggleSide?: (id: string, side: 'left' | 'right' | 'down') => void
   descendantCount: number
   onToggle: () => void
   onResize?: (size: { w: number; h: number }) => void
@@ -235,11 +241,27 @@ function Card({
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => { e.stopPropagation(); setMenuOpen(false); addBlankChild(node.id, 'left') }}
       >＋</button>
+      {!!sideCounts?.left && onToggleSide && (
+        <button
+          className={`side-fold side-fold-left${collapsedSides?.has('left') ? ' on' : ''}`}
+          title={collapsedSides?.has('left') ? `展开左侧 ${sideCounts.left} 个分支` : `收起左侧 ${sideCounts.left} 个分支`}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); onToggleSide(node.id, 'left') }}
+        >{collapsedSides?.has('left') ? `▸${sideCounts.left}` : '◂'}</button>
+      )}
       <button
         className="side-add side-add-right" aria-label="右侧新增分支" title={dir === 'TB' ? '右侧横向新增分支' : '下方横向新增分支（右侧）'}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => { e.stopPropagation(); setMenuOpen(false); addBlankChild(node.id, 'right') }}
       >＋</button>
+      {!!sideCounts?.right && onToggleSide && (
+        <button
+          className={`side-fold side-fold-right${collapsedSides?.has('right') ? ' on' : ''}`}
+          title={collapsedSides?.has('right') ? `展开右侧 ${sideCounts.right} 个分支` : `收起右侧 ${sideCounts.right} 个分支`}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); onToggleSide(node.id, 'right') }}
+        >{collapsedSides?.has('right') ? `◂${sideCounts.right}` : '▸'}</button>
+      )}
 
       <div className="card-text" style={{ textAlign }} onClick={(e) => {
           if (e.ctrlKey || e.metaKey || e.shiftKey) {
@@ -286,6 +308,14 @@ function Card({
         <button className="collapse-btn" onClick={onToggle} title={collapsed ? '展开' : '折叠'}>
           {collapsed ? `▸ ${descendantCount}张已折叠` : '▾'}
         </button>
+      )}
+      {/* 下方单收按钮：仅当同时有横向分支时才有意义（否则与全收 ▾ 等价，避免两个 ▾ 挤在一起） */}
+      {!collapsed && !!sideCounts?.down && !!sideCounts && (sideCounts.left > 0 || sideCounts.right > 0) && onToggleSide && (
+        <button
+          className={`collapse-btn side-fold-down${collapsedSides?.has('down') ? ' on' : ''}`}
+          onClick={() => onToggleSide(node.id, 'down')}
+          title={collapsedSides?.has('down') ? `展开下方 ${sideCounts.down} 个分支` : `收起下方 ${sideCounts.down} 个分支`}
+        >{collapsedSides?.has('down') ? `▾${sideCounts.down}` : '▾˅'}</button>
       )}
       {f.controllable && !editing && <div className="controllable-tag">✓ 可控环节</div>}
       {label && (

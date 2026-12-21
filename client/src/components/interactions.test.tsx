@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import Card from './Card'
+import Canvas from './Canvas'
 import { useAppStore } from '../store'
 import { parseMd } from '../lib/tree'
 import raw from '../lib/fixtures/sample.md?raw'
@@ -204,5 +205,52 @@ describe('左右侧 + 新增分支', () => {
     const created2 = s.pr!.blocks[0].nodes.find((n) => n.id === parent.children.at(-1))!
     expect(created2.flags.sideRight).toBe(true)
     expect(created2.flags.sideLeft).toBeFalsy()
+  })
+})
+
+describe('单侧收起', () => {
+  const mdSide = '```shell\n「根」\n├─ 左横 〔左侧〕\n│  └─ 左横的后代\n├─ 下方子\n└─ 右横 〔右侧〕\n```\n'
+  function setState() {
+    const pr = parseMd(mdSide)
+    useAppStore.setState({ pr, lines: pr.lines, filePath: 'side.md', hash: 'h', dirty: false, collapsed: new Set(), collapsedSides: {}, editingId: null })
+    return pr.blocks[0].roots[0]
+  }
+  it('点侧旁收起按钮：写入该结点的单侧收起状态', () => {
+    const root = setState()
+    render(<Card node={useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.id === root)!} pos={POS} collapsed={false}
+      sideCounts={{ left: 1, right: 1, down: 1 }} onToggleSide={useAppStore.getState().toggleCollapseSide}
+      descendantCount={3} onToggle={() => {}} />)
+    fireEvent.click(screen.getByTitle('收起右侧 1 个分支'))
+    expect(useAppStore.getState().collapsedSides[root]).toEqual(new Set(['right']))
+    fireEvent.click(screen.getByTitle('收起下方 1 个分支'))
+    expect(useAppStore.getState().collapsedSides[root]).toEqual(new Set(['right', 'down']))
+  })
+  it('收起态下按钮常显并显示计数', () => {
+    const root = setState()
+    const pr = useAppStore.getState().pr!
+    render(<Card node={pr.blocks[0].nodes.find((n) => n.id === root)!} pos={POS} collapsed={false} collapsedSides={new Set(['left'])}
+      sideCounts={{ left: 2, right: 1, down: 1 }} onToggleSide={useAppStore.getState().toggleCollapseSide}
+      descendantCount={4} onToggle={() => {}} />)
+    const btn = screen.getByTitle('展开左侧 2 个分支')
+    expect(btn.className).toContain('on')
+    expect(btn.textContent).toContain('2')
+  })
+  it('单侧操作会取消「全收」；全收会清掉单侧状态', () => {
+    const root = setState()
+    useAppStore.getState().toggleCollapse(root)
+    expect(useAppStore.getState().collapsed.has(root)).toBe(true)
+    useAppStore.getState().toggleCollapseSide(root, 'down')
+    expect(useAppStore.getState().collapsed.has(root)).toBe(false)
+    expect(useAppStore.getState().collapsedSides[root]).toEqual(new Set(['down']))
+    useAppStore.getState().toggleCollapse(root)
+    expect(useAppStore.getState().collapsedSides[root]).toBeUndefined()
+  })
+  it('Canvas：收起左侧后左横的后代不再渲染，其他分支仍在', () => {
+    const root = setState()
+    act(() => useAppStore.getState().toggleCollapseSide(root, 'left'))
+    render(<Canvas />)
+    expect(document.querySelector('.canvas-inner')!.textContent).not.toContain('左横的后代')
+    expect(document.querySelector('.canvas-inner')!.textContent).toContain('下方子')
+    expect(document.querySelector('.canvas-inner')!.textContent).toContain('右横')
   })
 })

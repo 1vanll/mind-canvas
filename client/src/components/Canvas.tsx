@@ -49,9 +49,9 @@ function parseSizes(raw: string | null): Record<string, { w: number; h: number }
 }
 
 export default function Canvas() {
-  const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, editingId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing, clearSelectedIds, addRoot, undo } = useAppStore(useShallow((s) => ({
-    pr: s.pr, filePath: s.filePath, dir: s.dir, align: s.align, collapsed: s.collapsed,
-    toggleCollapse: s.toggleCollapse, selectedId: s.selectedId, editingId: s.editingId, focusRequest: s.focusRequest,
+  const { pr, filePath, dir, align, collapsed, collapsedSides, toggleCollapse, toggleCollapseSide, selectedId, editingId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing, clearSelectedIds, addRoot, undo } = useAppStore(useShallow((s) => ({
+    pr: s.pr, filePath: s.filePath, dir: s.dir, align: s.align, collapsed: s.collapsed, collapsedSides: s.collapsedSides,
+    toggleCollapse: s.toggleCollapse, toggleCollapseSide: s.toggleCollapseSide, selectedId: s.selectedId, editingId: s.editingId, focusRequest: s.focusRequest,
     beginAdd: s.beginAdd, cancelAdd: s.cancelAdd, selectParent: s.selectParent,
     selectSibling: s.selectSibling, stopEditing: s.stopEditing, clearSelectedIds: s.clearSelectedIds,
     addRoot: s.addRoot, undo: s.undo,
@@ -151,7 +151,7 @@ export default function Canvas() {
   const blocksLayout = useMemo(() => {
     if (!pr) return []
     return pr.blocks.map((block) => {
-      // 可见结点：被折叠祖先的后代全部隐藏
+      // 可见结点：全收的结点隐藏整棵子树；单侧收起只隐藏该侧的子结点及其子树
       const hidden = new Set<string>()
       const hideSubtree = (id: string) => {
         const n = getNode(pr, id)
@@ -161,7 +161,15 @@ export default function Canvas() {
           hideSubtree(c)
         }
       }
-      for (const n of block.nodes) if (collapsed.has(n.id)) hideSubtree(n.id)
+      const sideOfChild = (c: string) => {
+        const k = getNode(pr, c)
+        return k?.flags.sideLeft ? 'left' : k?.flags.sideRight ? 'right' : 'down'
+      }
+      for (const n of block.nodes) {
+        if (collapsed.has(n.id)) { hideSubtree(n.id); continue }
+        const sides = collapsedSides[n.id]
+        if (sides) for (const c of n.children) if (sides.has(sideOfChild(c))) { hidden.add(c); hideSubtree(c) }
+      }
       const visible = block.nodes.filter((n) => !hidden.has(n.id))
 
       const rootText = block.nodes.find((n) => n.id === block.roots[0])?.text ?? ''
@@ -198,7 +206,7 @@ export default function Canvas() {
       const h = Math.max(...positions.map((p) => p.y + p.h), 100)
       return { block, visible, posMap, edges, positions, heading: heading?.text, w, h }
     })
-  }, [pr, dir, align, collapsed, cardSizes, autoSizes])
+  }, [pr, dir, align, collapsed, collapsedSides, cardSizes, autoSizes])
 
   // 空白画布新建根结点：新树块默认排在文末，用块偏移把它挪到右键的世界坐标
   useEffect(() => {
@@ -405,6 +413,13 @@ export default function Canvas() {
                   label={labels.get(n.id)}
                   dir={dir}
                   collapsed={collapsed.has(n.id)}
+                  collapsedSides={collapsedSides[n.id]}
+                  sideCounts={{
+                    left: n.children.filter((c) => getNode(pr, c)?.flags.sideLeft).length,
+                    right: n.children.filter((c) => getNode(pr, c)?.flags.sideRight).length,
+                    down: n.children.filter((c) => { const k = getNode(pr, c); return k && !k.flags.sideLeft && !k.flags.sideRight }).length,
+                  }}
+                  onToggleSide={toggleCollapseSide}
                   descendantCount={countDescendants(b.block.nodes, n.id)}
                   onToggle={() => toggleCollapse(n.id)}
                   autoFit={!cardSizes[sizeKey]}

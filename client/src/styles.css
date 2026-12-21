@@ -302,6 +302,21 @@ button.primary {
 .card .side-add-right { right: -27px; top: 50%; transform: translateY(-50%); }
 .card-lr .side-add-left { left: 50%; top: -27px; transform: translateX(-50%); }
 .card-lr .side-add-right { left: 50%; right: auto; top: auto; bottom: -27px; transform: translateX(-50%); }
+/* 单侧收起小按钮：紧邻对应侧的 ＋，hover 显示；收起态常显并带计数 */
+.card .side-fold {
+  position: absolute; width: 18px; height: 18px; padding: 0; border-radius: 50%;
+  background: var(--card); border: 1px solid rgba(255, 255, 255, 0.14); color: #8a93a6;
+  font-size: 10px; line-height: 1; display: none; align-items: center; justify-content: center;
+  cursor: pointer; z-index: 4; white-space: nowrap;
+}
+.card:hover .side-fold, .card .side-fold.on { display: flex; }
+.card .side-fold:hover { color: var(--amber); border-color: var(--amber); }
+.card .side-fold.on { color: var(--amber); border-color: rgba(255, 159, 28, .55); }
+.card .side-fold-left { left: -27px; top: calc(50% + 22px); }
+.card .side-fold-right { right: -27px; top: calc(50% + 22px); }
+.card-lr .side-fold-left { left: 50%; top: -27px; transform: translate(22px, 0); }
+.card-lr .side-fold-right { left: 50%; bottom: -27px; top: auto; transform: translate(22px, 0); }
+.collapse-btn.side-fold-down.on { color: var(--amber); }
 .tool-btn { padding: 0 6px; font-size: 11px; border-radius: 6px; }
 .tool-btn.toggle-ctrl { color: var(--emerald); border-color: rgba(46, 196, 113, 0.4); }
 .tool-btn.del { color: #e8909a; border-color: rgba(255, 120, 120, 0.4); }
