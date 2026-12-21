@@ -220,21 +220,37 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
   const sideKids = (id: string) => (children.get(id) ?? []).filter((k) => sideOf.has(k))
   const downKids = (id: string) => (children.get(id) ?? []).filter((k) => !sideOf.has(k))
 
-  // 「下方」子树在兄弟轴上的跨度（只算下方链；横向子的跨度独立处理）
-  const spanCache = new Map<string, number>()
+  // 子树横向占地（相对自身中心）：l=向左占多少，r=向右占多少。
+  // 必须含横向子结点的子树（它们和父同行、向左右伸展），否则兄弟子树分配空间时
+  // 不会给横向分支留位置，导致横向子/孙压到相邻分支的同一层卡片上（被遮挡）。
   const visiting = new Set<string>()
-  const span = (id: string): number => {
-    const cached = spanCache.get(id)
-    if (cached !== undefined) return cached
-    if (visiting.has(id)) return sib(size.get(id)!)
-    visiting.add(id)
+  const extCache = new Map<string, { l: number; r: number }>()
+  const ext = (id: string): { l: number; r: number } => {
+    const cached = extCache.get(id)
+    if (cached) return cached
     const own = sib(size.get(id)!)
-    const kids = downKids(id)
-    const kidsSpan = kids.length ? kids.reduce((sum, c) => sum + span(c), 0) + GAP_SIB * (kids.length - 1) : 0
-    const s = Math.max(own, kidsSpan)
-    spanCache.set(id, s)
+    if (visiting.has(id)) return { l: own / 2, r: own / 2 }
+    visiting.add(id)
+    let l = own / 2
+    let r = own / 2
+    const dk = downKids(id)
+    if (dk.length) {
+      const kidsSpan = dk.reduce((sum, c) => sum + span(c), 0) + GAP_SIB * (dk.length - 1)
+      l = Math.max(l, kidsSpan / 2)
+      r = Math.max(r, kidsSpan / 2)
+    }
+    for (const k of sideKids(id)) {
+      const ks = span(k)
+      if (sideOf.get(k) === 'right') r = Math.max(r, own / 2 + GAP_SIB + ks)
+      else l = Math.max(l, own / 2 + GAP_SIB + ks)
+    }
     visiting.delete(id)
-    return s
+    extCache.set(id, { l, r })
+    return { l, r }
+  }
+  const span = (id: string): number => {
+    const e = ext(id)
+    return e.l + e.r
   }
   // 横向子结点沿 rank 轴堆叠所需的高度（它自己 + 下方子树的最大深度）
   const depthCache = new Map<string, number>()
@@ -289,15 +305,15 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
     const dk = downKids(id)
     const kidsSpan = dk.length ? dk.reduce((sum, c) => sum + span(c), 0) + GAP_SIB * (dk.length - 1) : 0
     let cursor = center - kidsSpan / 2
-    for (const k of dk) { layout(k, cursor + span(k) / 2); cursor += span(k) + GAP_SIB }
+    for (const k of dk) { layout(k, cursor + ext(k).l); cursor += span(k) + GAP_SIB }
     // 横向子：左组从父左缘向负方向、右组从父右缘向正方向；各自沿 rank 轴堆叠
     for (const side of ['left', 'right'] as const) {
       const group = sideKids(id).filter((k) => sideOf.get(k) === side)
       let stackCursor = 0 // rank 轴堆叠游标（相对父卡 rank 起点）
       for (const k of group) {
-        const kw = span(k) // 横向子作为子树根的兄弟轴跨度
+        const ke = ext(k)
         const kh = (depthOf(k) + 1) * (rank(size.get(k)!) + GAP_RANK) // 粗略高度：自己 + 下方各层
-        const kCenter = side === 'right' ? center + own / 2 + GAP_SIB + kw / 2 : center - own / 2 - GAP_SIB - kw / 2
+        const kCenter = side === 'right' ? center + own / 2 + GAP_SIB + ke.l : center - own / 2 - GAP_SIB - ke.r
         rankAdj.set(k, stackCursor)
         layoutSub(k, kCenter, stackCursor)
         stackCursor += kh
@@ -314,15 +330,15 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
     const dk = downKids(id)
     const kidsSpan = dk.length ? dk.reduce((sum, c) => sum + span(c), 0) + GAP_SIB * (dk.length - 1) : 0
     let cursor = center - kidsSpan / 2
-    for (const k of dk) { layoutSub(k, cursor + span(k) / 2, rOff); cursor += span(k) + GAP_SIB }
+    for (const k of dk) { layoutSub(k, cursor + ext(k).l, rOff); cursor += span(k) + GAP_SIB }
     // 横向子自己也可能有横向孙
     for (const side of ['left', 'right'] as const) {
       const group = sideKids(id).filter((k) => sideOf.get(k) === side)
       let stackCursor = 0
       for (const k of group) {
-        const kw = span(k)
+        const ke = ext(k)
         const kh = (depthOf(k) + 1) * (rank(size.get(k)!) + GAP_RANK)
-        const kCenter = side === 'right' ? center + own / 2 + GAP_SIB + kw / 2 : center - own / 2 - GAP_SIB - kw / 2
+        const kCenter = side === 'right' ? center + own / 2 + GAP_SIB + ke.l : center - own / 2 - GAP_SIB - ke.r
         layoutSub(k, kCenter, stackCursor)
         stackCursor += kh
       }
@@ -330,7 +346,7 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
   }
 
   let cursor = 0
-  for (const rt of roots) { layout(rt, cursor + span(rt) / 2); cursor += span(rt) + GAP_SIB }
+  for (const rt of roots) { layout(rt, cursor + ext(rt).l); cursor += span(rt) + GAP_SIB }
 
   // 归一到正象限
   const minSib = Math.min(...items.map((i) => sibStart.get(i.id) ?? 0))

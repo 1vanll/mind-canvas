@@ -194,6 +194,25 @@ describe('Mind map 布局（存在横向子结点时启用）', () => {
     const pos = layoutGraph(['root', 'left'].map(S), [{ from: 'root', to: 'left', side: 'left' as const }], 'TB')
     expect(pos.every((p) => p.x >= 0 && p.y >= 0)).toBe(true)
   })
+
+  it('横向子树占地计入兄弟排布：右横孙不会压到相邻分支的同一层卡片上', () => {
+    // 复现 真实文件：a 有右横子 s，s 又有右横子 s2；b 是 a 的同层兄弟分支。
+    // 修复前 span 只算「下方」子树，兄弟排布不给横向分支留空间 → s2 压在 b 上。
+    const items = ['root', 'a', 'a1', 'a2', 's', 's2', 'b', 'b1'].map((id) => ({ id, w: 280, h: 80 }))
+    const edges = [
+      { from: 'root', to: 'a' }, { from: 'root', to: 'b' },
+      { from: 'a', to: 'a1' }, { from: 'a', to: 'a2' },
+      { from: 'a', to: 's', side: 'right' as const },
+      { from: 's', to: 's2', side: 'right' as const },
+      { from: 'b', to: 'b1' },
+    ]
+    const pos = layoutGraph(items, edges, 'TB')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    const overlap = (p: typeof pos[0], q: typeof pos[0]) =>
+      Math.min(p.x + p.w, q.x + q.w) > Math.max(p.x, q.x) && Math.min(p.y + p.h, q.y + q.h) > Math.max(p.y, q.y)
+    for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) expect(overlap(pos[i], pos[j])).toBe(false)
+    expect(by.b.x).toBeGreaterThanOrEqual(by.s2.x + by.s2.w) // b 让出 s2 的横向占地
+  })
 })
 
 describe('estimateSize 忽略横向标记', () => {
