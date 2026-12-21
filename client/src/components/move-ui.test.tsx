@@ -89,7 +89,7 @@ describe('右键调整位置', () => {
     expect(pr2.blocks[0].nodes.find((n) => n.text.includes('1）没有意识到的事'))!.parent).toBe(moved.id)
   })
 
-  it('移动到…：跨层任意目标 + 「右边」成其后兄弟', () => {
+  it('移动到…：跨层任意目标 + 「目标右边」成其后兄弟', () => {
     const node = nodeOf('1）没有意识到的事')
     render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
 
@@ -97,7 +97,7 @@ describe('右键调整位置', () => {
     fireEvent.click(screen.getByText('↕ 调整位置…'))
     fireEvent.click(screen.getByText('移动到…'))
     fireEvent.click(screen.getByText('「有明确的判断」做不做')) // 跨层：另一条分支的 L2 结点
-    fireEvent.click(screen.getByText('右边'))
+    fireEvent.click(screen.getByText('目标右边'))
     fireEvent.click(screen.getByText('移动', { selector: '.primary' }))
 
     const pr2 = useAppStore.getState().pr!
@@ -106,6 +106,44 @@ describe('右键调整位置', () => {
     expect(moved.parent).toBe(target.parent) // 升到目标的层级
     const siblings = pr2.blocks[0].nodes.find((n) => n.id === moved.parent)!.children
     expect(siblings[siblings.indexOf(moved.id) - 1]).toBe(target.id) // 目标紧邻其左
+  })
+
+  it('移动到…：「右侧展开」挂到目标右侧（横向子结点，写 〔右侧〕）', () => {
+    const node = nodeOf('1）没有意识到的事')
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+
+    fireEvent.contextMenu(document.querySelector(`[data-node-id="${node.id}"]`)!, { clientX: 80, clientY: 80 })
+    fireEvent.click(screen.getByText('↕ 调整位置…'))
+    fireEvent.click(screen.getByText('移动到…'))
+    fireEvent.click(screen.getByText('「有明确的判断」做不做'))
+    fireEvent.click(screen.getByText('右侧展开'))
+    fireEvent.click(screen.getByText('移动', { selector: '.primary' }))
+
+    const pr2 = useAppStore.getState().pr!
+    const moved = pr2.blocks[0].nodes.find((n) => n.text.includes('1）没有意识到的事'))!
+    const target = pr2.blocks[0].nodes.find((n) => n.text.includes('「有明确的判断」'))!
+    expect(moved.parent).toBe(target.id)
+    expect(target.children[target.children.length - 1]).toBe(moved.id)
+    expect(moved.flags.sideRight).toBe(true)
+    expect(useAppStore.getState().lines.some((l) => l.includes('〔右侧〕'))).toBe(true)
+  })
+
+  it('移动到…：「左侧展开」挂到目标左侧（写 〔左侧〕）', () => {
+    const node = nodeOf('1）没有意识到的事')
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+
+    fireEvent.contextMenu(document.querySelector(`[data-node-id="${node.id}"]`)!, { clientX: 80, clientY: 80 })
+    fireEvent.click(screen.getByText('↕ 调整位置…'))
+    fireEvent.click(screen.getByText('移动到…'))
+    fireEvent.click(screen.getByText('「有明确的判断」做不做'))
+    fireEvent.click(screen.getByText('左侧展开'))
+    fireEvent.click(screen.getByText('移动', { selector: '.primary' }))
+
+    const pr2 = useAppStore.getState().pr!
+    const moved = pr2.blocks[0].nodes.find((n) => n.text.includes('1）没有意识到的事'))!
+    const target = pr2.blocks[0].nodes.find((n) => n.text.includes('「有明确的判断」'))!
+    expect(moved.parent).toBe(target.id)
+    expect(moved.flags.sideLeft).toBe(true)
   })
 
   it('移动到…：候选排除自己与自己的子树', () => {

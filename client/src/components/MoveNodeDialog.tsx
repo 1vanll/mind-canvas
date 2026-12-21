@@ -1,5 +1,5 @@
-// 调整结点位置：同层排序 / 移到上一层 / 移动到任意结点（左/右/下） / 增加一层（吸收原兄弟）
-// 目标结点显示编号（L0、L1-a…）；前两种可选左右，「移动到…」可选左/右/作为子结点。
+// 调整结点位置：同层排序 / 移到上一层 / 移动到任意结点（左侧展开/右侧展开/下方/同级前/同级后） / 增加一层（吸收原兄弟）
+// 目标结点显示编号（L0、L1-a…）；同层/上一层可选左右（同级前后），「移动到…」可选横向展开、子结点或同级前后。
 import { useState } from 'react'
 import { useAppStore } from '../store'
 import { getNode, type TreeNode } from '../lib/tree'
@@ -57,20 +57,33 @@ export default function MoveNodeDialog({ nodeId, anchor, onClose }: { nodeId: st
         <div className="move-hint">
           {mode === 'same' && '选择同层的某个结点，移到它左边或右边。'}
           {mode === 'up' && '选择上一层的结点，移到它左边或右边；或作为新的根追加到末尾。'}
-          {mode === 'any' && '选择任意结点（自己的子树除外），移到它左边、右边，或作为它的子结点。'}
+          {mode === 'any' && '选择任意结点（自己的子树除外）：横向展开到它的左侧/右侧（与它同行），作为它的下方子结点，或放到它的同级前面/后面。'}
           {mode === 'absorb' && `「${node.text.replace(/^❓\s*/, '').slice(0, 18)}」留在父结点下，把 ${same.length} 个原兄弟收为它的子结点（原有子结点保留在前）。`}
         </div>
 
         {mode !== 'absorb' && (
           <>
-            <div className="side-toggle">
-              <span>挂在目标</span>
-              <button className={placement === 'left' ? 'on' : ''} onClick={() => setPlacement('left')}>左边</button>
-              <button className={placement === 'right' ? 'on' : ''} onClick={() => setPlacement('right')}>右边</button>
-              {mode === 'any' && (
-                <button className={placement === 'child' ? 'on' : ''} onClick={() => setPlacement('child')}>下面</button>
-              )}
-            </div>
+            {mode === 'any' ? (
+              <>
+                <div className="side-toggle">
+                  <span>挂在目标</span>
+                  <button className={placement === 'side-left' ? 'on' : ''} onClick={() => setPlacement('side-left')}>左侧展开</button>
+                  <button className={placement === 'side-right' ? 'on' : ''} onClick={() => setPlacement('side-right')}>右侧展开</button>
+                  <button className={placement === 'child' ? 'on' : ''} onClick={() => setPlacement('child')}>下面</button>
+                </div>
+                <div className="side-toggle">
+                  <span>或放同级</span>
+                  <button className={placement === 'left' ? 'on' : ''} onClick={() => setPlacement('left')}>目标左边</button>
+                  <button className={placement === 'right' ? 'on' : ''} onClick={() => setPlacement('right')}>目标右边</button>
+                </div>
+              </>
+            ) : (
+              <div className="side-toggle">
+                <span>挂在目标</span>
+                <button className={placement === 'left' ? 'on' : ''} onClick={() => setPlacement('left')}>左边</button>
+                <button className={placement === 'right' ? 'on' : ''} onClick={() => setPlacement('right')}>右边</button>
+              </div>
+            )}
 
             <div className="move-list">
               {mode === 'up' && (

@@ -227,6 +227,92 @@ describe('moveNode 挂到结点下', () => {
   })
 })
 
+describe('moveNode 横向展开（side-left / side-right）', () => {
+  it('挂到目标右侧：成为目标最后一个子结点并写 〔右侧〕，子树随迁', () => {
+    const pr = parseMd(raw)
+    const node = byText(pr, '2）意识到，没有认识到要做的事')
+    const target = byText(pr, '「方案 B」')
+    const lines = moveNode(pr.lines, pr, node.id, target.id, 'side-right')
+    const pr2 = apply(pr, lines)
+
+    const moved = byText(pr2, '2）意识到')
+    const target2 = byText(pr2, '「方案 B」')
+    expect(moved.parent).toBe(target2.id)
+    expect(moved.depth).toBe(target2.depth + 1)
+    expect(target2.children[target2.children.length - 1]).toBe(moved.id)
+    expect(moved.flags.sideRight).toBe(true)
+    expect(moved.flags.sideLeft).toBeFalsy()
+    // 子树跟着走
+    expect(byText(pr2, '检查清单').parent).toBe(moved.id)
+  })
+
+  it('挂到目标左侧：写 〔左侧〕', () => {
+    const pr = parseMd(raw)
+    const node = byText(pr, '「方案 A」')
+    const target = byText(pr, '「方案 B」')
+    const lines = moveNode(pr.lines, pr, node.id, target.id, 'side-left')
+    const pr2 = apply(pr, lines)
+
+    const moved = byText(pr2, '「方案 A」')
+    expect(moved.parent).toBe(byText(pr2, '「方案 B」').id)
+    expect(moved.flags.sideLeft).toBe(true)
+    expect(moved.flags.sideRight).toBeFalsy()
+  })
+
+  it('已有 〔左侧〕 的结点移到右侧：改写成 〔右侧〕（不残留旧标记）', () => {
+    const md = '```shell\n「根」\n├─ A\n├─ B 〔左侧〕\n└─ C\n```\n'
+    const pr = parseMd(md)
+    const b = byText(pr, 'B')
+    const a = byText(pr, 'A')
+    const lines = moveNode(pr.lines, pr, b.id, a.id, 'side-right')
+    const pr2 = apply(pr, lines)
+
+    const moved = byText(pr2, 'B')
+    expect(moved.parent).toBe(a.id)
+    expect(moved.flags.sideRight).toBe(true)
+    expect(moved.flags.sideLeft).toBeFalsy()
+    expect(lines.some((l) => l.includes('〔左侧〕'))).toBe(false)
+  })
+
+  it('移到下方子结点 / 同级位置时清除旧横向侧标记', () => {
+    const md = '```shell\n「根」\n├─ A\n└─ B 〔右侧〕\n```\n'
+    const pr = parseMd(md)
+    const b = byText(pr, 'B')
+    const a = byText(pr, 'A')
+    const lines = moveNode(pr.lines, pr, b.id, a.id, 'child')
+    const pr2 = apply(pr, lines)
+    const moved = byText(pr2, 'B')
+    expect(moved.flags.sideLeft).toBeFalsy()
+    expect(moved.flags.sideRight).toBeFalsy()
+    expect(lines.some((l) => l.includes('〔右侧〕'))).toBe(false)
+  })
+
+  it('侧标记写在分叉色标记之前（保持既有行尾标记顺序）', () => {
+    const md = '```shell\n「根」\n├─ A\n└─ B 〔分叉蓝〕\n```\n'
+    const pr = parseMd(md)
+    const b = byText(pr, 'B')
+    const a = byText(pr, 'A')
+    const lines = moveNode(pr.lines, pr, b.id, a.id, 'side-right')
+    const pr2 = apply(pr, lines)
+    const moved = byText(pr2, 'B')
+    expect(moved.flags.sideRight).toBe(true)
+    expect(moved.flags.forkColor).toBe('blue')
+    expect(lines.some((l) => l.trimEnd().endsWith('B 〔右侧〕 〔分叉蓝〕'))).toBe(true)
+  })
+
+  it('紧邻前一个兄弟也能挂到它的横向侧（不被「无操作」短路）', () => {
+    const md = '```shell\n「根」\n├─ A\n└─ B\n```\n'
+    const pr = parseMd(md)
+    const a = byText(pr, 'A')
+    const b = byText(pr, 'B')
+    const lines = moveNode(pr.lines, pr, b.id, a.id, 'side-right')
+    const pr2 = apply(pr, lines)
+    const moved = byText(pr2, 'B')
+    expect(moved.parent).toBe(a.id)
+    expect(moved.flags.sideRight).toBe(true)
+  })
+})
+
 describe('moveNode 边界', () => {
   it('不能移进自己的子树', () => {
     const pr = parseMd(raw)

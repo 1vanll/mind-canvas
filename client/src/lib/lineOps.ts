@@ -8,7 +8,8 @@ import { FORK_COLOR_MARKER_RE, FORK_COLOR_MARKERS, type ForkColor } from './fork
 export const FORK_LABELS = ['等价转换', '分类讨论', '剪枝', '展开', '进一步'] as const
 export type ForkType = typeof FORK_LABELS[number]
 export type MoveSide = 'left' | 'right'
-export type MovePlacement = MoveSide | 'child'
+// side-left / side-right：作为目标的横向子结点（同行挂在目标左/右侧，写 〔左侧〕/〔右侧〕）
+export type MovePlacement = MoveSide | 'child' | 'side-left' | 'side-right'
 export type MergeMode = MoveSide | 'child'
 
 const UNIT_PIPE = '│  ' // 有弟妹的层级单位
@@ -279,6 +280,17 @@ export function setCardAlign(lines: string[], pr: ParseResult, nodeId: string, a
   else if (align === 'right') line = line.replace(/\s*$/, '') + ' 〔右对齐〕'
   out[node.lineIndex] = line
   return out
+}
+
+/** 行尾侧标记（〔左侧〕/〔右侧〕）：替换或清除，保留其它标记；分叉色标记保持在侧标记之后 */
+function withSideMarker(line: string, side: MoveSide | null): string {
+  let next = line.replace(/\s*〔(?:左侧|右侧)〕/g, '')
+  if (!side) return next
+  const marker = side === 'left' ? ' 〔左侧〕' : ' 〔右侧〕'
+  const fork = /\s*〔分叉[红橙绿蓝紫]〕/.exec(next)
+  if (fork) next = next.slice(0, fork.index) + marker + next.slice(fork.index)
+  else next = next.replace(/\s*$/, '') + marker
+  return next
 }
 
 /** 切换子结点的展开侧：下方(无标记) → 左侧 → 右侧 → 下方；默认无标记 */
@@ -601,7 +613,9 @@ export function isDescendantOf(pr: ParseResult, ancestorId: string, id: string):
 
 /**
  * 移动结点：targetId 为空 → 作为根追加到块末；
- * 否则挂到 target 左边/右边，或（placement='child'）成为 target 的最后一个子结点。
+ * placement='left'/'right' → 挂到 target 左边的同级前 / 右边的同级后；
+ * placement='child' → 成为 target 的最后一个下方子结点；
+ * placement='side-left'/'side-right' → 成为 target 的横向子结点（同行贴在左/右侧，写 〔左侧〕/〔右侧〕）。
  * 上一层/同层/下一层只是 target 的选择范围，最终都由 target 的层级决定新深度。
  */
 export function moveNode(
@@ -627,6 +641,10 @@ export function moveNodeWithInfo(
   if (target && (target.id === node.id || isDescendant(pr, node.id, target.id))) {
     throw new Error('不能移动到自身或自己的子树内')
   }
+  const sidePlacement: MoveSide | null =
+    placement === 'side-left' ? 'left' : placement === 'side-right' ? 'right' : null
+  // child / side-* 都是「成为目标的最后一个子结点」，区别只在是否写横向侧标记
+  const isChildLike = placement === 'child' || sidePlacement !== null
 
   const block = pr.blocks[node.blockIndex]
   const start = node.edgeLabelLine ?? node.lineIndex
@@ -635,14 +653,14 @@ export function moveNodeWithInfo(
   let insertAt: number
   let isRoot: boolean
   if (target) {
-    if (placement === 'child') {
+    if (isChildLike) {
       insertAt = insertPoint(pr, target)
     } else if (placement === 'left') {
       insertAt = target.edgeLabelLine ?? target.lineIndex
     } else {
       insertAt = Math.max(...subtreeLineIndexes(pr, target)) + 1
     }
-    isRoot = placement === 'child' ? false : target.depth < 0
+    isRoot = isChildLike ? false : target.depth < 0
   } else {
     insertAt = block.endLine
     isRoot = true
@@ -656,9 +674,9 @@ export function moveNodeWithInfo(
   const siblingIndex = sourceParent ? sourceParent.children.indexOf(node.id) : -1
   const prevSibling = siblingIndex > 0 ? nodeOf(pr, sourceParent!.children[siblingIndex - 1]) : undefined
   // 仅「移到紧邻前一个兄弟的右边」是无操作；目标的深层末子也可能算出行号相同，
-  // 但那是合法移动（成为该末子父结点下的兄弟）。
+  // 但那是合法移动（成为该末子父结点下的兄弟）。side-* 即使是紧邻前兄弟也要改写标记。
   if (
-    placement !== 'child' &&
+    (placement === 'left' || placement === 'right') &&
     insertAt === start &&
     !!target &&
     prevSibling?.id === target.id &&
@@ -669,8 +687,8 @@ export function moveNodeWithInfo(
 
   const removed = end - start + 1
   const removesLastChild = !!sourceParent && !!prevSibling && siblingIndex === sourceParent.children.length - 1
-  // child 模式挂回原父结点时，原父结点下又变回「有末子」，不需要重排分支缩进
-  const reinsertsUnderOldParent = placement === 'child' && !!target && target.id === node.parent
+  // child / side 模式挂回原父结点时，原父结点下又变回「有末子」，不需要重排分支缩进
+  const reinsertsUnderOldParent = isChildLike && !!target && target.id === node.parent
   const targetIsLast = target
     ? !target.parent || nodeOf(pr, target.parent).children.slice(-1)[0] === target.id
     : false
@@ -690,7 +708,7 @@ export function moveNodeWithInfo(
     : undefined
 
   // 插入新末子后，目标原来的末子/目标自身不再是末子：它们的后代缩进要补回“│”
-  if (placement === 'child' && targetAfter && targetAfter.children.length > 0) {
+  if (isChildLike && targetAfter && targetAfter.children.length > 0) {
     const oldLast = nodeOf(afterPr, targetAfter.children[targetAfter.children.length - 1])
     out = setBranchLastUnit(out, afterPr, oldLast.id, false)
   } else if (placement === 'right' && targetIsLast && targetAfter) {
@@ -701,13 +719,18 @@ export function moveNodeWithInfo(
   const targetParentAfter = tgt?.parent ? getNode(afterPr, tgt.parent) : undefined
   const prefix = isRoot
     ? ''
-    : placement === 'child'
+    : isChildLike
       ? tgt ? childPrefix(afterPr, tgt) : ''
       : targetParentAfter ? childPrefix(afterPr, targetParentAfter) : ''
-  const newNodeLast = isRoot ? false : placement === 'child' ? true : placement === 'right' ? targetIsLast : false
+  const newNodeLast = isRoot ? false : isChildLike ? true : placement === 'right' ? targetIsLast : false
 
   // 原样搬运子树行（注释/空行/裸 │/NBSP 续行都不丢），只重排结构缩进
   const { rendered, hasLabel } = reindentSpan(lines, pr, node, start, end, prefix, isRoot, newNodeLast)
+  // 横向侧标记：side-* 写入/改写成 〔左侧〕/〔右侧〕；其它去向清除旧标记（不再挂在某父的横向侧）
+  const mainOffset = node.lineIndex - start
+  if (mainOffset >= 0 && mainOffset < rendered.length) {
+    rendered[mainOffset] = withSideMarker(rendered[mainOffset], sidePlacement)
+  }
   out.splice(insertAt, 0, ...rendered)
   return {
     lines: normalizeGlyphs(out, pr.eol),
