@@ -5,7 +5,8 @@ import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
 import { WORKSPACE_DIR } from './lib/workspace'
-import { insertBetween, updateNodeText, insertCandidates, type NodeSide, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblingsWithInfo, splitNodeToNewBlock, mergeNodeToBlockWithInfo, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, toggleNodeSide, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
+import { insertBetween, updateNodeText, insertCandidates, type NodeSide, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblingsWithInfo, splitNodeToNewBlock, mergeNodeToBlockWithInfo, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, toggleNodeSide, setForkColor as setForkColorOp, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
+import type { ForkColor } from './lib/forkColors'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -182,6 +183,7 @@ interface AppState {
   setColor(nodeId: string, color: CardColor): void
   setNodeAlign(nodeId: string, align: CardAlign): void
   toggleNodeSide(nodeId: string): void
+  setForkColor(nodeId: string, color: ForkColor | null): void
   setRelationLabel(nodeId: string, label: string | null): void
   rejectCheck(): void
   startArchive(nodeId: string): Promise<boolean>
@@ -218,6 +220,7 @@ export function nodeTextKey(text: string): string {
     .replace(/\s*〔右对齐〕/g, '')
     .replace(/\s*〔左侧〕/g, '')
     .replace(/\s*〔右侧〕/g, '')
+    .replace(/\s*〔分叉[红橙绿蓝紫]〕/g, '')
     .trim()
 }
 
@@ -1246,6 +1249,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   toggleNodeSide(nodeId) {
     get().applyLines((l, p) => toggleNodeSide(l, p, nodeId), { autosave: true })
+  },
+
+  setForkColor(nodeId, color) {
+    get().applyLines((l, p) => setForkColorOp(l, p, nodeId, color), { autosave: true })
   },
 
   setRelationLabel(nodeId, label) {

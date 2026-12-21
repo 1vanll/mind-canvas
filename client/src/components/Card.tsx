@@ -173,6 +173,7 @@ function Card({
     .replace(/\s*〔右对齐〕/g, '')
     .replace(/\s*〔左侧〕/g, '')
     .replace(/\s*〔右侧〕/g, '')
+    .replace(/\s*〔分叉[红橙绿蓝紫]〕/g, '')
     .trim())
   const textAlign: 'left' | 'center' | 'right' = f.alignCenter ? 'center' : f.alignRight ? 'right' : 'left'
   const rect = cardRef.current?.getBoundingClientRect()
@@ -537,6 +538,7 @@ function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
     .replace(/\s*〔右对齐〕/g, '')
     .replace(/\s*〔左侧〕/g, '')
     .replace(/\s*〔右侧〕/g, '')
+    .replace(/\s*〔分叉[红橙绿蓝紫]〕/g, '')
     .replace(/\s+$/, ''))
   const cont = node.contLines.map((i) =>
     unprotectContentLine((lines[i]?.replace(/^[ \t│　]+/, '') ?? '').replace(/\s+$/, '')),

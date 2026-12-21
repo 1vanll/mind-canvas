@@ -195,3 +195,35 @@ describe('卡片编辑交互', () => {
     })
   })
 })
+
+describe('双击箭头设置分叉线颜色', () => {
+  it('选「蓝」保存：源结点（父）写 〔分叉蓝〕 标记，子结点自身分叉默认', async () => {
+    render(<Canvas />)
+    const child = useAppStore.getState().pr!.blocks[0].nodes.find((x) => x.text.startsWith('卡片内容'))!
+    fireEvent.doubleClick(document.querySelector(`.edge-hit[data-edge-to="${child.id}"]`)!, { clientX: 100, clientY: 100 })
+    fireEvent.click(screen.getByRole('button', { name: '蓝' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => {
+      const s = useAppStore.getState()
+      const root = s.pr!.blocks[0].nodes.find((x) => x.text.startsWith('「根」'))!
+      expect(root.flags.forkColor).toBe('blue')
+      expect(s.lines.some((l) => l.includes('〔分叉蓝〕'))).toBe(true)
+    })
+  })
+
+  it('设为「默认」保存：清除分叉颜色标记', async () => {
+    const pr = parseMd('```shell\n「根」 〔分叉红〕\n└─ 卡片内容\n```\n')
+    useAppStore.setState({ pr, lines: pr.lines, view: 'canvas', dir: 'TB', align: 'leaf', collapsed: new Set<string>() })
+    render(<Canvas />)
+    const child = useAppStore.getState().pr!.blocks[0].nodes.find((x) => x.text.startsWith('卡片内容'))!
+    fireEvent.doubleClick(document.querySelector(`.edge-hit[data-edge-to="${child.id}"]`)!, { clientX: 100, clientY: 100 })
+    fireEvent.click(screen.getByRole('button', { name: '默认' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => {
+      const s = useAppStore.getState()
+      const root = s.pr!.blocks[0].nodes.find((x) => x.text.startsWith('「根」'))!
+      expect(root.flags.forkColor).toBeFalsy()
+      expect(s.lines.some((l) => l.includes('〔分叉'))).toBe(false)
+    })
+  })
+})

@@ -9,7 +9,7 @@
 import dagre from '@dagrejs/dagre'
 
 export interface SizeItem { id: string; w: number; h: number }
-export interface GraphEdge { from: string; to: string; side?: 'left' | 'right' }
+export interface GraphEdge { from: string; to: string; side?: 'left' | 'right'; label?: string }
 export interface PositionedNode { id: string; x: number; y: number; w: number; h: number }
 export type AlignMode = 'leaf' | 'level' | 'center'
 
@@ -216,9 +216,21 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
   const { ids, children, roots } = buildTree(items, edges)
   const { sib, rank, toPos } = axes(dir)
   const sideOf = new Map<string, 'left' | 'right'>()
-  for (const e of edges) if (e.side && ids.has(e.to)) sideOf.set(e.to, e.side)
+  const sideLabel = new Map<string, string>()
+  for (const e of edges) if (e.side && ids.has(e.to)) {
+    sideOf.set(e.to, e.side)
+    if (dir === 'TB' && e.label) sideLabel.set(e.to, e.label)
+  }
   const sideKids = (id: string) => (children.get(id) ?? []).filter((k) => sideOf.has(k))
   const downKids = (id: string) => (children.get(id) ?? []).filter((k) => !sideOf.has(k))
+  // 横向分叉间距：TB 时线条上方的文字要能放下（至少按文字宽度留足，线条随文字变长）
+  const sideGap = (kid: string): number => {
+    const t = sideLabel.get(kid)
+    if (!t) return GAP_SIB
+    let w = 0
+    for (const ch of t) w += ch.charCodeAt(0) > 255 ? 12 : 7
+    return Math.max(GAP_SIB, Math.ceil(w) + 24)
+  }
 
   // 子树横向占地（相对自身中心）：l=向左占多少，r=向右占多少。
   // 必须含横向子结点的子树（它们和父同行、向左右伸展），否则兄弟子树分配空间时
@@ -241,8 +253,9 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
     }
     for (const k of sideKids(id)) {
       const ks = span(k)
-      if (sideOf.get(k) === 'right') r = Math.max(r, own / 2 + GAP_SIB + ks)
-      else l = Math.max(l, own / 2 + GAP_SIB + ks)
+      const g = sideGap(k)
+      if (sideOf.get(k) === 'right') r = Math.max(r, own / 2 + g + ks)
+      else l = Math.max(l, own / 2 + g + ks)
     }
     visiting.delete(id)
     extCache.set(id, { l, r })
@@ -313,7 +326,8 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
       for (const k of group) {
         const ke = ext(k)
         const kh = (depthOf(k) + 1) * (rank(size.get(k)!) + GAP_RANK) // 粗略高度：自己 + 下方各层
-        const kCenter = side === 'right' ? center + own / 2 + GAP_SIB + ke.l : center - own / 2 - GAP_SIB - ke.r
+        const g = sideGap(k)
+        const kCenter = side === 'right' ? center + own / 2 + g + ke.l : center - own / 2 - g - ke.r
         rankAdj.set(k, stackCursor)
         layoutSub(k, kCenter, stackCursor)
         stackCursor += kh
@@ -338,7 +352,8 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
       for (const k of group) {
         const ke = ext(k)
         const kh = (depthOf(k) + 1) * (rank(size.get(k)!) + GAP_RANK)
-        const kCenter = side === 'right' ? center + own / 2 + GAP_SIB + ke.l : center - own / 2 - GAP_SIB - ke.r
+        const g = sideGap(k)
+        const kCenter = side === 'right' ? center + own / 2 + g + ke.l : center - own / 2 - g - ke.r
         layoutSub(k, kCenter, stackCursor)
         stackCursor += kh
       }

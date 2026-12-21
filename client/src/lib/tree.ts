@@ -5,6 +5,8 @@
 //   裸 │ 行与空行跳过；块内 # 行=注释；非续行开头的裸文本行=新根（多根森林）。
 // 行内标记：行首 ❓=pending；行尾 ✓可控=controllable；含 ✦=aiOrigin；含 ↩=backref；行首 ⚠=warn。
 
+import { FORK_COLOR_MARKERS, type ForkColor } from './forkColors'
+
 export type Eol = '\n' | '\r\n'
 
 export interface TreeNodeFlags {
@@ -20,6 +22,7 @@ export interface TreeNodeFlags {
   alignRight?: boolean
   sideLeft?: boolean
   sideRight?: boolean
+  forkColor?: ForkColor // 该结点到其子结点的出边颜色（〔分叉蓝〕等），子结点的分叉不受影响
 }
 
 export interface TreeNode {
@@ -77,6 +80,9 @@ function parseFlags(text: string): TreeNodeFlags {
   if (text.includes('〔右对齐〕')) flags.alignRight = true
   if (text.includes('〔左侧〕')) flags.sideLeft = true
   if (text.includes('〔右侧〕')) flags.sideRight = true
+  for (const [c, marker] of Object.entries(FORK_COLOR_MARKERS) as [ForkColor, string][]) {
+    if (text.includes(marker)) flags.forkColor = c
+  }
   return flags
 }
 

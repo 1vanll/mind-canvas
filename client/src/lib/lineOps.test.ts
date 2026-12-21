@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { parseMd, serializeMd, type ParseResult, type TreeNode } from './tree'
 import {
   insertChild, updateNodeText, updateNodeContent, deleteSubtree, insertCandidates, toggleNodeSide,
-  adoptCandidate, rejectCandidate, toggleControllable, subtreeMarkdown, insertBetween,
+  adoptCandidate, rejectCandidate, toggleControllable, subtreeMarkdown, insertBetween, setForkColor,
 } from './lineOps'
 
 const raw = readFileSync(new URL('./fixtures/sample.md', import.meta.url), 'utf8')
@@ -284,5 +284,33 @@ describe('insertChild side=right', () => {
     const pr = parseMd('```shell\n「根」\n└─ 已有\n```\n')
     const out = insertChild(pr.lines, pr, pr.blocks[0].roots[0], '右横子', undefined, 'right')
     expect(out.some((l) => l.includes('└─ 右横子 〔右侧〕'))).toBe(true)
+  })
+})
+
+describe('setForkColor 分叉线颜色', () => {
+  it('追加 〔分叉蓝〕 标记；再设为 null 清除；改色替换', () => {
+    const md = '```shell\n「根」\n└─ 子\n```\n'
+    const pr = parseMd(md)
+    const root = pr.blocks[0].roots[0]
+
+    const blue = setForkColor(pr.lines, pr, root, 'blue')
+    expect(blue.some((l) => l.includes('「根」 〔分叉蓝〕'))).toBe(true)
+    const p2 = apply(pr, blue)
+    expect(p2.blocks[0].nodes.find((n) => n.id === p2.blocks[0].roots[0])!.flags.forkColor).toBe('blue')
+
+    const red = setForkColor(pr.lines, pr, root, 'red')
+    expect(red.some((l) => l.includes('〔分叉红〕'))).toBe(true)
+    expect(red.some((l) => l.includes('〔分叉蓝〕'))).toBe(false)
+
+    const cleared = setForkColor(pr.lines, pr, root, null)
+    expect(cleared.some((l) => l.includes('〔分叉'))).toBe(false)
+  })
+
+  it('编辑卡片正文保留 〔分叉蓝〕 标记', () => {
+    const md = '```shell\n「根」 〔分叉蓝〕\n└─ 子\n```\n'
+    const pr = parseMd(md)
+    const root = pr.blocks[0].nodes[0]
+    const out = updateNodeText(pr.lines, pr, root.id, '新根')
+    expect(apply(pr, out).blocks[0].nodes[0].flags.forkColor).toBe('blue')
   })
 })

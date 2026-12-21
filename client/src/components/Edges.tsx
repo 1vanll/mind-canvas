@@ -1,5 +1,6 @@
 // 连线层：SVG 贝塞尔 + 边徽章（edgeLabel → 分叉类型标注）
 import type { PositionedNode } from '../lib/layout'
+import { FORK_COLOR_HEX, FORK_COLOR_ORDER, type ForkColor } from '../lib/forkColors'
 
 // 关系标签统一使用橘黄色（分类讨论色），整体调淡、调暗
 const LABEL_COLOR = '#c28f4a'
@@ -10,6 +11,7 @@ export interface EdgeSpec {
   label?: string
   dashed?: boolean // 候选（❓）路径用虚线
   side?: 'left' | 'right' // 横向子结点（〔左侧〕/〔右侧〕标记）：连线从父卡侧缘出入
+  color?: ForkColor // 该父结点下分叉线颜色（〔分叉蓝〕等），无则默认色
 }
 
 export default function Edges({
@@ -35,22 +37,26 @@ export default function Edges({
 }) {
   // 端点：默认底→顶（TB）/ 右→左（LR）；仅 side='left'（〔左侧〕标记）的边用侧缘出入。
   // 绝不按「子中心在父左侧」猜——任何分支布局里左边那个子都满足，会把普通边画成侧弧。
+  // 两个区间的中点（无交集时用 fallback）
+  const overlapMid = (lo1: number, hi1: number, lo2: number, hi2: number, fallback: number) => {
+    const lo = Math.max(lo1, lo2), hi = Math.min(hi1, hi2)
+    return hi > lo ? (lo + hi) / 2 : fallback
+  }
   const anchors = (a: PositionedNode, b: PositionedNode, side?: 'left' | 'right') => {
     if (dir === 'TB') {
-      if (side === 'left') {
-        return { x1: a.x, y1: a.y + a.h / 2, x2: b.x + b.w, y2: b.y + b.h / 2, c1: (a.x + b.x + b.w) / 2, vertical: false }
-      }
-      if (side === 'right') {
-        return { x1: a.x + a.w, y1: a.y + a.h / 2, x2: b.x, y2: b.y + b.h / 2, c1: (a.x + a.w + b.x) / 2, vertical: false }
+      if (side === 'left' || side === 'right') {
+        // 横向分叉线保持水平：两端取同一个 y（父子卡片竖直范围的重叠中点）
+        const y = overlapMid(a.y, a.y + a.h, b.y, b.y + b.h, b.y + b.h / 2)
+        if (side === 'left') return { x1: a.x, y1: y, x2: b.x + b.w, y2: y, c1: (a.x + b.x + b.w) / 2, vertical: false }
+        return { x1: a.x + a.w, y1: y, x2: b.x, y2: y, c1: (a.x + a.w + b.x) / 2, vertical: false }
       }
       const x1 = a.x + a.w / 2, y1 = a.y + a.h, x2 = b.x + b.w / 2, y2 = b.y
       return { x1, y1, x2, y2, c1: (y1 + y2) / 2, vertical: true }
     }
-    if (side === 'left') { // LR：左横=父上方
-      return { x1: a.x + a.w / 2, y1: a.y, x2: b.x + b.w / 2, y2: b.y + b.h, c1: (a.y + b.y + b.h) / 2, vertical: true }
-    }
-    if (side === 'right') { // LR：右横=父下方
-      return { x1: a.x + a.w / 2, y1: a.y + a.h, x2: b.x + b.w / 2, y2: b.y, c1: (a.y + a.h + b.y) / 2, vertical: true }
+    if (side === 'left' || side === 'right') { // LR：左横=父上方、右横=父下方，保持竖直
+      const x = overlapMid(a.x, a.x + a.w, b.x, b.x + b.w, b.x + b.w / 2)
+      if (side === 'left') return { x1: x, y1: a.y, x2: x, y2: b.y + b.h, c1: (a.y + b.y + b.h) / 2, vertical: true }
+      return { x1: x, y1: a.y + a.h, x2: x, y2: b.y, c1: (a.y + a.h + b.y) / 2, vertical: true }
     }
     const y1 = a.y + a.h / 2, x1 = a.x + a.w, y2 = b.y + b.h / 2, x2 = b.x
     return { x1, y1, x2, y2, c1: (x1 + x2) / 2, vertical: false }
@@ -91,6 +97,11 @@ export default function Edges({
         <marker id={markerId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M0,0 L10,5 L0,10 z" fill="#5a6274" />
         </marker>
+        {FORK_COLOR_ORDER.map((c) => (
+          <marker key={c} id={`${markerId}-${c}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill={FORK_COLOR_HEX[c]} />
+          </marker>
+        ))}
       </defs>
       {edges.map((e) => {
         const a = positions[e.from]
@@ -100,15 +111,17 @@ export default function Edges({
         const singleSide = isSide && sideCounts.get(`${e.from}|${e.side}`) === 1
         const k = anchors(a, b, isSide ? e.side : undefined)
         const d = pathOf(a, b, isSide ? e.side : undefined, singleSide)
+        const strokeColor = e.color ? FORK_COLOR_HEX[e.color] : e.dashed ? '#9b59b6' : '#5a6274'
+        const markerEnd = e.color && !e.dashed ? `url(#${markerId}-${e.color})` : `url(#${markerId})`
         return (
           <g key={`${e.from}->${e.to}`}>
             <path
               d={d}
               fill="none"
-              stroke={e.dashed ? '#9b59b6' : '#5a6274'}
+              stroke={strokeColor}
               strokeWidth={e.dashed ? 1.8 : 1.6}
               strokeDasharray={e.dashed ? '6 5' : undefined}
-              markerEnd={`url(#${markerId})`}
+              markerEnd={markerEnd}
               style={e.dashed ? { filter: 'drop-shadow(0 0 4px rgba(155,89,182,.6))' } : undefined}
             />
             {/* 透明加粗命中区：双击箭头编辑分叉标签（无标签也能加） */}
@@ -144,7 +157,25 @@ export default function Edges({
                 <text textAnchor="middle" dominantBaseline="middle" fontSize="11" fill="#7aa2f7">^</text>
               </g>
             )}
-            {e.label && (
+            {e.label && isSide && dir === 'TB' ? (
+              /* 水平侧分叉：文字放在线条上方（线条长度在布局里按文字宽度自动留足） */
+              <text
+                x={pointAt(k, 0.5, singleSide).x}
+                y={k.y1 - 6}
+                textAnchor="middle"
+                fontSize="10.5"
+                fill={LABEL_COLOR}
+                className="edge-label-text"
+                data-edge-to={e.to}
+                style={{ pointerEvents: 'auto', cursor: 'pointer' }}
+                onDoubleClick={(ev) => {
+                  ev.stopPropagation()
+                  onEditLabel?.(e.to, { x: ev.clientX, y: ev.clientY })
+                }}
+              >
+                {e.label}
+              </text>
+            ) : e.label ? (
               <g
                 transform={`translate(${pointAt(k, 0.5, singleSide).x},${pointAt(k, 0.5, singleSide).y})`}
                 className="edge-label-badge"
@@ -161,7 +192,7 @@ export default function Edges({
                   {e.label}
                 </text>
               </g>
-            )}
+            ) : null}
           </g>
         )
       })}

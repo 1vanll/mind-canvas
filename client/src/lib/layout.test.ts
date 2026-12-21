@@ -215,6 +215,29 @@ describe('Mind map 布局（存在横向子结点时启用）', () => {
   })
 })
 
+describe('横向分叉线文字 → 间距随文字自适应', () => {
+  const S = (id: string) => ({ id, w: 280, h: 80 })
+  it('TB：右横边带 label 时间距按文字宽度留足（大于默认 GAP）', () => {
+    const items = ['root', 'side'].map(S)
+    const gapOf = (label?: string) => {
+      const edges = [{ from: 'root', to: 'side', side: 'right' as const, label }]
+      const by = Object.fromEntries(layoutGraph(items, edges, 'TB').map((p) => [p.id, p]))
+      return by.side.x - (by.root.x + by.root.w)
+    }
+    const base = gapOf()
+    const long = gapOf('一段非常非常长的分叉说明文字')
+    expect(long).toBeGreaterThan(base)
+  })
+
+  it('TB：无 label 时保持默认间距（零回归）', () => {
+    const items = ['root', 'side'].map(S)
+    const by = Object.fromEntries(
+      layoutGraph(items, [{ from: 'root', to: 'side', side: 'right' as const }], 'TB').map((p) => [p.id, p]),
+    )
+    expect(by.side.x - (by.root.x + by.root.w)).toBe(48)
+  })
+})
+
 describe('estimateSize 忽略横向标记', () => {
   it('只带 〔左侧〕 的空白子卡仍是空白卡尺寸（108 高）', () => {
     expect(estimateSize({ text: '\u00A0 〔左侧〕', contLines: [] })).toEqual({ w: 280, h: 108 })

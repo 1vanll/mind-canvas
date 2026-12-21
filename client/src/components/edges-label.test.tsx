@@ -104,12 +104,12 @@ describe('Edges 端点锚定：仅 side=left 走侧缘，普通边一律 底→�
     expect(firstPath(container)).toBe('M540,80 C540,140 140,140 140,200')
   })
 
-  it('side=left（〔左侧〕标记）单分支：从父左缘直线连到子右缘', () => {
+  it('side=left（〔左侧〕标记）单分支：保持水平，从父左缘直线连到子右缘', () => {
     const { container } = render(
       <Edges positions={pos} edges={[{ from: 'root', to: 'leftKid', side: 'left', labelFrom: 'root' }]} dir="TB" />,
     )
-    // 起点 (400,40) 父左缘中点 → 终点 (280,240) 子右缘中点：单分支直线
-    expect(firstPath(container)).toBe('M400,40 L280,240')
+    // 无竖直重叠时退回子卡中线 y=240：两端同一 y，连线水平
+    expect(firstPath(container)).toBe('M400,240 L280,240')
   })
 
   it('LR 默认：子在父上方仍是 右→左 水平边', () => {
@@ -158,5 +158,42 @@ describe('Edges 右侧横边（side=right）', () => {
     const ds = [...container.querySelectorAll('path.edge-hit')].map((p) => p.getAttribute('d')!)
     expect(ds).toHaveLength(2)
     for (const d of ds) expect(d).toContain(' C')
+  })
+})
+
+describe('Edges 横向分叉线：保持水平 + 颜色 + 文字在线上方', () => {
+  const pos = {
+    root: { id: 'root', x: 400, y: 100, w: 280, h: 252 }, // 高卡
+    kid: { id: 'kid', x: 728, y: 100, w: 280, h: 108 },   // 矮卡，与父同行
+  }
+  it('父子高度不同：连线两端 y 相同（保持水平）', () => {
+    const { container } = render(
+      <Edges positions={pos} edges={[{ from: 'root', to: 'kid', side: 'right', labelFrom: 'root' }]} dir="TB" />,
+    )
+    const d = container.querySelector('path.edge-hit')!.getAttribute('d')!
+    const m = /^M([\d.]+),([\d.]+) L([\d.]+),([\d.]+)$/.exec(d)!
+    expect(m).toBeTruthy()
+    expect(m[2]).toBe(m[4]) // y1 === y2
+  })
+
+  it('带 color 的边：描边用对应颜色，箭头 marker 也换色', () => {
+    const { container } = render(
+      <Edges positions={pos} edges={[{ from: 'root', to: 'kid', side: 'right', color: 'blue', labelFrom: 'root' }]} dir="TB" />,
+    )
+    const p = container.querySelector('g > path')!
+    expect(p.getAttribute('stroke')).toBe('#3498db')
+    expect(p.getAttribute('marker-end')).toBe('url(#arr-blue)')
+  })
+
+  it('横向边有 label：文字渲染在线条上方（edge-label-text），不占线中徽章', () => {
+    const { container } = render(
+      <Edges positions={pos} edges={[{ from: 'root', to: 'kid', side: 'right', label: '分类讨论', labelFrom: 'root' }]} dir="TB" />,
+    )
+    const txt = container.querySelector('text.edge-label-text')!
+    expect(txt.textContent).toBe('分类讨论')
+    const d = container.querySelector('path.edge-hit')!.getAttribute('d')!
+    const y = Number(/^M[\d.]+,([\d.]+)/.exec(d)![1])
+    expect(Number(txt.getAttribute('y'))).toBeLessThan(y) // 在线上方
+    expect(container.querySelector('.edge-label-badge')).toBeNull()
   })
 })

@@ -178,3 +178,16 @@ describe('〔右侧〕标记', () => {
     expect(serializeMd(p)).toBe(md)
   })
 })
+
+describe('〔分叉色〕标记', () => {
+  it('〔分叉蓝〕/〔分叉紫〕/〔分叉红〕 解析为 flags.forkColor；round-trip 字节一致', () => {
+    const md = '```shell\n「根」\n├─ 蓝 〔分叉蓝〕\n├─ 紫 〔分叉紫〕\n└─ 红 〔分叉红〕\n```\n'
+    const p = parseMd(md)
+    const by = (t: string) => p.blocks[0].nodes.find((n) => n.text.startsWith(t))!
+    expect(by('蓝').flags.forkColor).toBe('blue')
+    expect(by('紫').flags.forkColor).toBe('purple')
+    expect(by('红').flags.forkColor).toBe('red')
+    expect(by('蓝').flags.sideLeft).toBeFalsy()
+    expect(serializeMd(p)).toBe(md)
+  })
+})

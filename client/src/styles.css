@@ -215,6 +215,13 @@ button.primary {
 .edge-label-options button.on {
   border-color: rgba(46, 196, 113, 0.6); background: rgba(46, 196, 113, 0.12); color: var(--emerald);
 }
+.edge-label-input {
+  width: 100%; background: rgba(0, 0, 0, 0.3); color: var(--txt);
+  border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; padding: 8px 10px; margin-top: 10px;
+  font: inherit; line-height: 1.5; outline: none;
+}
+.edge-color-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 16px; }
+.edge-color-options button.on { border-color: var(--amber); background: rgba(255, 159, 28, 0.12); }
 .reason-prompt {
   width: 100%; min-height: 110px; background: rgba(0, 0, 0, 0.3); color: var(--txt);
   border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; padding: 9px 11px;

@@ -193,6 +193,7 @@ export default function Canvas() {
             from: n.id, to: c,
             label: child?.edgeLabel, dashed: child?.flags.pending,
             side: child?.flags.sideLeft ? 'left' : child?.flags.sideRight ? 'right' : undefined,
+            color: n.flags.forkColor,
             labelFrom: n.id,
           })
         }

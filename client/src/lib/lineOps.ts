@@ -3,6 +3,7 @@
 
 import type { ParseResult, TreeNode } from './tree'
 import { getNode, parseMd } from './tree'
+import { FORK_COLOR_MARKER_RE, FORK_COLOR_MARKERS, type ForkColor } from './forkColors'
 
 export const FORK_LABELS = ['等价转换', '分类讨论', '剪枝', '展开', '进一步'] as const
 export type ForkType = typeof FORK_LABELS[number]
@@ -292,6 +293,16 @@ export function toggleNodeSide(lines: string[], pr: ParseResult, nodeId: string)
   return out
 }
 
+/** 设置该结点「分叉线颜色」（作用于 该结点 → 其子结点 的所有出边；子结点自己的分叉不受影响）；null=默认色 */
+export function setForkColor(lines: string[], pr: ParseResult, nodeId: string, color: ForkColor | null): string[] {
+  const node = nodeOf(pr, nodeId)
+  const out = lines.slice()
+  let line = out[node.lineIndex].replace(FORK_COLOR_MARKER_RE, '')
+  if (color) line = line.replace(/\s*$/, '') + ' ' + FORK_COLOR_MARKERS[color]
+  out[node.lineIndex] = line
+  return out
+}
+
 /** 设置/删除卡片的入边标签（卡片上方那条 ↓ 行）；label=null 表示删除 */
 export function setEdgeLabel(lines: string[], pr: ParseResult, nodeId: string, label: string | null): string[] {
   const node = nodeOf(pr, nodeId)
@@ -335,11 +346,12 @@ export function updateNodeContent(
   const keepAlign = alignMode === 'center' ? ' 〔居中〕' : alignMode === 'right' ? ' 〔右对齐〕' : ''
   // 横向展开侧标记随编辑保留（否则编辑一次卡片就悄悄跳回下方）
   const keepSide = node.flags.sideLeft ? ' 〔左侧〕' : node.flags.sideRight ? ' 〔右侧〕' : ''
+  const keepFork = node.flags.forkColor ? ' ' + FORK_COLOR_MARKERS[node.flags.forkColor] : ''
   const old = out[node.lineIndex]
   const m = /^([ \t│　]*[├└][─—━]+)(\s?)(.*)$/.exec(old)
   out[node.lineIndex] = m
-    ? `${m[1]} ${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}`
-    : `${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}`
+    ? `${m[1]} ${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}${keepFork}`
+    : `${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}${keepFork}`
 
   // 删掉旧续行（从后往前），再在主行后插入新续行
   for (const i of [...node.contLines].sort((a, b) => b - a)) out.splice(i, 1)
@@ -372,10 +384,11 @@ export function updateNodeText(lines: string[], pr: ParseResult, nodeId: string,
   const keepTodo = node.flags.todo ? ' ★待续' : ''
   const keepPending = node.flags.pending ? '❓ ' : ''
   const keepSide = node.flags.sideLeft ? ' 〔左侧〕' : node.flags.sideRight ? ' 〔右侧〕' : ''
+  const keepFork = node.flags.forkColor ? ' ' + FORK_COLOR_MARKERS[node.flags.forkColor] : ''
   const m = /^([\s│　]*[├└][─—━]+)(\s?)(.*)$/.exec(old)
   out[node.lineIndex] = m
-    ? `${m[1]} ${keepPending}${text}${keepAi}${keepCtrl}${keepTodo}${keepSide}`
-    : `${keepPending}${text}${keepAi}${keepCtrl}${keepTodo}${keepSide}` // 根行无树符
+    ? `${m[1]} ${keepPending}${text}${keepAi}${keepCtrl}${keepTodo}${keepSide}${keepFork}`
+    : `${keepPending}${text}${keepAi}${keepCtrl}${keepTodo}${keepSide}${keepFork}` // 根行无树符
   return out
 }
 
