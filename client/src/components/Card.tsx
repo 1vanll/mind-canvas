@@ -217,7 +217,7 @@ function Card({
         <button className={`tool-btn color-blue${f.blue ? ' active' : ''}`} title="蓝色边框" onClick={() => setColor(node.id, f.blue ? 'none' : 'blue')}>🔵</button>
         <button className="tool-btn todo" title="标记/取消 待续" onClick={() => toggleTodoNode(node.id)}>★</button>
         <button className="tool-btn toggle-ctrl" title="标记/取消 可控环节" onClick={() => applyLines((l, pr) => toggleControllable(l, pr, node.id), { autosave: true })}>✓</button>
-        {node.children.length > 0 && (
+        {node.children.length > 0 && node.parent !== null && (
           <button className={`tool-btn side-btn${f.sideLeft ? ' active' : ''}`} title={f.sideLeft ? '子结点在左侧（点击切回右侧）' : '子结点展开到左侧'} onClick={() => toggleNodeSide(node.id)}>◀</button>
         )}
         <button className="tool-btn del" title="删除整棵子树" onClick={() => { anchorBesideCard(420); setConfirmDel(true) }}>✕</button>
