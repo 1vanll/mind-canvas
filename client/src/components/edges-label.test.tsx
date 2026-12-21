@@ -104,12 +104,12 @@ describe('Edges 端点锚定：仅 side=left 走侧缘，普通边一律 底→�
     expect(firstPath(container)).toBe('M540,80 C540,140 140,140 140,200')
   })
 
-  it('side=left（〔左侧〕标记）：从父左缘水平出入，控制点在 X 轴', () => {
+  it('side=left（〔左侧〕标记）单分支：从父左缘直线连到子右缘', () => {
     const { container } = render(
       <Edges positions={pos} edges={[{ from: 'root', to: 'leftKid', side: 'left', labelFrom: 'root' }]} dir="TB" />,
     )
-    // 起点 (400,40) 父左缘中点 → 终点 (280,240) 子右缘中点；c1=(400+280)/2=340 在 X
-    expect(firstPath(container)).toBe('M400,40 C340,40 340,240 280,240')
+    // 起点 (400,40) 父左缘中点 → 终点 (280,240) 子右缘中点：单分支直线
+    expect(firstPath(container)).toBe('M400,40 L280,240')
   })
 
   it('LR 默认：子在父上方仍是 右→左 水平边', () => {
@@ -134,12 +134,29 @@ describe('Edges 右侧横边（side=right）', () => {
   const pos = {
     root: { id: 'root', x: 400, y: 100, w: 280, h: 80 },
     rightKid: { id: 'rightKid', x: 728, y: 100, w: 280, h: 80 }, // 与父同行，紧贴右缘
+    rightKid2: { id: 'rightKid2', x: 728, y: 220, w: 280, h: 80 },
   }
-  it('TB：从父右缘中点水平进入子左缘中点', () => {
+  it('TB：单分支从父右缘中点直线进入子左缘中点', () => {
     const { container } = render(
       <Edges positions={pos} edges={[{ from: 'root', to: 'rightKid', side: 'right', labelFrom: 'root' }]} dir="TB" />,
     )
-    // 起点 (680,140) 父右缘 → 终点 (728,140) 子左缘；c1=(680+728)/2=704
-    expect(container.querySelector('path.edge-hit')!.getAttribute('d')).toBe('M680,140 C704,140 704,140 728,140')
+    // 起点 (680,140) 父右缘 → 终点 (728,140) 子左缘：单分支直线
+    expect(container.querySelector('path.edge-hit')!.getAttribute('d')).toBe('M680,140 L728,140')
+  })
+
+  it('同侧多个横向子：仍用曲线（贝塞尔）', () => {
+    const { container } = render(
+      <Edges
+        positions={pos}
+        edges={[
+          { from: 'root', to: 'rightKid', side: 'right', labelFrom: 'root' },
+          { from: 'root', to: 'rightKid2', side: 'right', labelFrom: 'root' },
+        ]}
+        dir="TB"
+      />,
+    )
+    const ds = [...container.querySelectorAll('path.edge-hit')].map((p) => p.getAttribute('d')!)
+    expect(ds).toHaveLength(2)
+    for (const d of ds) expect(d).toContain(' C')
   })
 })

@@ -55,11 +55,17 @@ export default function Edges({
     const y1 = a.y + a.h / 2, x1 = a.x + a.w, y2 = b.y + b.h / 2, x2 = b.x
     return { x1, y1, x2, y2, c1: (x1 + x2) / 2, vertical: false }
   }
-  const pathOf = (a: PositionedNode, b: PositionedNode, side?: 'left' | 'right') => {
+  const pathOf = (a: PositionedNode, b: PositionedNode, side?: 'left' | 'right', straight = false) => {
     const k = anchors(a, b, side)
+    if (straight) return `M${k.x1},${k.y1} L${k.x2},${k.y2}`
     return k.vertical
       ? `M${k.x1},${k.y1} C${k.x1},${k.c1} ${k.x2},${k.c1} ${k.x2},${k.y2}`
       : `M${k.x1},${k.y1} C${k.c1},${k.y1} ${k.c1},${k.y2} ${k.x2},${k.y2}`
+  }
+  // 沿边取点：直线按线性插值，曲线用三次贝塞尔
+  const pointAt = (k: ReturnType<typeof anchors>, t: number, straight = false) => {
+    if (straight) return { x: k.x1 + (k.x2 - k.x1) * t, y: k.y1 + (k.y2 - k.y1) * t }
+    return bezierAt(k, t)
   }
   // 贝塞尔在 t 处的点：与 pathOf 同一组控制点——垂直边 (x1,c1)/(x2,c1)，水平边 (c1,y1)/(c1,y2)
   const bezierAt = (k: ReturnType<typeof anchors>, t: number) => {
@@ -69,6 +75,14 @@ export default function Edges({
     const x = mt * mt * mt * k.x1 + 3 * mt * mt * t * p1x + 3 * mt * t * t * p2x + t * t * t * k.x2
     const y = mt * mt * mt * k.y1 + 3 * mt * mt * t * p1y + 3 * mt * t * t * p2y + t * t * t * k.y2
     return { x, y }
+  }
+
+  // 每个父结点每侧的横向子结点数：该侧只有一个分支时连线用直线（不需要弯）
+  const sideCounts = new Map<string, number>()
+  for (const e of edges) {
+    if (!e.side) continue
+    const key = `${e.from}|${e.side}`
+    sideCounts.set(key, (sideCounts.get(key) ?? 0) + 1)
   }
 
   return (
@@ -82,13 +96,14 @@ export default function Edges({
         const a = positions[e.from]
         const b = positions[e.to]
         if (!a || !b) return null
-        const isLeft = e.side === 'left'
         const isSide = e.side === 'left' || e.side === 'right'
+        const singleSide = isSide && sideCounts.get(`${e.from}|${e.side}`) === 1
         const k = anchors(a, b, isSide ? e.side : undefined)
+        const d = pathOf(a, b, isSide ? e.side : undefined, singleSide)
         return (
           <g key={`${e.from}->${e.to}`}>
             <path
-              d={pathOf(a, b, isSide ? e.side : undefined)}
+              d={d}
               fill="none"
               stroke={e.dashed ? '#9b59b6' : '#5a6274'}
               strokeWidth={e.dashed ? 1.8 : 1.6}
@@ -98,7 +113,7 @@ export default function Edges({
             />
             {/* 透明加粗命中区：双击箭头编辑分叉标签（无标签也能加） */}
             <path
-              d={pathOf(a, b, isSide ? e.side : undefined)}
+              d={d}
               fill="none"
               stroke="transparent"
               strokeWidth={16}
@@ -113,7 +128,7 @@ export default function Edges({
             {onUpFork && e.from === upForkFrom && (
               <g
                 /* 沿边 35% 处（靠父卡）：边中点常被 ↓ 标签徽标整块盖住 */
-                transform={`translate(${bezierAt(k, 0.35).x},${bezierAt(k, 0.35).y})`}
+                transform={`translate(${pointAt(k, 0.35, singleSide).x},${pointAt(k, 0.35, singleSide).y})`}
                 onMouseEnter={() => onUpForkHover?.()}
                 className="edge-upfork-badge"
                 data-edge-from={e.from}
@@ -131,7 +146,7 @@ export default function Edges({
             )}
             {e.label && (
               <g
-                transform={`translate(${bezierAt(k, 0.5).x},${bezierAt(k, 0.5).y})`}
+                transform={`translate(${pointAt(k, 0.5, singleSide).x},${pointAt(k, 0.5, singleSide).y})`}
                 className="edge-label-badge"
                 data-edge-to={e.to}
                 style={{ pointerEvents: 'auto', cursor: 'pointer' }}
