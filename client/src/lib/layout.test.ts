@@ -209,6 +209,24 @@ describe('Mind map 布局（存在横向子结点时启用）', () => {
     expect(by.c.x).toBeGreaterThan(by.b.x + by.b.w)
   })
 
+  it('TB：同侧多个横向分叉纵向堆叠，下方子树被推到整列之下（不压住下方子结点）', () => {
+    const items = ['root', 'a', 'down', 'r1', 'r2'].map(S)
+    const edges = [
+      { from: 'root', to: 'a' },
+      { from: 'a', to: 'down' },
+      { from: 'a', to: 'r1', side: 'right' as const },
+      { from: 'a', to: 'r2', side: 'right' as const },
+    ]
+    const pos = layoutGraph(items, edges, 'TB')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    expect(by.r1.x).toBe(by.r2.x) // 同一列
+    expect(by.r2.y).toBeGreaterThanOrEqual(by.r1.y + by.r1.h) // 纵向堆叠不重叠
+    expect(by.down.y).toBeGreaterThanOrEqual(by.r2.y + by.r2.h) // 下方子树在整列之下
+    const overlap = (p: typeof pos[0], q: typeof pos[0]) =>
+      Math.min(p.x + p.w, q.x + q.w) > Math.max(p.x, q.x) && Math.min(p.y + p.h, q.y + q.h) > Math.max(p.y, q.y)
+    for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) expect(overlap(pos[i], pos[j])).toBe(false)
+  })
+
   it('横向子树占地计入兄弟排布：右横孙不会压到相邻分支的同一层卡片上', () => {
     // 复现 真实文件：a 有右横子 s，s 又有右横子 s2；b 是 a 的同层兄弟分支。
     // 修复前 span 只算「下方」子树，兄弟排布不给横向分支留空间 → s2 压在 b 上。

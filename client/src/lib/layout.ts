@@ -301,15 +301,9 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
   let r0 = 0
   for (const rt of roots) { assign(rt, r0); r0 += depthOf(rt) + 1 }
 
-  // 每层 rank 起点：前一层最高卡片 + 间距
+  // 每层 rank 起点（放在第二遍布局之后算：同层横向子沿 rank 轴堆叠的高度也要计入层高，
+  // 否则堆积的横向子会压到下一层的下方子树卡片上）
   const depths = [...new Set(rankOf.values())].sort((a, b) => a - b)
-  const rankStart = new Map<number, number>()
-  let rankPos = 0
-  for (const d of depths) {
-    rankStart.set(d, rankPos)
-    const maxExtent = Math.max(...items.filter((i) => rankOf.get(i.id) === d).map((i) => rank(i)))
-    rankPos += maxExtent + GAP_RANK
-  }
 
   // 第二遍：兄弟轴坐标。父卡居中于「下方」子树跨度；横向子紧贴父卡两侧、沿 rank 轴堆叠
   const sibStart = new Map<string, number>()
@@ -335,7 +329,7 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
       let stackCursor = 0 // rank 轴堆叠游标（相对父卡 rank 起点）
       for (const k of group) {
         const ke = ext(k)
-        const kh = (depthOf(k) + 1) * (rank(size.get(k)!) + GAP_RANK) // 粗略高度：自己 + 下方各层
+        const kh = rank(size.get(k)!) + GAP_RANK // 堆叠步进：自身高度 + 层间距
         const g = sideGap(k)
         const kCenter = side === 'right' ? center + own / 2 + g + ke.l : center - own / 2 - g - ke.r
         rankAdj.set(k, stackCursor)
@@ -365,7 +359,7 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
       let stackCursor = 0
       for (const k of group) {
         const ke = ext(k)
-        const kh = (depthOf(k) + 1) * (rank(size.get(k)!) + GAP_RANK)
+        const kh = rank(size.get(k)!) + GAP_RANK
         const g = sideGap(k)
         const kCenter = side === 'right' ? center + own / 2 + g + ke.l : center - own / 2 - g - ke.r
         layoutSub(k, kCenter, rOff + stackCursor)
@@ -376,6 +370,19 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
 
   let cursor = 0
   for (const rt of roots) { layout(rt, cursor + ext(rt).l); cursor += span(rt) + GAP_SIB }
+
+  // 每层 rank 起点：前一层最底边（含横向子堆叠偏移）+ 间距
+  const rankStart = new Map<number, number>()
+  let rankPos = 0
+  for (const d of depths) {
+    rankStart.set(d, rankPos)
+    const maxExtent = Math.max(
+      ...items
+        .filter((i) => rankOf.get(i.id) === d)
+        .map((i) => (rankAdj.get(i.id) ?? 0) + rank(i)),
+    )
+    rankPos += maxExtent + GAP_RANK
+  }
 
   // 归一到正象限
   const minSib = Math.min(...items.map((i) => sibStart.get(i.id) ?? 0))
