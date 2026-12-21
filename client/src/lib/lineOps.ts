@@ -206,9 +206,12 @@ export function insertSiblingWithInfo(lines: string[], pr: ParseResult, nodeId: 
   const out = lines.slice()
   let glyph = ''
   let prefix = ''
+  let sideMark = ''
   if (node.parent) {
     const parent = nodeOf(pr, node.parent)
     prefix = childPrefix(pr, parent)
+    // 横向子结点（〔左侧〕/〔右侧〕）的兄弟继承同一侧：同一父结点下的多个横向分叉保持同列纵向排布
+    sideMark = node.flags.sideLeft ? ' 〔左侧〕' : node.flags.sideRight ? ' 〔右侧〕' : ''
     if (isLastChild(pr, node)) {
       glyph = '└─ '
       out[node.lineIndex] = out[node.lineIndex].replace('└', '├')
@@ -222,7 +225,7 @@ export function insertSiblingWithInfo(lines: string[], pr: ParseResult, nodeId: 
   const cont = parts.slice(1).map((l) => `${prefix}   ${protectContinuationLine(l)}`)
   const newLines = [
     ...(fork ? [`${prefix}↓ ${fork}`] : []),
-    `${prefix}${glyph}${main}`,
+    `${prefix}${glyph}${main}${sideMark}`,
     ...cont,
   ]
   out.splice(at, 0, ...newLines)

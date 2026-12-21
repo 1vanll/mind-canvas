@@ -359,7 +359,7 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
       let cursor = center - kidsSpan / 2
       for (const k of dk) { layoutSub(k, cursor + ext(k).l, rOff); cursor += span(k) + GAP_SIB }
     }
-    // 横向子自己也可能有横向孙
+    // 横向子自己也可能有横向孙：沿 rank 轴堆叠偏移要叠加父级的 rOff，否则会掉回第一行
     for (const side of ['left', 'right'] as const) {
       const group = sideKids(id).filter((k) => sideOf.get(k) === side)
       let stackCursor = 0
@@ -368,7 +368,7 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
         const kh = (depthOf(k) + 1) * (rank(size.get(k)!) + GAP_RANK)
         const g = sideGap(k)
         const kCenter = side === 'right' ? center + own / 2 + g + ke.l : center - own / 2 - g - ke.r
-        layoutSub(k, kCenter, stackCursor)
+        layoutSub(k, kCenter, rOff + stackCursor)
         stackCursor += kh
       }
     }

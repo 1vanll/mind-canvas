@@ -206,6 +206,47 @@ describe('左右侧 + 新增分支', () => {
     expect(created2.flags.sideRight).toBe(true)
     expect(created2.flags.sideLeft).toBeFalsy()
   })
+
+  it('同一结点可横向分叉多个：连点两次右侧 + → 两个 〔右侧〕 兄弟', () => {
+    const node = findNodeByText('「新功能上线计划」')
+    const before = node.children.length
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+    fireEvent.click(screen.getByTitle('右侧横向新增分支'))
+    cleanup()
+    const node2 = useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.text.includes('「新功能上线计划」'))!
+    render(<Card node={node2} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+    fireEvent.click(screen.getByTitle('右侧横向新增分支'))
+
+    const s = useAppStore.getState()
+    const parent = s.pr!.blocks[0].nodes.find((n) => n.text.includes('「新功能上线计划」'))!
+    expect(parent.children.length).toBe(before + 2)
+    for (const cid of parent.children.slice(-2)) {
+      const c = s.pr!.blocks[0].nodes.find((n) => n.id === cid)!
+      expect(c.flags.sideRight).toBe(true)
+    }
+  })
+
+  it('横向子结点按 Enter 新建兄弟：新兄弟继承 〔右侧〕（同一结点多个横向分叉）', () => {
+    const pr = parseMd('```shell\n「根」\n├─ 普通子\n└─ 右横 〔右侧〕\n```\n')
+    useAppStore.setState({
+      pr, lines: pr.lines, filePath: 'side.md', hash: 'h', dirty: false,
+      collapsed: new Set<string>(), collapsedSides: {}, editingId: null, addingTo: null,
+      selectedId: null, selectedIds: [], error: null,
+    })
+    const side = pr.blocks[0].nodes.find((n) => n.text.includes('右横'))!
+    useAppStore.getState().setSelectedId(side.id)
+    render(<Canvas />)
+    fireEvent.keyDown(document.querySelector('.canvas-viewport')!, { key: 'Enter' })
+    const input = screen.getByPlaceholderText(/按你的体例/)
+    fireEvent.change(input, { target: { value: '第二右横' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    const pr2 = useAppStore.getState().pr!
+    const root = pr2.blocks[0].nodes.find((n) => n.text === '「根」')!
+    const kids = root.children.map((id) => pr2.blocks[0].nodes.find((n) => n.id === id)!)
+    expect(kids.map((k) => k.text.replace(/\s*〔右侧〕$/, ''))).toEqual(['普通子', '右横', '第二右横'])
+    expect(kids[2].flags.sideRight).toBe(true)
+  })
 })
 
 describe('单侧收起', () => {

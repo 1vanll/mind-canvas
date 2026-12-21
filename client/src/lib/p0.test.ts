@@ -47,6 +47,38 @@ describe('insertSibling（Enter 新建兄弟）', () => {
     const pr2 = apply(pr, lines)
     expect(byText(pr2, 0, '分类兄弟').edgeLabel).toBe('分类讨论')
   })
+
+  it('横向子结点的兄弟继承同侧：〔右侧〕旁插入 → 新兄弟也带 〔右侧〕', () => {
+    const pr = parseMd('```shell\n「根」\n├─ 普通子\n└─ 右横 〔右侧〕\n```\n')
+    const node = byText(pr, 0, '右横')
+    const lines = insertSibling(pr.lines, pr, node.id, '第二右横')
+    const pr2 = apply(pr, lines)
+    const sib = byText(pr2, 0, '第二右横')
+    expect(sib.parent).toBe(byText(pr2, 0, '「根」').id)
+    expect(sib.flags.sideRight).toBe(true)
+    expect(sib.flags.sideLeft).toBeFalsy()
+    expect(lines.some((l) => l.includes('└─ 第二右横 〔右侧〕'))).toBe(true)
+  })
+
+  it('横向子结点的兄弟继承同侧：〔左侧〕旁插入 → 新兄弟也带 〔左侧〕', () => {
+    const pr = parseMd('```shell\n「根」\n└─ 左横 〔左侧〕\n```\n')
+    const node = byText(pr, 0, '左横')
+    const lines = insertSibling(pr.lines, pr, node.id, '第二左横')
+    const pr2 = apply(pr, lines)
+    const sib = byText(pr2, 0, '第二左横')
+    expect(sib.flags.sideLeft).toBe(true)
+    expect(sib.flags.sideRight).toBeFalsy()
+  })
+
+  it('普通向下子结点的兄弟不带横向标记（保持默认向下）', () => {
+    const pr = parseMd('```shell\n「根」\n└─ 普通子\n```\n')
+    const node = byText(pr, 0, '普通子')
+    const lines = insertSibling(pr.lines, pr, node.id, '第二普通子')
+    const pr2 = apply(pr, lines)
+    const sib = byText(pr2, 0, '第二普通子')
+    expect(sib.flags.sideLeft).toBeFalsy()
+    expect(sib.flags.sideRight).toBeFalsy()
+  })
 })
 
 describe('候选树符与编辑语义', () => {

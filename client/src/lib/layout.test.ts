@@ -195,6 +195,20 @@ describe('Mind map 布局（存在横向子结点时启用）', () => {
     expect(pos.every((p) => p.x >= 0 && p.y >= 0)).toBe(true)
   })
 
+  it('TB：同侧多个横向分叉纵向排布；第二个横向分叉自己的横向子结点与它同行（不掉回第一行）', () => {
+    const items = ['p', 'a', 'b', 'c'].map(S)
+    const edges = [
+      { from: 'p', to: 'a', side: 'right' as const },
+      { from: 'p', to: 'b', side: 'right' as const },
+      { from: 'b', to: 'c', side: 'right' as const },
+    ]
+    const by = Object.fromEntries(layoutGraph(items, edges, 'TB').map((p) => [p.id, p]))
+    expect(by.a.x).toBe(by.b.x) // 同一列
+    expect(by.b.y).toBeGreaterThan(by.a.y) // 纵向排布
+    expect(by.c.y).toBe(by.b.y) // 横向孙与第二个横向子同行
+    expect(by.c.x).toBeGreaterThan(by.b.x + by.b.w)
+  })
+
   it('横向子树占地计入兄弟排布：右横孙不会压到相邻分支的同一层卡片上', () => {
     // 复现 真实文件：a 有右横子 s，s 又有右横子 s2；b 是 a 的同层兄弟分支。
     // 修复前 span 只算「下方」子树，兄弟排布不给横向分支留空间 → s2 压在 b 上。
