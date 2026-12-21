@@ -70,15 +70,16 @@ describe('右键调整位置', () => {
     expect(lastRoot.depth).toBe(-1)
   })
 
-  it('挂到结点下：当前卡片和子树成为目标最后一个子结点', () => {
+  it('移动到…：选目标 + 「下面」，当前卡片和子树成为目标最后一个子结点', () => {
     const node = nodeOf('对这件事要不要做')
     render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
 
     fireEvent.contextMenu(document.querySelector(`[data-node-id="${node.id}"]`)!, { clientX: 80, clientY: 80 })
     fireEvent.click(screen.getByText('↕ 调整位置…'))
-    fireEvent.click(screen.getByText('挂到结点下'))
+    fireEvent.click(screen.getByText('移动到…'))
     fireEvent.click(screen.getByText('L1-b')) // 「方案 B」
-    fireEvent.click(screen.getByText('挂到其下'))
+    fireEvent.click(screen.getByText('下面'))
+    fireEvent.click(screen.getByText('移动', { selector: '.primary' }))
 
     const pr2 = useAppStore.getState().pr!
     const moved = pr2.blocks[0].nodes.find((n) => n.text.includes('对这件事要不要做'))!
@@ -86,6 +87,38 @@ describe('右键调整位置', () => {
     expect(moved.parent).toBe(target.id)
     expect(target.children[target.children.length - 1]).toBe(moved.id)
     expect(pr2.blocks[0].nodes.find((n) => n.text.includes('1）没有意识到的事'))!.parent).toBe(moved.id)
+  })
+
+  it('移动到…：跨层任意目标 + 「右边」成其后兄弟', () => {
+    const node = nodeOf('1）没有意识到的事')
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+
+    fireEvent.contextMenu(document.querySelector(`[data-node-id="${node.id}"]`)!, { clientX: 80, clientY: 80 })
+    fireEvent.click(screen.getByText('↕ 调整位置…'))
+    fireEvent.click(screen.getByText('移动到…'))
+    fireEvent.click(screen.getByText('「有明确的判断」做不做')) // 跨层：另一条分支的 L2 结点
+    fireEvent.click(screen.getByText('右边'))
+    fireEvent.click(screen.getByText('移动', { selector: '.primary' }))
+
+    const pr2 = useAppStore.getState().pr!
+    const moved = pr2.blocks[0].nodes.find((n) => n.text.includes('1）没有意识到的事'))!
+    const target = pr2.blocks[0].nodes.find((n) => n.text.includes('「有明确的判断」'))!
+    expect(moved.parent).toBe(target.parent) // 升到目标的层级
+    const siblings = pr2.blocks[0].nodes.find((n) => n.id === moved.parent)!.children
+    expect(siblings[siblings.indexOf(moved.id) - 1]).toBe(target.id) // 目标紧邻其左
+  })
+
+  it('移动到…：候选排除自己与自己的子树', () => {
+    const node = nodeOf('2）意识到，没有认识到要做的事') // 有后代：❓候选、检查清单
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+    fireEvent.contextMenu(document.querySelector(`[data-node-id="${node.id}"]`)!, { clientX: 80, clientY: 80 })
+    fireEvent.click(screen.getByText('↕ 调整位置…'))
+    fireEvent.click(screen.getByText('移动到…'))
+
+    const listText = document.querySelector('.move-list')!.textContent ?? ''
+    expect(listText).not.toContain('2）意识到，没有认识到要做') // 自己不出现
+    expect(listText).not.toContain('检查清单') // 自己的后代不出现
+    expect(listText).toContain('有明确的判断') // 其他分支结点在列
   })
 
   it('增加一层：X 吸收原兄弟', () => {
