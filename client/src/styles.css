@@ -289,7 +289,9 @@ button.primary {
 .card:hover .explain-down-btn, .card .explain-down-btn:focus { display: flex; }
 .card .card-tools { position: absolute; top: 4px; right: 6px; display: none; gap: 4px; }
 .card:hover .card-tools { display: flex; }
-/* 左右侧 +：hover 显示，点哪边就在哪边新增分支 */
+/* 左右侧 +：hover 显示，点哪边就在哪边新增分支
+   定位相对 padding box（border 内侧 1px），按钮须压进卡片边缘 3px：
+   否则卡片边与按钮间留 4~5px 空隙，鼠标一离开卡片 :hover 即丢、按钮瞬间消失点不到 */
 .card .side-add {
   position: absolute; width: 22px; height: 22px; padding: 0; border-radius: 50%;
   background: var(--card); border: 1px solid rgba(255, 255, 255, 0.18); color: #8a93a6;
@@ -298,10 +300,10 @@ button.primary {
 }
 .card:hover .side-add, .card .side-add:focus { display: flex; }
 .card .side-add:hover { color: var(--amber); border-color: var(--amber); }
-.card .side-add-left { left: -27px; top: 50%; transform: translateY(-50%); }
-.card .side-add-right { right: -27px; top: 50%; transform: translateY(-50%); }
-.card-lr .side-add-left { left: 50%; top: -27px; transform: translateX(-50%); }
-.card-lr .side-add-right { left: 50%; right: auto; top: auto; bottom: -27px; transform: translateX(-50%); }
+.card .side-add-left { left: -20px; top: 50%; transform: translateY(-50%); }
+.card .side-add-right { right: -20px; top: 50%; transform: translateY(-50%); }
+.card-lr .side-add-left { left: 50%; top: -20px; transform: translateX(-50%); }
+.card-lr .side-add-right { left: 50%; right: auto; top: auto; bottom: -20px; transform: translateX(-50%); }
 /* 单侧收起小按钮：紧邻对应侧的 ＋，hover 显示；收起态常显并带计数 */
 .card .side-fold {
   position: absolute; width: 18px; height: 18px; padding: 0; border-radius: 50%;
@@ -312,10 +314,10 @@ button.primary {
 .card:hover .side-fold, .card .side-fold.on { display: flex; }
 .card .side-fold:hover { color: var(--amber); border-color: var(--amber); }
 .card .side-fold.on { color: var(--amber); border-color: rgba(255, 159, 28, .55); }
-.card .side-fold-left { left: -27px; top: calc(50% + 22px); }
-.card .side-fold-right { right: -27px; top: calc(50% + 22px); }
-.card-lr .side-fold-left { left: 50%; top: -27px; transform: translate(22px, 0); }
-.card-lr .side-fold-right { left: 50%; bottom: -27px; top: auto; transform: translate(22px, 0); }
+.card .side-fold-left { left: -16px; top: calc(50% + 11px); }
+.card .side-fold-right { right: -16px; top: calc(50% + 11px); }
+.card-lr .side-fold-left { left: 50%; top: -16px; transform: translate(11px, 0); }
+.card-lr .side-fold-right { left: 50%; bottom: -16px; top: auto; transform: translate(11px, 0); }
 .collapse-btn.side-fold-down.on { color: var(--amber); }
 .tool-btn { padding: 0 6px; font-size: 11px; border-radius: 6px; }
 .tool-btn.toggle-ctrl { color: var(--emerald); border-color: rgba(46, 196, 113, 0.4); }
