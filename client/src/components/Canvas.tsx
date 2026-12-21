@@ -49,12 +49,12 @@ function parseSizes(raw: string | null): Record<string, { w: number; h: number }
 }
 
 export default function Canvas() {
-  const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing, clearSelectedIds, addRoot } = useAppStore(useShallow((s) => ({
+  const { pr, filePath, dir, align, collapsed, toggleCollapse, selectedId, editingId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing, clearSelectedIds, addRoot, undo } = useAppStore(useShallow((s) => ({
     pr: s.pr, filePath: s.filePath, dir: s.dir, align: s.align, collapsed: s.collapsed,
-    toggleCollapse: s.toggleCollapse, selectedId: s.selectedId, focusRequest: s.focusRequest,
+    toggleCollapse: s.toggleCollapse, selectedId: s.selectedId, editingId: s.editingId, focusRequest: s.focusRequest,
     beginAdd: s.beginAdd, cancelAdd: s.cancelAdd, selectParent: s.selectParent,
     selectSibling: s.selectSibling, stopEditing: s.stopEditing, clearSelectedIds: s.clearSelectedIds,
-    addRoot: s.addRoot,
+    addRoot: s.addRoot, undo: s.undo,
   })))
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -259,11 +259,17 @@ export default function Canvas() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest, viewPath, filePath])
 
-  // 键盘流：Tab 子卡 / Enter 兄弟 / Shift+Tab 父卡 / ↑↓ 兄弟 / Esc 取消
+  // 键盘流：Tab 子卡 / Enter 兄弟 / Shift+Tab 父卡 / ↑↓ 兄弟 / Esc 取消 / Cmd+Z 撤销
   const onKeyDown = (e: React.KeyboardEvent) => {
     const target = e.target as HTMLElement
     // 输入控件、按钮、模态框/弹层内的按键一律放行（避免回车确认删除变成新建卡片）
     if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .popover-card, .inline-add')) return
+    // 撤销：不要求选中卡片；编辑态放行给 textarea 原生撤销
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault()
+      if (!editingId) void undo()
+      return
+    }
     if (!selectedId) return
     if (e.key === 'Tab') {
       e.preventDefault()
@@ -397,6 +403,7 @@ export default function Canvas() {
                   node={n}
                   pos={p}
                   label={labels.get(n.id)}
+                  dir={dir}
                   collapsed={collapsed.has(n.id)}
                   descendantCount={countDescendants(b.block.nodes, n.id)}
                   onToggle={() => toggleCollapse(n.id)}

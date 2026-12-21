@@ -101,11 +101,11 @@ export function assertSafeRootText(text: string): void {
   }
 }
 
-export function insertChild(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType): string[] {
-  return insertChildWithInfo(lines, pr, nodeId, text, fork).lines
+export function insertChild(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType, side?: 'left'): string[] {
+  return insertChildWithInfo(lines, pr, nodeId, text, fork, side).lines
 }
 
-export function insertChildWithInfo(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType): { lines: string[]; lineIndex: number } {
+export function insertChildWithInfo(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType, side?: 'left'): { lines: string[]; lineIndex: number } {
   const node = nodeOf(pr, nodeId)
   const out = fixPrevLastChild(lines, pr, node)
   const prefix = childPrefix(pr, node)
@@ -113,9 +113,10 @@ export function insertChildWithInfo(lines: string[], pr: ParseResult, nodeId: st
   const parts = text.split(/\r?\n/)
   const main = protectContentLine(parts[0] ?? '')
   const cont = parts.slice(1).map((l) => `${prefix}   ${protectContinuationLine(l)}`)
+  const marked = side === 'left' ? `${main} 〔左侧〕` : main
   const newLines = [
     ...(fork ? [`${prefix}↓ ${fork}`] : []),
-    `${prefix}└─ ${main}`,
+    `${prefix}└─ ${marked}`,
     ...cont,
   ]
   out.splice(at, 0, ...newLines)

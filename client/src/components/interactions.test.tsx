@@ -183,3 +183,23 @@ describe('子结点左右侧展开', () => {
     expect(screen.queryByTitle('子结点展开到左侧')).toBeNull()
   })
 })
+
+describe('左右侧 + 新增分支', () => {
+  it('点左侧 +：新子卡带 〔左侧〕 并选中；点右侧 +：无标记', () => {
+    const node = findNodeByText('「新功能上线计划」')
+    render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+
+    fireEvent.click(screen.getByTitle('左侧新增分支'))
+    let s = useAppStore.getState()
+    let parent = s.pr!.blocks[0].nodes.find((n) => n.id === node.id)!
+    const created = s.pr!.blocks[0].nodes.find((n) => n.id === parent.children.at(-1))!
+    expect(created.flags.sideLeft).toBe(true)
+    expect(s.selectedId).toBe(created.id)
+
+    fireEvent.click(screen.getByTitle('右侧新增分支'))
+    s = useAppStore.getState()
+    parent = s.pr!.blocks[0].nodes.find((n) => n.id === node.id)!
+    const created2 = s.pr!.blocks[0].nodes.find((n) => n.id === parent.children.at(-1))!
+    expect(created2.flags.sideLeft).toBeFalsy()
+  })
+})

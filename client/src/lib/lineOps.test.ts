@@ -247,3 +247,18 @@ describe('toggleNodeSide 切换子结点展开侧', () => {
     expect(cleared).toEqual(pr.lines)
   })
 })
+
+describe('insertChild side 左右侧', () => {
+  it('side=left：新行带 〔左侧〕 标记；默认不带；round-trip', () => {
+    const pr = parseMd(raw)
+    const target = byText(pr, 0, '「新功能上线计划」')
+
+    const left = insertChild(pr.lines, pr, target.id, '左分支', undefined, 'left')
+    expect(left.some((l) => l.includes('└─ 左分支 〔左侧〕'))).toBe(true)
+    const pl = apply(pr, left)
+    expect(byText(pl, 0, '左分支').flags.sideLeft).toBe(true)
+
+    const right = insertChild(pr.lines, pr, target.id, '右分支')
+    expect(right.some((l) => l.includes('〔左侧〕'))).toBe(false)
+  })
+})

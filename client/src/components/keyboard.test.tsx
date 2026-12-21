@@ -117,3 +117,17 @@ describe('★待续 卡片按钮', () => {  it('点击 ★ 工具写入标记并
     expect(card.textContent).toContain('★待续')
   })
 })
+
+describe('Cmd/Ctrl+Z 撤销', () => {
+  it('画布焦点下 Cmd+Z 撤销最近修改；编辑态放行给输入框', () => {
+    render(<Canvas />)
+    const viewport = document.querySelector('.canvas-viewport')!
+    const before = useAppStore.getState().lines
+
+    useAppStore.getState().applyLines((lines) => [...lines, '临时行'], { autosave: false })
+    expect(useAppStore.getState().lines.length).toBe(before.length + 1)
+
+    fireEvent.keyDown(viewport, { key: 'z', metaKey: true })
+    expect(useAppStore.getState().lines).toEqual(before)
+  })
+})

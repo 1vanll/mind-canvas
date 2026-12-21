@@ -38,6 +38,7 @@ function Card({
   node,
   pos,
   label,
+  dir = 'TB',
   collapsed,
   descendantCount,
   onToggle,
@@ -49,6 +50,7 @@ function Card({
   node: TreeNode
   pos: PositionedNode
   label?: string
+  dir?: 'TB' | 'LR'
   collapsed: boolean
   descendantCount: number
   onToggle: () => void
@@ -143,6 +145,7 @@ function Card({
   const f = node.flags
   const cls = [
     'card',
+    dir === 'LR' ? 'card-lr' : '',
     autoHeight ? 'card-auto' : '',
     node.depth < 0 ? 'card-root' : '',
     f.pending ? 'card-pending' : '',
@@ -219,6 +222,18 @@ function Card({
         )}
         <button className="tool-btn del" title="删除整棵子树" onClick={() => { anchorBesideCard(420); setConfirmDel(true) }}>✕</button>
       </div>
+
+      {/* 左右侧 +：点哪边就在哪边新增分支（TB=左右缘；LR=上/下缘，与 〔左侧〕 语义同轴） */}
+      <button
+        className="side-add side-add-left" aria-label="左侧新增分支" title={dir === 'TB' ? '左侧新增分支' : '上方新增分支（左侧）'}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => { e.stopPropagation(); setMenuOpen(false); addBlankChild(node.id, 'left') }}
+      >＋</button>
+      <button
+        className="side-add side-add-right" aria-label="右侧新增分支" title={dir === 'TB' ? '右侧新增分支' : '下方新增分支（右侧）'}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => { e.stopPropagation(); setMenuOpen(false); addBlankChild(node.id) }}
+      >＋</button>
 
       <div className="card-text" style={{ textAlign }} onClick={(e) => {
           if (e.ctrlKey || e.metaKey || e.shiftKey) {

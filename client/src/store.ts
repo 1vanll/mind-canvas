@@ -114,13 +114,14 @@ interface AppState {
   selectedId: string | null
   selectedIds: string[]
   editingId: string | null
-  addingTo: { anchorId: string; mode: AddMode } | null
+  addingTo: { anchorId: string; mode: AddMode; side?: 'left' } | null
   focusRequest: number
   lastFile: string | null
   docVersion: number
   checkDraft: { filePath: string; blockIndex: number; blockRootText: string; targetText: string; targetLine: number; text: string } | null
   /** 向上分叉刚插入的中间层：↻ 重新生成的上下文（任何其他编辑即失效） */
   regenTarget: { filePath: string; blockIndex: number; rootText: string; key: string; parentText: string; childText: string; hintLine: number } | null
+  undoStack: string[][]
   treeDraft: string | null
   streamText: string | null
   streamAction: 'structure' | 'reason' | 'check' | 'explain-down' | 'explain-up' | null
@@ -133,6 +134,7 @@ interface AppState {
   openFile(path: string): Promise<void>
   renameFile(path: string, newName: string): Promise<string | null>
   save(): Promise<boolean>
+  undo(): Promise<void>
   applyLines(mut: (lines: string[], pr: ParseResult) => string[], opts?: { autosave?: boolean; keepRegen?: boolean }): void
   setMarkdownAll(text: string): void
   setView(v: ViewMode): void
@@ -147,8 +149,8 @@ interface AppState {
   stopEditing(): void
   selectParent(): void
   selectSibling(delta: number): void
-  beginAdd(mode: AddMode, anchorId?: string): void
-  addBlankChild(nodeId: string): void
+  beginAdd(mode: AddMode, anchorId?: string, side?: 'left'): void
+  addBlankChild(nodeId: string, side?: 'left'): void
   cancelAdd(): void
   submitAdd(text: string, fork?: import('./lib/lineOps').ForkType): void
   toggleTodoNode(id: string): void
@@ -383,6 +385,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   docVersion: 0,
   checkDraft: null,
   regenTarget: null,
+  undoStack: [],
   treeDraft: null,
   streamText: null,
   streamAction: null,
@@ -420,6 +423,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         filePath: path, pr, lines: pr.lines, hash, dirty: false, mixedEol: pr.mixedEol, collapsed: new Set<string>(),
         error: null, addingTo: null, lastFile: path, selectedId: null, selectedIds: [], editingId: null, saving: false,
         aiBusy: false, checkDraft: null, docVersion: get().docVersion + 1, streamText: null, streamAction: null, treeDraft: null,
+        undoStack: [],
         promptHistory: readPromptHistory(path),
       })
       try { localStorage.setItem(LAST_FILE_KEY, path) } catch { /* 忽略 */ }
@@ -544,8 +548,25 @@ export const useAppStore = create<AppState>((set, get) => ({
       addingTo: nextAdding,
       // 任何非本次 explain-up 结果的编辑都让 ↻ 失效（不挂到语义已变的行上）
       regenTarget: opts?.keepRegen ? get().regenTarget : null,
+      // 撤销历史：存修改前的 lines 快照，最多 5 次
+      undoStack: [...get().undoStack.slice(-4), lines],
     })
     if (opts?.autosave) void get().save()
+  },
+
+  /** 撤销最近一次修改：恢复上一快照并立即写盘（栈深 5，见 applyLines） */
+  async undo() {
+    const { undoStack, pr } = get()
+    if (undoStack.length === 0 || !pr) return
+    const lines = undoStack[undoStack.length - 1]
+    set({ undoStack: undoStack.slice(0, -1) })
+    const nextPr = parseMd(serializeMd(pr, lines))
+    set({
+      lines: nextPr.lines, pr: nextPr, dirty: true, docVersion: get().docVersion + 1,
+      error: null, selectedId: null, selectedIds: [], editingId: null, addingTo: null,
+      regenTarget: null,
+    })
+    void get().save()
   },
 
   setMarkdownAll(text) {
@@ -616,15 +637,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (next) get().setSelectedId(next)
   },
 
-  beginAdd(mode, anchorId) {
+  beginAdd(mode, anchorId, side) {
     const { pr } = get()
     const id = anchorId ?? get().selectedId
     if (!id || !pr || !getNode(pr, id)) return
-    set({ addingTo: { anchorId: id, mode }, selectedId: id })
+    set({ addingTo: { anchorId: id, mode, side }, selectedId: id })
   },
 
-  /** 直接新增一张空白子卡（不弹输入框）；关系标签之后双击箭头设置 */
-  addBlankChild(nodeId) {
+  /** 直接新增一张空白子卡（不弹输入框）；关系标签之后双击箭头设置；side 指定左/右侧 */
+  addBlankChild(nodeId, side) {
     const { pr } = get()
     if (!pr || !getNode(pr, nodeId)) return
     if (get().collapsed.has(nodeId)) {
@@ -632,7 +653,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       collapsed.delete(nodeId)
       set({ collapsed })
     }
-    get().applyLines((l, p) => insertChild(l, p, nodeId, ''), { autosave: true })
+    get().applyLines((l, p) => insertChild(l, p, nodeId, '', undefined, side), { autosave: true })
     const nextPr = get().pr!
     const parent = getNode(nextPr, nodeId)
     const createdId = parent?.children[parent.children.length - 1]
@@ -653,7 +674,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     let createdLine: number | undefined
     get().applyLines((l, p) => {
       const res = addingTo.mode === 'child'
-        ? insertChildWithInfo(l, p, anchor.id, content, fork)
+        ? insertChildWithInfo(l, p, anchor.id, content, fork, addingTo.side)
         : insertSiblingWithInfo(l, p, anchor.id, content, fork)
       createdLine = res.lineIndex
       return res.lines

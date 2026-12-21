@@ -5,13 +5,14 @@ import { subtreeMarkdown } from '../lib/lineOps'
 import { getNode } from '../lib/tree'
 
 export default function TopBar() {
-  const { filePath, dirty, view, dir, align, saving, save, setView, setDir, setAlign, pr, lines, selectedId, selectedIds, clearSelectedIds, startArchive, setDialog, showCandidates, setShowCandidates, nextTodo, promptHistory, showPrompts, setShowPrompts } = useAppStore(useShallow((s) => ({
+  const { filePath, dirty, view, dir, align, saving, save, setView, setDir, setAlign, pr, lines, selectedId, selectedIds, clearSelectedIds, startArchive, setDialog, showCandidates, setShowCandidates, nextTodo, promptHistory, showPrompts, setShowPrompts, undoStack, undo } = useAppStore(useShallow((s) => ({
     filePath: s.filePath, dirty: s.dirty, view: s.view, dir: s.dir, align: s.align,
     saving: s.saving, save: s.save, setView: s.setView, setDir: s.setDir, setAlign: s.setAlign,
     pr: s.pr, lines: s.lines, selectedId: s.selectedId, selectedIds: s.selectedIds,
     clearSelectedIds: s.clearSelectedIds, startArchive: s.startArchive, setDialog: s.setDialog,
     showCandidates: s.showCandidates, setShowCandidates: s.setShowCandidates, nextTodo: s.nextTodo,
     promptHistory: s.promptHistory, showPrompts: s.showPrompts, setShowPrompts: s.setShowPrompts,
+    undoStack: s.undoStack, undo: s.undo,
   })))
   const pendingCount = pr ? pr.blocks.flatMap((b) => b.nodes.filter((n) => n.flags.pending)).length : 0
   const todoCount = pr ? pr.blocks.flatMap((b) => b.nodes.filter((n) => n.flags.todo)).length : 0
@@ -52,6 +53,9 @@ export default function TopBar() {
         ⭐ 归档为CASE
       </button>
       <button onClick={() => setDialog('new')}>＋ 新建</button>
+      <button onClick={() => void undo()} disabled={undoStack.length === 0} title={`撤销最近一次修改（Cmd/Ctrl+Z，可撤 ${undoStack.length} 步）`}>
+        ↩ 撤销
+      </button>
       <button onClick={() => void save()} disabled={!filePath || !dirty || saving}>
         {saving ? '保存中…' : '保存 💾'}
       </button>

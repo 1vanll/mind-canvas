@@ -219,3 +219,36 @@ describe('nodeTextKey 忽略装饰标记', () => {
     expect(nodeTextKey('分支 〔居中〕 ✦ ✓可控')).toBe(nodeTextKey('分支'))
   })
 })
+
+describe('undo 撤销最近修改', () => {
+  it('撤销恢复上一次 lines 并写盘；栈深最多 5 次', async () => {
+    await useAppStore.getState().openFile('notes/a.md')
+    const before = useAppStore.getState().lines
+
+    // 连续 7 次修改：栈只保留 5 个快照
+    for (let i = 0; i < 7; i++) {
+      useAppStore.getState().applyLines((lines) => [...lines, `尾行${i}`], { autosave: false })
+    }
+    expect(useAppStore.getState().undoStack.length).toBe(5)
+
+    await useAppStore.getState().undo()
+    const s = useAppStore.getState()
+    expect(s.lines.at(-1)).toBe('尾行5') // 撤销第 7 次修改
+    expect(s.dirty).toBe(true)
+
+    // 连续撤销 5 次（栈上限）：回到第 3 次修改前，更早的修改不可撤销
+    for (let i = 0; i < 5; i++) await useAppStore.getState().undo()
+    expect(useAppStore.getState().lines).toEqual([...before, '尾行0', '尾行1'])
+    expect(useAppStore.getState().undoStack.length).toBe(0)
+    await useAppStore.getState().undo()
+    expect(useAppStore.getState().lines).toEqual([...before, '尾行0', '尾行1'])
+  })
+
+  it('切换文件清空撤销历史', async () => {
+    await useAppStore.getState().openFile('notes/a.md')
+    useAppStore.getState().applyLines((lines) => [...lines, '标记'], { autosave: false })
+    expect(useAppStore.getState().undoStack.length).toBe(1)
+    await useAppStore.getState().openFile('notes/a.md') // 重开同一文件也清栈
+    expect(useAppStore.getState().undoStack.length).toBe(0)
+  })
+})
