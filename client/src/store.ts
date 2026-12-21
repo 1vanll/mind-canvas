@@ -9,7 +9,7 @@ import { insertBetween, updateNodeText, insertCandidates, insertChild, insertChi
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
-export type AlignMode = 'leaf' | 'level'
+export type AlignMode = 'center' | 'level' | 'leaf'
 export type AddMode = 'child' | 'sibling'
 
 const ALIGN_KEY = 'td:align'
@@ -27,7 +27,9 @@ function readLastFile(): string | null {
   try { return localStorage.getItem(LAST_FILE_KEY) } catch { return null }
 }
 function readAlign(): AlignMode {
-  try { return localStorage.getItem(ALIGN_KEY) === 'level' ? 'level' : 'leaf' } catch { return 'leaf' }
+  // 旧默认 'leaf'（dagre 叶子优先，分支深度不等时根会被挤偏）迁移为新的默认 'center'；
+  // 'level' 保持不变。想用叶子优先可在顶栏重新切换。
+  try { return localStorage.getItem(ALIGN_KEY) === 'level' ? 'level' : 'center' } catch { return 'center' }
 }
 function readLastCard(path: string): { text: string; lineIndex: number } | null {
   try {

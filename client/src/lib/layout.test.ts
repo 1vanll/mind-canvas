@@ -164,3 +164,60 @@ describe('layoutTwoSided 双侧布局（存在「左侧」子结点时启用）'
     expect(pos.every((p) => p.x >= 0 && p.y >= 0)).toBe(true)
   })
 })
+
+describe('父居中（默认布局）：分支深度不等时根不被挤偏', () => {
+  // 复现 真实文件 文件：根 → 左支（深 3 层）、右支（深 3 层且更宽）。
+  // dagre longest-path 会把右支下推、根挤向右上，左支连线从根底弯向左侧像「挂在侧边」。
+  const items = ['root', 'a', 'a1', 'a2', 'b', 'b1', 'b2', 'c', 'c1'].map((id) => ({ id, w: 280, h: 84 }))
+  const edges = [
+    ['root', 'a'], ['root', 'b'],
+    ['a', 'a1'], ['a1', 'a2'],
+    ['b', 'b1'], ['b', 'b2'],
+    ['b1', 'c'], ['c', 'c1'],
+  ].map(([from, to]) => ({ from, to }))
+  // 子树在兄弟轴上的跨度（含全部后代）
+  const treeSpan = (by: Record<string, { x: number; y: number; w: number; h: number }>, id: string, dir: 'TB' | 'LR'): [number, number] => {
+    const kids = edges.filter((e) => e.from === id).map((e) => e.to)
+    const k = by[id]
+    const lo0 = dir === 'TB' ? k.x : k.y
+    const hi0 = lo0 + (dir === 'TB' ? k.w : k.h)
+    let lo = lo0, hi = hi0
+    for (const c of kids) { const [a, b] = treeSpan(by, c, dir); lo = Math.min(lo, a); hi = Math.max(hi, b) }
+    return [lo, hi]
+  }
+
+  it('TB：两个子结点同一行；根居中于两棵子树的跨度', () => {
+    const by = Object.fromEntries(layoutGraph(items, edges, 'TB').map((p) => [p.id, p]))
+    expect(Math.abs(by.a.y - by.b.y)).toBeLessThanOrEqual(1)
+    const [aLo, aHi] = treeSpan(by, 'a', 'TB')
+    const [bLo, bHi] = treeSpan(by, 'b', 'TB')
+    const rc = by.root.x + by.root.w / 2
+    expect(Math.abs(rc - (aLo + bHi) / 2)).toBeLessThanOrEqual(1)
+  })
+
+  it('TB：兄弟子树不重叠，父在子之上，同层同行', () => {
+    const by = Object.fromEntries(layoutGraph(items, edges, 'TB').map((p) => [p.id, p]))
+    expect(treeSpan(by, 'a', 'TB')[1]).toBeLessThanOrEqual(treeSpan(by, 'b', 'TB')[0])
+    expect(by.root.y + by.root.h).toBeLessThanOrEqual(by.a.y)
+    expect(by.b.y + by.b.h).toBeLessThanOrEqual(by.b1.y)
+    expect(by.b1.y + by.b1.h).toBeLessThanOrEqual(by.c.y)
+    expect(Math.abs(by.a1.y - by.b1.y)).toBeLessThanOrEqual(1) // 同深度同层
+    expect(Math.abs(by.a1.y - by.b2.y)).toBeLessThanOrEqual(1)
+  })
+
+  it('LR：两个子结点同一列；根垂直居中于两棵子树的跨度', () => {
+    const by = Object.fromEntries(layoutGraph(items, edges, 'LR').map((p) => [p.id, p]))
+    expect(Math.abs(by.a.x - by.b.x)).toBeLessThanOrEqual(1)
+    const [aLo, aHi] = treeSpan(by, 'a', 'LR')
+    const [bLo, bHi] = treeSpan(by, 'b', 'LR')
+    const rc = by.root.y + by.root.h / 2
+    expect(Math.abs(rc - (aLo + bHi) / 2)).toBeLessThanOrEqual(1)
+  })
+
+  it('叶子优先（dagre）仍可显式选择，且与其原行为一致', () => {
+    const by = Object.fromEntries(layoutGraph(items, edges, 'TB', 'leaf').map((p) => [p.id, p]))
+    expect(by.root.y + by.root.h).toBeLessThanOrEqual(by.a.y)
+    // dagre 叶子对齐：a2 与 c1（均为叶子）同一深度
+    expect(Math.abs(by.a2.y - by.c1.y)).toBeLessThanOrEqual(1)
+  })
+})
