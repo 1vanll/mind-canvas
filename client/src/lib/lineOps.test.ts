@@ -231,20 +231,25 @@ describe('insertBetween（AI解释·向上分叉：中间层插入）', () => {
   })
 })
 
-describe('toggleNodeSide 切换子结点展开侧', () => {
-  it('无标记 → 追加 〔左侧〕；再切换 → 清除并还原', () => {
+describe('toggleNodeSide 横向展开侧三态循环', () => {
+  it('无标记 → 〔左侧〕 → 〔右侧〕 → 无标记（还原）', () => {
     const md = '```shell\n「根」\n└─ 分支\n```\n'
     const pr = parseMd(md)
     const target = byText(pr, 0, '分支')
 
-    const marked = toggleNodeSide(pr.lines, pr, target.id)
-    expect(marked.some((l) => l.trimEnd().endsWith('〔左侧〕'))).toBe(true)
-    const pr2 = apply(pr, marked)
-    expect(byText(pr2, 0, '分支').flags.sideLeft).toBe(true)
+    const l1 = toggleNodeSide(pr.lines, pr, target.id)
+    expect(l1.some((x) => x.trimEnd().endsWith('〔左侧〕'))).toBe(true)
+    const pr1 = apply(pr, l1)
+    expect(byText(pr1, 0, '分支').flags.sideLeft).toBe(true)
 
-    const cleared = toggleNodeSide(pr2.lines, pr2, byText(pr2, 0, '分支').id)
-    expect(cleared.some((l) => l.includes('〔左侧〕'))).toBe(false)
-    expect(cleared).toEqual(pr.lines)
+    const l2 = toggleNodeSide(pr1.lines, pr1, byText(pr1, 0, '分支').id)
+    expect(l2.some((x) => x.trimEnd().endsWith('〔右侧〕'))).toBe(true)
+    expect(l2.some((x) => x.includes('〔左侧〕'))).toBe(false)
+    const pr2 = apply(pr1, l2)
+    expect(byText(pr2, 0, '分支').flags.sideRight).toBe(true)
+
+    const l3 = toggleNodeSide(pr2.lines, pr2, byText(pr2, 0, '分支').id)
+    expect(l3).toEqual(pr.lines)
   })
 })
 
@@ -260,5 +265,24 @@ describe('insertChild side 左右侧', () => {
 
     const right = insertChild(pr.lines, pr, target.id, '右分支')
     expect(right.some((l) => l.includes('〔左侧〕'))).toBe(false)
+  })
+})
+
+describe('横向标记随编辑保留', () => {
+  it('编辑带 〔右侧〕 的卡片正文：标记保留（不悄悄跳回下方）', () => {
+    const md = '```shell\n「根」\n└─ 分支 〔右侧〕\n```\n'
+    const pr = parseMd(md)
+    const target = byText(pr, 0, '分支')
+    const out = updateNodeText(pr.lines, pr, target.id, '新正文')
+    expect(out.some((l) => l.trimEnd().endsWith('新正文 〔右侧〕'))).toBe(true)
+    expect(apply(pr, out).blocks[0].nodes.find((n) => n.text === '新正文 〔右侧〕')!.flags.sideRight).toBe(true)
+  })
+})
+
+describe('insertChild side=right', () => {
+  it('新行带 〔右侧〕 标记', () => {
+    const pr = parseMd('```shell\n「根」\n└─ 已有\n```\n')
+    const out = insertChild(pr.lines, pr, pr.blocks[0].roots[0], '右横子', undefined, 'right')
+    expect(out.some((l) => l.includes('└─ 右横子 〔右侧〕'))).toBe(true)
   })
 })

@@ -184,7 +184,7 @@ export default function Canvas() {
           edges.push({
             from: n.id, to: c,
             label: child?.edgeLabel, dashed: child?.flags.pending,
-            side: child?.flags.sideLeft ? 'left' : undefined,
+            side: child?.flags.sideLeft ? 'left' : child?.flags.sideRight ? 'right' : undefined,
             labelFrom: n.id,
           })
         }

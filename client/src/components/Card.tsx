@@ -165,6 +165,8 @@ function Card({
     .replace(/\s*★待续\s*/g, ' ')
     .replace(/\s*〔居中〕/g, '')
     .replace(/\s*〔右对齐〕/g, '')
+    .replace(/\s*〔左侧〕/g, '')
+    .replace(/\s*〔右侧〕/g, '')
     .trim())
   const textAlign: 'left' | 'center' | 'right' = f.alignCenter ? 'center' : f.alignRight ? 'right' : 'left'
   const rect = cardRef.current?.getBoundingClientRect()
@@ -218,21 +220,25 @@ function Card({
         <button className="tool-btn todo" title="标记/取消 待续" onClick={() => toggleTodoNode(node.id)}>★</button>
         <button className="tool-btn toggle-ctrl" title="标记/取消 可控环节" onClick={() => applyLines((l, pr) => toggleControllable(l, pr, node.id), { autosave: true })}>✓</button>
         {node.children.length > 0 && node.parent !== null && (
-          <button className={`tool-btn side-btn${f.sideLeft ? ' active' : ''}`} title={f.sideLeft ? '子结点在左侧（点击切回右侧）' : '子结点展开到左侧'} onClick={() => toggleNodeSide(node.id)}>◀</button>
+          <button
+            className={`tool-btn side-btn${f.sideLeft || f.sideRight ? ' active' : ''}`}
+            title={f.sideLeft ? '横向在左侧（点击切到右侧）' : f.sideRight ? '横向在右侧（点击切回下方）' : '横向展开到左侧'}
+            onClick={() => toggleNodeSide(node.id)}
+          >{f.sideLeft ? '◀' : f.sideRight ? '▶' : '↔'}</button>
         )}
         <button className="tool-btn del" title="删除整棵子树" onClick={() => { anchorBesideCard(420); setConfirmDel(true) }}>✕</button>
       </div>
 
       {/* 左右侧 +：点哪边就在哪边新增分支（TB=左右缘；LR=上/下缘，与 〔左侧〕 语义同轴） */}
       <button
-        className="side-add side-add-left" aria-label="左侧新增分支" title={dir === 'TB' ? '左侧新增分支' : '上方新增分支（左侧）'}
+        className="side-add side-add-left" aria-label="左侧新增分支" title={dir === 'TB' ? '左侧横向新增分支' : '上方横向新增分支（左侧）'}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => { e.stopPropagation(); setMenuOpen(false); addBlankChild(node.id, 'left') }}
       >＋</button>
       <button
-        className="side-add side-add-right" aria-label="右侧新增分支" title={dir === 'TB' ? '右侧新增分支' : '下方新增分支（右侧）'}
+        className="side-add side-add-right" aria-label="右侧新增分支" title={dir === 'TB' ? '右侧横向新增分支' : '下方横向新增分支（右侧）'}
         onMouseDown={(e) => e.stopPropagation()}
-        onClick={(e) => { e.stopPropagation(); setMenuOpen(false); addBlankChild(node.id) }}
+        onClick={(e) => { e.stopPropagation(); setMenuOpen(false); addBlankChild(node.id, 'right') }}
       >＋</button>
 
       <div className="card-text" style={{ textAlign }} onClick={(e) => {
@@ -499,6 +505,8 @@ function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
     .replace(/\s*★待续\s*/g, ' ')
     .replace(/\s*〔居中〕/g, '')
     .replace(/\s*〔右对齐〕/g, '')
+    .replace(/\s*〔左侧〕/g, '')
+    .replace(/\s*〔右侧〕/g, '')
     .replace(/\s+$/, ''))
   const cont = node.contLines.map((i) =>
     unprotectContentLine((lines[i]?.replace(/^[ \t│　]+/, '') ?? '').replace(/\s+$/, '')),

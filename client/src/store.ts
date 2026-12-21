@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
 import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
 import { WORKSPACE_DIR } from './lib/workspace'
-import { insertBetween, updateNodeText, insertCandidates, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblingsWithInfo, splitNodeToNewBlock, mergeNodeToBlockWithInfo, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, toggleNodeSide, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
+import { insertBetween, updateNodeText, insertCandidates, type NodeSide, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblingsWithInfo, splitNodeToNewBlock, mergeNodeToBlockWithInfo, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, toggleNodeSide, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
@@ -116,7 +116,7 @@ interface AppState {
   selectedId: string | null
   selectedIds: string[]
   editingId: string | null
-  addingTo: { anchorId: string; mode: AddMode; side?: 'left' } | null
+  addingTo: { anchorId: string; mode: AddMode; side?: NodeSide } | null
   focusRequest: number
   lastFile: string | null
   docVersion: number
@@ -151,8 +151,8 @@ interface AppState {
   stopEditing(): void
   selectParent(): void
   selectSibling(delta: number): void
-  beginAdd(mode: AddMode, anchorId?: string, side?: 'left'): void
-  addBlankChild(nodeId: string, side?: 'left'): void
+  beginAdd(mode: AddMode, anchorId?: string, side?: NodeSide): void
+  addBlankChild(nodeId: string, side?: NodeSide): void
   cancelAdd(): void
   submitAdd(text: string, fork?: import('./lib/lineOps').ForkType): void
   toggleTodoNode(id: string): void
@@ -213,6 +213,7 @@ export function nodeTextKey(text: string): string {
     .replace(/\s*〔居中〕/g, '')
     .replace(/\s*〔右对齐〕/g, '')
     .replace(/\s*〔左侧〕/g, '')
+    .replace(/\s*〔右侧〕/g, '')
     .trim()
 }
 

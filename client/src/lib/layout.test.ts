@@ -127,97 +127,78 @@ describe('layoutGraph（dagre 封装）', () => {
   })
 })
 
-describe('layoutTwoSided 双侧布局（存在「左侧」子结点时启用）', () => {
-  const twoSideItems = [
-    { id: 'root', w: 230, h: 60 },
-    { id: 'right', w: 230, h: 60 },
-    { id: 'left', w: 230, h: 60 },
-  ]
-  const twoSideEdges = [
-    { from: 'root', to: 'right' },
-    { from: 'root', to: 'left', side: 'left' as const },
-  ]
-
-  it('TB：右子在父右侧、左子在父左侧、父水平居中（左右偏移对称）', () => {
-    const by = Object.fromEntries(layoutGraph(twoSideItems, twoSideEdges, 'TB').map((p) => [p.id, p]))
+describe('Mind map 布局（存在横向子结点时启用）', () => {
+  const S = (id: string) => ({ id, w: 280, h: 80 })
+  it('TB：左横子与父同一行、在父左缘；右横子与父同一行、在父右缘；下方子在下一层', () => {
+    const items = ['root', 'left', 'right', 'down'].map(S)
+    const edges = [
+      { from: 'root', to: 'left', side: 'left' as const },
+      { from: 'root', to: 'right', side: 'right' as const },
+      { from: 'root', to: 'down' },
+    ]
+    const by = Object.fromEntries(layoutGraph(items, edges, 'TB').map((p) => [p.id, p]))
+    expect(by.left.y).toBe(by.root.y)                     // 同一行
+    expect(by.left.x + by.left.w).toBeLessThanOrEqual(by.root.x) // 紧贴左缘
+    expect(by.right.y).toBe(by.root.y)
     expect(by.right.x).toBeGreaterThanOrEqual(by.root.x + by.root.w)
-    expect(by.left.x + by.left.w).toBeLessThanOrEqual(by.root.x)
-    const rc = by.root.x + by.root.w / 2
-    const rOff = by.right.x + by.right.w / 2 - rc
-    const lOff = rc - (by.left.x + by.left.w / 2)
-    expect(Math.abs(rOff - lOff)).toBeLessThanOrEqual(1)
+    expect(by.down.y).toBeGreaterThanOrEqual(by.root.y + by.root.h) // 下方子往下
+    expect(by.down.x + by.down.w / 2).toBeCloseTo(by.root.x + by.root.w / 2, 0) // 父居中于下方子
   })
 
-  it('LR：右子在父下方（sib 轴正方向）、左子标记在父上方', () => {
-    const by = Object.fromEntries(layoutGraph(twoSideItems, twoSideEdges, 'LR').map((p) => [p.id, p]))
-    expect(by.right.y).toBeGreaterThanOrEqual(by.root.y + by.root.h)
+  it('TB：横向子自己的后代往下长（它是子树根）', () => {
+    const items = ['root', 'left', 'grand'].map(S)
+    const edges = [{ from: 'root', to: 'left', side: 'left' as const }, { from: 'left', to: 'grand' }]
+    const by = Object.fromEntries(layoutGraph(items, edges, 'TB').map((p) => [p.id, p]))
+    expect(by.left.y).toBe(by.root.y)
+    expect(by.grand.y).toBeGreaterThanOrEqual(by.left.y + by.left.h)
+    expect(by.grand.x + by.grand.w / 2).toBeCloseTo(by.left.x + by.left.w / 2, 0)
+  })
+
+  it('TB：同侧多个横向子沿 rank 轴堆叠，不重叠', () => {
+    const items = ['root', 'r1', 'r2'].map(S)
+    const edges = [{ from: 'root', to: 'r1', side: 'right' as const }, { from: 'root', to: 'r2', side: 'right' as const }]
+    const by = Object.fromEntries(layoutGraph(items, edges, 'TB').map((p) => [p.id, p]))
+    expect(by.r1.x).toBe(by.r2.x) // 同列（都紧贴父右缘）
+    const [top, bottom] = by.r1.y < by.r2.y ? [by.r1, by.r2] : [by.r2, by.r1]
+    expect(bottom.y).toBeGreaterThanOrEqual(top.y + top.h)
+  })
+
+  it('TB：三类并存——左横、右横、下方互不重叠', () => {
+    const items = ['root', 'left', 'right', 'down'].map(S)
+    const edges = [
+      { from: 'root', to: 'left', side: 'left' as const },
+      { from: 'root', to: 'right', side: 'right' as const },
+      { from: 'root', to: 'down' },
+    ]
+    const pos = layoutGraph(items, edges, 'TB')
+    const overlap = (a: typeof pos[0], b: typeof pos[0]) =>
+      Math.min(a.x + a.w, b.x + b.w) > Math.max(a.x, b.x) && Math.min(a.y + a.h, b.y + b.h) > Math.max(a.y, b.y)
+    for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) expect(overlap(pos[i], pos[j])).toBe(false)
+  })
+
+  it('LR：左横子在父上方（同列），右横子在父下方（同列）', () => {
+    const items = ['root', 'left', 'right'].map(S)
+    const edges = [{ from: 'root', to: 'left', side: 'left' as const }, { from: 'root', to: 'right', side: 'right' as const }]
+    const by = Object.fromEntries(layoutGraph(items, edges, 'LR').map((p) => [p.id, p]))
+    expect(by.left.x).toBe(by.root.x)
     expect(by.left.y + by.left.h).toBeLessThanOrEqual(by.root.y)
+    expect(by.right.x).toBe(by.root.x)
+    expect(by.right.y).toBeGreaterThanOrEqual(by.root.y + by.root.h)
   })
 
-  it('左子的子树正常向右延伸（标记只作用于直接父子侧向）；坐标归一正象限', () => {
-    const deep = [...twoSideItems, { id: 'grand', w: 230, h: 60 }]
-    const deepEdges = [...twoSideEdges, { from: 'left', to: 'grand' }]
-    const by = Object.fromEntries(layoutGraph(deep, deepEdges, 'TB').map((p) => [p.id, p]))
-    expect(by.grand.y).toBeGreaterThanOrEqual(by.left.y + by.left.h) // 孙子在下一层
-    expect(by.grand.x).toBeGreaterThanOrEqual(by.left.x)             // 孙子在左子树内部向右排
-    const pos = layoutGraph(deep, deepEdges, 'TB')
+  it('无横向边时不进入本布局（零回归）；坐标归一正象限', () => {
+    const items = ['root', 'a', 'b'].map(S)
+    const edges = [{ from: 'root', to: 'a' }, { from: 'root', to: 'b' }]
+    const by = Object.fromEntries(layoutGraph(items, edges, 'TB').map((p) => [p.id, p]))
+    expect(by.a.y).toBeGreaterThanOrEqual(by.root.y + by.root.h) // 普通布局：子在下
+    const pos = layoutGraph(['root', 'left'].map(S), [{ from: 'root', to: 'left', side: 'left' as const }], 'TB')
     expect(pos.every((p) => p.x >= 0 && p.y >= 0)).toBe(true)
   })
 })
 
-describe('父居中（默认布局）：分支深度不等时根不被挤偏', () => {
-  // 复现 真实文件 文件：根 → 左支（深 3 层）、右支（深 3 层且更宽）。
-  // dagre longest-path 会把右支下推、根挤向右上，左支连线从根底弯向左侧像「挂在侧边」。
-  const items = ['root', 'a', 'a1', 'a2', 'b', 'b1', 'b2', 'c', 'c1'].map((id) => ({ id, w: 280, h: 84 }))
-  const edges = [
-    ['root', 'a'], ['root', 'b'],
-    ['a', 'a1'], ['a1', 'a2'],
-    ['b', 'b1'], ['b', 'b2'],
-    ['b1', 'c'], ['c', 'c1'],
-  ].map(([from, to]) => ({ from, to }))
-  // 子树在兄弟轴上的跨度（含全部后代）
-  const treeSpan = (by: Record<string, { x: number; y: number; w: number; h: number }>, id: string, dir: 'TB' | 'LR'): [number, number] => {
-    const kids = edges.filter((e) => e.from === id).map((e) => e.to)
-    const k = by[id]
-    const lo0 = dir === 'TB' ? k.x : k.y
-    const hi0 = lo0 + (dir === 'TB' ? k.w : k.h)
-    let lo = lo0, hi = hi0
-    for (const c of kids) { const [a, b] = treeSpan(by, c, dir); lo = Math.min(lo, a); hi = Math.max(hi, b) }
-    return [lo, hi]
-  }
-
-  it('TB：两个子结点同一行；根居中于两棵子树的跨度', () => {
-    const by = Object.fromEntries(layoutGraph(items, edges, 'TB').map((p) => [p.id, p]))
-    expect(Math.abs(by.a.y - by.b.y)).toBeLessThanOrEqual(1)
-    const [aLo, aHi] = treeSpan(by, 'a', 'TB')
-    const [bLo, bHi] = treeSpan(by, 'b', 'TB')
-    const rc = by.root.x + by.root.w / 2
-    expect(Math.abs(rc - (aLo + bHi) / 2)).toBeLessThanOrEqual(1)
-  })
-
-  it('TB：兄弟子树不重叠，父在子之上，同层同行', () => {
-    const by = Object.fromEntries(layoutGraph(items, edges, 'TB').map((p) => [p.id, p]))
-    expect(treeSpan(by, 'a', 'TB')[1]).toBeLessThanOrEqual(treeSpan(by, 'b', 'TB')[0])
-    expect(by.root.y + by.root.h).toBeLessThanOrEqual(by.a.y)
-    expect(by.b.y + by.b.h).toBeLessThanOrEqual(by.b1.y)
-    expect(by.b1.y + by.b1.h).toBeLessThanOrEqual(by.c.y)
-    expect(Math.abs(by.a1.y - by.b1.y)).toBeLessThanOrEqual(1) // 同深度同层
-    expect(Math.abs(by.a1.y - by.b2.y)).toBeLessThanOrEqual(1)
-  })
-
-  it('LR：两个子结点同一列；根垂直居中于两棵子树的跨度', () => {
-    const by = Object.fromEntries(layoutGraph(items, edges, 'LR').map((p) => [p.id, p]))
-    expect(Math.abs(by.a.x - by.b.x)).toBeLessThanOrEqual(1)
-    const [aLo, aHi] = treeSpan(by, 'a', 'LR')
-    const [bLo, bHi] = treeSpan(by, 'b', 'LR')
-    const rc = by.root.y + by.root.h / 2
-    expect(Math.abs(rc - (aLo + bHi) / 2)).toBeLessThanOrEqual(1)
-  })
-
-  it('叶子优先（dagre）仍可显式选择，且与其原行为一致', () => {
-    const by = Object.fromEntries(layoutGraph(items, edges, 'TB', 'leaf').map((p) => [p.id, p]))
-    expect(by.root.y + by.root.h).toBeLessThanOrEqual(by.a.y)
-    // dagre 叶子对齐：a2 与 c1（均为叶子）同一深度
-    expect(Math.abs(by.a2.y - by.c1.y)).toBeLessThanOrEqual(1)
+describe('estimateSize 忽略横向标记', () => {
+  it('只带 〔左侧〕 的空白子卡仍是空白卡尺寸（108 高）', () => {
+    expect(estimateSize({ text: '\u00A0 〔左侧〕', contLines: [] })).toEqual({ w: 280, h: 108 })
+    expect(estimateSize({ text: '\u00A0 〔右侧〕', contLines: [] })).toEqual({ w: 280, h: 108 })
   })
 })

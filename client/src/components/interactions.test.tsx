@@ -160,21 +160,23 @@ describe('点击编辑', () => {
 })
 
 describe('子结点左右侧展开', () => {
-  it('有子结点的卡片工具栏有「◀」：点击写入 〔左侧〕；再点清除', () => {
+  it('有子结点的卡片工具栏有「↔」：点击写入 〔左侧〕；再点切 〔右侧〕；再点清除', () => {
     const node = findNodeByText('对这件事要不要做') // 非根且有子结点
     render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
 
-    fireEvent.click(screen.getByTitle('子结点展开到左侧'))
+    fireEvent.click(screen.getByTitle('横向展开到左侧'))
     expect(useAppStore.getState().lines.some((l) => l.includes('〔左侧〕'))).toBe(true)
 
-    // 用 store 最新 pr 重渲染（真实画布由 Canvas 触发），按钮呈激活态
     cleanup()
     render(<Card node={findNodeByText('对这件事要不要做')} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
-    const active = screen.getByTitle('子结点在左侧（点击切回右侧）')
-    expect(active.className).toContain('active')
-
-    fireEvent.click(active)
+    fireEvent.click(screen.getByTitle('横向在左侧（点击切到右侧）'))
+    expect(useAppStore.getState().lines.some((l) => l.includes('〔右侧〕'))).toBe(true)
     expect(useAppStore.getState().lines.some((l) => l.includes('〔左侧〕'))).toBe(false)
+
+    cleanup()
+    render(<Card node={findNodeByText('对这件事要不要做')} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
+    fireEvent.click(screen.getByTitle('横向在右侧（点击切回下方）'))
+    expect(useAppStore.getState().lines.some((l) => l.includes('〔右侧〕'))).toBe(false)
   })
 
   it('叶子卡片不显示「◀」按钮', () => {
@@ -185,29 +187,22 @@ describe('子结点左右侧展开', () => {
 })
 
 describe('左右侧 + 新增分支', () => {
-  it('点左侧 +：新子卡带 〔左侧〕 并选中；点右侧 +：无标记', () => {
+  it('点左侧 +：新子卡带 〔左侧〕 并选中；点右侧 +：带 〔右侧〕', () => {
     const node = findNodeByText('「新功能上线计划」')
     render(<Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
 
-    fireEvent.click(screen.getByTitle('左侧新增分支'))
+    fireEvent.click(screen.getByTitle('左侧横向新增分支'))
     let s = useAppStore.getState()
     let parent = s.pr!.blocks[0].nodes.find((n) => n.id === node.id)!
     const created = s.pr!.blocks[0].nodes.find((n) => n.id === parent.children.at(-1))!
     expect(created.flags.sideLeft).toBe(true)
     expect(s.selectedId).toBe(created.id)
 
-    fireEvent.click(screen.getByTitle('右侧新增分支'))
+    fireEvent.click(screen.getByTitle('右侧横向新增分支'))
     s = useAppStore.getState()
     parent = s.pr!.blocks[0].nodes.find((n) => n.id === node.id)!
     const created2 = s.pr!.blocks[0].nodes.find((n) => n.id === parent.children.at(-1))!
+    expect(created2.flags.sideRight).toBe(true)
     expect(created2.flags.sideLeft).toBeFalsy()
-  })
-})
-
-describe('子结点左右侧展开', () => {
-  it('根结点不显示「◀」按钮（左侧标记挂在根上对布局无效）', () => {
-    const root = findNodeByText('「新功能上线计划」') // 块 0 的根，有子结点
-    render(<Card node={root} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
-    expect(screen.queryByTitle('子结点展开到左侧')).toBeNull()
   })
 })

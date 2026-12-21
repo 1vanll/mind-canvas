@@ -168,3 +168,13 @@ describe('〔左侧〕标记', () => {
     expect(serializeMd(p)).toBe(md)
   })
 })
+
+describe('〔右侧〕标记', () => {
+  it('解析为 flags.sideRight；与 〔左侧〕 互斥独立；round-trip 字节一致', () => {
+    const md = '```shell\n「根」\n├─ 右横 〔右侧〕\n└─ 左横 〔左侧〕\n```\n'
+    const p = parseMd(md)
+    expect(p.blocks[0].nodes.find((n) => n.text === '右横 〔右侧〕')!.flags.sideRight).toBe(true)
+    expect(p.blocks[0].nodes.find((n) => n.text === '右横 〔右侧〕')!.flags.sideLeft).toBeFalsy()
+    expect(serializeMd(p)).toBe(md)
+  })
+})

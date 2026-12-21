@@ -129,3 +129,17 @@ describe('Edges 端点锚定：仅 side=left 走侧缘，普通边一律 底→�
     expect(t).toContain('340,')
   })
 })
+
+describe('Edges 右侧横边（side=right）', () => {
+  const pos = {
+    root: { id: 'root', x: 400, y: 100, w: 280, h: 80 },
+    rightKid: { id: 'rightKid', x: 728, y: 100, w: 280, h: 80 }, // 与父同行，紧贴右缘
+  }
+  it('TB：从父右缘中点水平进入子左缘中点', () => {
+    const { container } = render(
+      <Edges positions={pos} edges={[{ from: 'root', to: 'rightKid', side: 'right', labelFrom: 'root' }]} dir="TB" />,
+    )
+    // 起点 (680,140) 父右缘 → 终点 (728,140) 子左缘；c1=(680+728)/2=704
+    expect(container.querySelector('path.edge-hit')!.getAttribute('d')).toBe('M680,140 C704,140 704,140 728,140')
+  })
+})

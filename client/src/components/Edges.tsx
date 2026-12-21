@@ -9,7 +9,7 @@ export interface EdgeSpec {
   to: string
   label?: string
   dashed?: boolean // 候选（❓）路径用虚线
-  side?: 'left' // 「左侧」子结点（〔左侧〕标记）：连线从父卡侧缘出入
+  side?: 'left' | 'right' // 横向子结点（〔左侧〕/〔右侧〕标记）：连线从父卡侧缘出入
 }
 
 export default function Edges({
@@ -35,22 +35,28 @@ export default function Edges({
 }) {
   // 端点：默认底→顶（TB）/ 右→左（LR）；仅 side='left'（〔左侧〕标记）的边用侧缘出入。
   // 绝不按「子中心在父左侧」猜——任何分支布局里左边那个子都满足，会把普通边画成侧弧。
-  const anchors = (a: PositionedNode, b: PositionedNode, isLeft = false) => {
+  const anchors = (a: PositionedNode, b: PositionedNode, side?: 'left' | 'right') => {
     if (dir === 'TB') {
-      if (isLeft) {
+      if (side === 'left') {
         return { x1: a.x, y1: a.y + a.h / 2, x2: b.x + b.w, y2: b.y + b.h / 2, c1: (a.x + b.x + b.w) / 2, vertical: false }
+      }
+      if (side === 'right') {
+        return { x1: a.x + a.w, y1: a.y + a.h / 2, x2: b.x, y2: b.y + b.h / 2, c1: (a.x + a.w + b.x) / 2, vertical: false }
       }
       const x1 = a.x + a.w / 2, y1 = a.y + a.h, x2 = b.x + b.w / 2, y2 = b.y
       return { x1, y1, x2, y2, c1: (y1 + y2) / 2, vertical: true }
     }
-    if (isLeft) {
+    if (side === 'left') { // LR：左横=父上方
       return { x1: a.x + a.w / 2, y1: a.y, x2: b.x + b.w / 2, y2: b.y + b.h, c1: (a.y + b.y + b.h) / 2, vertical: true }
+    }
+    if (side === 'right') { // LR：右横=父下方
+      return { x1: a.x + a.w / 2, y1: a.y + a.h, x2: b.x + b.w / 2, y2: b.y, c1: (a.y + a.h + b.y) / 2, vertical: true }
     }
     const y1 = a.y + a.h / 2, x1 = a.x + a.w, y2 = b.y + b.h / 2, x2 = b.x
     return { x1, y1, x2, y2, c1: (x1 + x2) / 2, vertical: false }
   }
-  const pathOf = (a: PositionedNode, b: PositionedNode, isLeft = false) => {
-    const k = anchors(a, b, isLeft)
+  const pathOf = (a: PositionedNode, b: PositionedNode, side?: 'left' | 'right') => {
+    const k = anchors(a, b, side)
     return k.vertical
       ? `M${k.x1},${k.y1} C${k.x1},${k.c1} ${k.x2},${k.c1} ${k.x2},${k.y2}`
       : `M${k.x1},${k.y1} C${k.c1},${k.y1} ${k.c1},${k.y2} ${k.x2},${k.y2}`
@@ -77,11 +83,12 @@ export default function Edges({
         const b = positions[e.to]
         if (!a || !b) return null
         const isLeft = e.side === 'left'
-        const k = anchors(a, b, isLeft)
+        const isSide = e.side === 'left' || e.side === 'right'
+        const k = anchors(a, b, isSide ? e.side : undefined)
         return (
           <g key={`${e.from}->${e.to}`}>
             <path
-              d={pathOf(a, b, isLeft)}
+              d={pathOf(a, b, isSide ? e.side : undefined)}
               fill="none"
               stroke={e.dashed ? '#9b59b6' : '#5a6274'}
               strokeWidth={e.dashed ? 1.8 : 1.6}
@@ -91,7 +98,7 @@ export default function Edges({
             />
             {/* 透明加粗命中区：双击箭头编辑分叉标签（无标签也能加） */}
             <path
-              d={pathOf(a, b, isLeft)}
+              d={pathOf(a, b, isSide ? e.side : undefined)}
               fill="none"
               stroke="transparent"
               strokeWidth={16}

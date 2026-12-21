@@ -101,11 +101,13 @@ export function assertSafeRootText(text: string): void {
   }
 }
 
-export function insertChild(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType, side?: 'left'): string[] {
+export type NodeSide = 'left' | 'right'
+
+export function insertChild(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType, side?: NodeSide): string[] {
   return insertChildWithInfo(lines, pr, nodeId, text, fork, side).lines
 }
 
-export function insertChildWithInfo(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType, side?: 'left'): { lines: string[]; lineIndex: number } {
+export function insertChildWithInfo(lines: string[], pr: ParseResult, nodeId: string, text: string, fork?: ForkType, side?: NodeSide): { lines: string[]; lineIndex: number } {
   const node = nodeOf(pr, nodeId)
   const out = fixPrevLastChild(lines, pr, node)
   const prefix = childPrefix(pr, node)
@@ -113,7 +115,7 @@ export function insertChildWithInfo(lines: string[], pr: ParseResult, nodeId: st
   const parts = text.split(/\r?\n/)
   const main = protectContentLine(parts[0] ?? '')
   const cont = parts.slice(1).map((l) => `${prefix}   ${protectContinuationLine(l)}`)
-  const marked = side === 'left' ? `${main} 〔左侧〕` : main
+  const marked = side === 'left' ? `${main} 〔左侧〕` : side === 'right' ? `${main} 〔右侧〕` : main
   const newLines = [
     ...(fork ? [`${prefix}↓ ${fork}`] : []),
     `${prefix}└─ ${marked}`,
@@ -278,16 +280,15 @@ export function setCardAlign(lines: string[], pr: ParseResult, nodeId: string, a
   return out
 }
 
-/** 切换子结点的展开侧（〔左侧〕标记）；默认右侧无标记，再次标记即清除 */
+/** 切换子结点的展开侧：下方(无标记) → 左侧 → 右侧 → 下方；默认无标记 */
 export function toggleNodeSide(lines: string[], pr: ParseResult, nodeId: string): string[] {
   const node = nodeOf(pr, nodeId)
   const out = lines.slice()
   const line = out[node.lineIndex]
-  if (line.includes('〔左侧〕')) {
-    out[node.lineIndex] = line.replace(/\s*〔左侧〕/g, '')
-  } else {
-    out[node.lineIndex] = line.replace(/\s*$/, '') + ' 〔左侧〕'
-  }
+  const bare = line.replace(/\s*〔左侧〕/g, '').replace(/\s*〔右侧〕/g, '')
+  // 循环：无 → 左 → 右 → 无
+  const next = line.includes('〔左侧〕') ? ' 〔右侧〕' : line.includes('〔右侧〕') ? '' : ' 〔左侧〕'
+  out[node.lineIndex] = next ? bare.replace(/\s*$/, '') + next : bare
   return out
 }
 
@@ -332,11 +333,13 @@ export function updateNodeContent(
   const keepBlue = node.flags.blue ? ' 🔵' : ''
   const alignMode = align ?? (node.flags.alignCenter ? 'center' : node.flags.alignRight ? 'right' : 'left')
   const keepAlign = alignMode === 'center' ? ' 〔居中〕' : alignMode === 'right' ? ' 〔右对齐〕' : ''
+  // 横向展开侧标记随编辑保留（否则编辑一次卡片就悄悄跳回下方）
+  const keepSide = node.flags.sideLeft ? ' 〔左侧〕' : node.flags.sideRight ? ' 〔右侧〕' : ''
   const old = out[node.lineIndex]
   const m = /^([ \t│　]*[├└][─—━]+)(\s?)(.*)$/.exec(old)
   out[node.lineIndex] = m
-    ? `${m[1]} ${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}`
-    : `${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}`
+    ? `${m[1]} ${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}`
+    : `${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}`
 
   // 删掉旧续行（从后往前），再在主行后插入新续行
   for (const i of [...node.contLines].sort((a, b) => b - a)) out.splice(i, 1)
@@ -368,10 +371,11 @@ export function updateNodeText(lines: string[], pr: ParseResult, nodeId: string,
   const keepCtrl = node.flags.controllable ? ' ✓可控' : ''
   const keepTodo = node.flags.todo ? ' ★待续' : ''
   const keepPending = node.flags.pending ? '❓ ' : ''
+  const keepSide = node.flags.sideLeft ? ' 〔左侧〕' : node.flags.sideRight ? ' 〔右侧〕' : ''
   const m = /^([\s│　]*[├└][─—━]+)(\s?)(.*)$/.exec(old)
   out[node.lineIndex] = m
-    ? `${m[1]} ${keepPending}${text}${keepAi}${keepCtrl}${keepTodo}`
-    : `${keepPending}${text}${keepAi}${keepCtrl}${keepTodo}` // 根行无树符
+    ? `${m[1]} ${keepPending}${text}${keepAi}${keepCtrl}${keepTodo}${keepSide}`
+    : `${keepPending}${text}${keepAi}${keepCtrl}${keepTodo}${keepSide}` // 根行无树符
   return out
 }
 
