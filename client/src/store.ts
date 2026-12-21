@@ -10,11 +10,12 @@ import type { ForkColor } from './lib/forkColors'
 
 export type ViewMode = 'canvas' | 'markdown'
 export type LayoutDir = 'TB' | 'LR'
-export type AlignMode = 'center' | 'level' | 'leaf'
+export type AlignMode = 'center' | 'leaf'
 export type AddMode = 'child' | 'sibling'
 export type CollapseSide = 'left' | 'right' | 'down'
 
 const ALIGN_KEY = 'td:align'
+const ALIGN_MIGRATED_KEY = 'td:alignMigrated'
 
 const LAST_FILE_KEY = 'td:lastFile'
 const lastCardKey = (path: string) => `td:lastCard:${path}`
@@ -28,10 +29,18 @@ function isAbort(e: unknown): boolean {
 function readLastFile(): string | null {
   try { return localStorage.getItem(LAST_FILE_KEY) } catch { return null }
 }
-function readAlign(): AlignMode {
-  // 旧默认 'leaf'（dagre 叶子优先，分支深度不等时根会被挤偏）迁移为新的默认 'center'；
-  // 'level' 保持不变。想用叶子优先可在顶栏重新切换。
-  try { return localStorage.getItem(ALIGN_KEY) === 'level' ? 'level' : 'center' } catch { return 'center' }
+export function readAlign(): AlignMode {
+  try {
+    const raw = localStorage.getItem(ALIGN_KEY)
+    // 一次性迁移：旧默认 'leaf' 与旧三态里的 'level' 都归为新的默认 'center'；
+    // 迁移之后用户再主动选择的 'leaf' 正常持久化
+    if (!localStorage.getItem(ALIGN_MIGRATED_KEY)) {
+      localStorage.setItem(ALIGN_MIGRATED_KEY, '1')
+      if (raw === 'leaf' || raw === 'level') localStorage.setItem(ALIGN_KEY, 'center')
+      return 'center'
+    }
+    return raw === 'leaf' ? 'leaf' : 'center'
+  } catch { return 'center' }
 }
 function readLastCard(path: string): { text: string; lineIndex: number } | null {
   try {
@@ -602,7 +611,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   setDir(dir) { set({ dir }) },
   setAlign(align) {
     set({ align })
-    try { localStorage.setItem(ALIGN_KEY, align) } catch { /* 忽略 */ }
+    try {
+      localStorage.setItem(ALIGN_KEY, align)
+      localStorage.setItem(ALIGN_MIGRATED_KEY, '1') // 显式选择永不被当作旧默认迁移
+    } catch { /* 忽略 */ }
   },
   toggleCollapse(id) {
     const collapsed = new Set(get().collapsed)

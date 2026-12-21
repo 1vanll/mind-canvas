@@ -52,7 +52,7 @@ function checkIntegrity() {
     const items = b.nodes.map((n) => ({ id: n.id, ...estimateSize(n) }))
     const edges = b.nodes.flatMap((n) => n.children.map((c) => ({ from: n.id, to: c })))
     expect(() => layoutGraph(items, edges, 'TB', 'leaf')).not.toThrow()
-    expect(() => layoutGraph(items, edges, 'TB', 'level')).not.toThrow()
+    expect(() => layoutGraph(items, edges, 'TB', 'center')).not.toThrow()
   }
 }
 
@@ -133,7 +133,7 @@ describe('随机编辑压力测试', () => {
               useAppStore.getState().setSelectedId(node.id)
               break
             default:
-              if (rnd() < 0.5) useAppStore.getState().setAlign('level')
+              if (rnd() < 0.5) useAppStore.getState().setAlign('center')
               else useAppStore.getState().setDir('LR')
           }
         })

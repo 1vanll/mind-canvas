@@ -269,6 +269,11 @@ export function insertBetween(
     ...shifted,
     ...lines.slice(end + 1),
   ]
+  // 横向子结点被插入的中间结点顶替：M 继承 child 的横向侧标记（同一槽位），child 降为 M 的下方子结点（清标记）
+  const side: MoveSide | null = child.flags.sideLeft ? 'left' : child.flags.sideRight ? 'right' : null
+  out[start] = withSideMarker(out[start], side)
+  const childMain = child.lineIndex + 1
+  if (childMain >= 0 && childMain < out.length) out[childMain] = withSideMarker(out[childMain], null)
   return { lines: normalizeGlyphs(out, pr.eol), lineIndex: start }
 }
 
@@ -296,15 +301,20 @@ function withSideMarker(line: string, side: MoveSide | null): string {
   return next
 }
 
+/** 重排搬运后的子树行：清掉主行上的横向侧标记（非横向去向不再挂在原父的横向侧） */
+function clearSideMarkerAt(rendered: string[], mainOffset: number): void {
+  if (mainOffset >= 0 && mainOffset < rendered.length) {
+    rendered[mainOffset] = withSideMarker(rendered[mainOffset], null)
+  }
+}
+
 /** 切换子结点的展开侧：下方(无标记) → 左侧 → 右侧 → 下方；默认无标记 */
 export function toggleNodeSide(lines: string[], pr: ParseResult, nodeId: string): string[] {
   const node = nodeOf(pr, nodeId)
   const out = lines.slice()
-  const line = out[node.lineIndex]
-  const bare = line.replace(/\s*〔左侧〕/g, '').replace(/\s*〔右侧〕/g, '')
-  // 循环：无 → 左 → 右 → 无
-  const next = line.includes('〔左侧〕') ? ' 〔右侧〕' : line.includes('〔右侧〕') ? '' : ' 〔左侧〕'
-  out[node.lineIndex] = next ? bare.replace(/\s*$/, '') + next : bare
+  // 循环：无 → 左 → 右 → 无（withSideMarker 保证侧标记在分叉色标记之前）
+  const next: MoveSide | null = node.flags.sideLeft ? 'right' : node.flags.sideRight ? null : 'left'
+  out[node.lineIndex] = withSideMarker(out[node.lineIndex], next)
   return out
 }
 
@@ -678,12 +688,15 @@ export function moveNodeWithInfo(
   const prevSibling = siblingIndex > 0 ? nodeOf(pr, sourceParent!.children[siblingIndex - 1]) : undefined
   // 仅「移到紧邻前一个兄弟的右边」是无操作；目标的深层末子也可能算出行号相同，
   // 但那是合法移动（成为该末子父结点下的兄弟）。side-* 即使是紧邻前兄弟也要改写标记。
+  // 带横向侧标记的结点即使目标紧邻前兄弟也要走正常路径（清除旧标记，不再挂在横向侧）。
   if (
     (placement === 'left' || placement === 'right') &&
     insertAt === start &&
     !!target &&
     prevSibling?.id === target.id &&
-    target.parent === node.parent
+    target.parent === node.parent &&
+    !node.flags.sideLeft &&
+    !node.flags.sideRight
   ) {
     return { lines, movedLine: node.lineIndex }
   }
@@ -781,10 +794,13 @@ export function absorbSiblingsWithInfo(lines: string[], pr: ParseResult, nodeId:
   const rendered: string[] = [...nodeRendered.rendered]
   const childBase = childPrefix(pr, node)
   siblingSpans.forEach((s, i) => {
-    rendered.push(...reindentSpan(
+    const r = reindentSpan(
       lines, pr, s.node, s.start, s.end,
       childBase, false, i === siblingSpans.length - 1,
-    ).rendered)
+    )
+    // 被收为 X 子结点的原兄弟改为下方子结点：清掉它们相对原父的横向侧标记
+    clearSideMarkerAt(r.rendered, s.node.lineIndex - s.start)
+    rendered.push(...r.rendered)
   })
   out.splice(first, 0, ...rendered)
   return { lines: normalizeGlyphs(out, pr.eol), lineIndex: first + (nodeRendered.hasLabel ? 1 : 0) }
@@ -801,6 +817,8 @@ export function splitNodeToNewBlock(lines: string[], pr: ParseResult, nodeId: st
 
   // 原样搬运子树行到新树块，只去掉原缩进；注释/空行/裸 │ 都保留
   const { rendered } = reindentSpan(lines, pr, node, start, end, '', true, false)
+  // 根结点不挂在任何父的横向侧：清除原横向侧标记
+  clearSideMarkerAt(rendered, node.lineIndex - start)
   if (out.length > 0 && out[out.length - 1].trim() !== '') out.push('')
   out.push('```shell', ...rendered, '```', '')
   return normalizeGlyphs(out, pr.eol)
@@ -859,6 +877,8 @@ export function mergeNodeToBlockWithInfo(
   const targetIsLast = !target.parent || nodeOf(pr, target.parent).children.slice(-1)[0] === target.id
   const newNodeLast = isRoot ? false : mode === 'child' ? true : mode === 'right' ? targetIsLast : false
   const moved = reindentSpan(lines, pr, node, start, end, prefix, isRoot, newNodeLast)
+  // 合并只支持同级/下方去向：清除原树的横向侧标记
+  clearSideMarkerAt(moved.rendered, node.lineIndex - start)
   out.splice(insertAt, 0, ...moved.rendered)
   return { lines: normalizeGlyphs(out, pr.eol), lineIndex: insertAt + (moved.hasLabel ? 1 : 0) }
 }

@@ -26,7 +26,11 @@ import ReasonPromptDialog from './ReasonPromptDialog'
 const MemoCard = memo(Card, (a, b) =>
   a.node === b.node &&
   a.label === b.label &&
+  a.dir === b.dir &&
   a.collapsed === b.collapsed && a.collapsedSides === b.collapsedSides &&
+  a.sideCounts?.left === b.sideCounts?.left &&
+  a.sideCounts?.right === b.sideCounts?.right &&
+  a.sideCounts?.down === b.sideCounts?.down &&
   a.autoFit === b.autoFit &&
   a.descendantCount === b.descendantCount &&
   a.pos.x === b.pos.x && a.pos.y === b.pos.y &&
@@ -242,7 +246,7 @@ function Card({
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => { e.stopPropagation(); setMenuOpen(false); addBlankChild(node.id, 'left') }}
       >＋</button>
-      {!!sideCounts?.left && onToggleSide && (
+      {!collapsed && !!sideCounts?.left && onToggleSide && (
         <button
           className={`side-fold side-fold-left${collapsedSides?.has('left') ? ' on' : ''}`}
           title={collapsedSides?.has('left') ? `展开左侧 ${sideCounts.left} 个分支` : `收起左侧 ${sideCounts.left} 个分支`}
@@ -255,7 +259,7 @@ function Card({
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => { e.stopPropagation(); setMenuOpen(false); addBlankChild(node.id, 'right') }}
       >＋</button>
-      {!!sideCounts?.right && onToggleSide && (
+      {!collapsed && !!sideCounts?.right && onToggleSide && (
         <button
           className={`side-fold side-fold-right${collapsedSides?.has('right') ? ' on' : ''}`}
           title={collapsedSides?.has('right') ? `展开右侧 ${sideCounts.right} 个分支` : `收起右侧 ${sideCounts.right} 个分支`}

@@ -37,7 +37,7 @@ vault .md ──GET /api/file──▶ lines[]（store 持有，唯一事实）
 - `client/src/lib/tree.ts`：解析器。\`\`\`shell 围栏块内 `├─/└─/│` 树符=层级、一行=一卡片；`→/↩/⚠/❓/*/（` 开头的无树符行=续行；`↓` 行=边标签；裸文本行=新根（多根森林）。文件头注释有完整决策表，改解析前先读。
 - `client/src/lib/lineOps.ts`：所有编辑（插入/删除/移动/合并/候选采纳/附注/标记切换）都是对 lines 数组的不可变操作；树符归一化（末子 `└`、其余 `├`）在此完成。
 - `client/src/store.ts`：zustand 全局状态。卡片尺寸/树偏移/折叠等**视图态**按文件存 localStorage，绝不写进 .md。`undoStack`（快照上限 5，`applyLines` 压栈、openFile 清栈）支持 Cmd/Ctrl+Z 撤销并自动写盘。
-- `client/src/lib/layout.ts`：dagre 自动布局，两种模式：leaf（longest-path，叶子同深）/ level（按真实深度分层）。不存在手动坐标。
+- `client/src/lib/layout.ts`：自动布局，两种模式：center（默认，同层同行、父居中于子树跨度、兄弟按子树宽度紧凑排列）/ leaf（dagre longest-path，叶子同深）；存在横向分支（`〔左侧〕`/`〔右侧〕`）时整块走 `layoutMindMap`（三组：左横/右横/下方，align 不参与）。不存在手动坐标。
 
 **无损往返是硬约束**：未修改的行写回必须字节一致。行首空格用 NBSP 保护（`protectContentLine`）；不要“规范化”/重排原文。
 

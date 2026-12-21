@@ -273,8 +273,8 @@ export default function Canvas() {
     const target = e.target as HTMLElement
     // 输入控件、按钮、模态框/弹层内的按键一律放行（避免回车确认删除变成新建卡片）
     if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .popover-card, .inline-add')) return
-    // 撤销：不要求选中卡片；编辑态放行给 textarea 原生撤销
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    // 撤销：不要求选中卡片；Shift+Cmd+Z（重做组合键）不劫持；编辑态放行给 textarea 原生撤销
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
       e.preventDefault()
       if (!editingId) void undo()
       return

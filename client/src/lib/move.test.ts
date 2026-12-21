@@ -313,6 +313,55 @@ describe('moveNode 横向展开（side-left / side-right）', () => {
   })
 })
 
+describe('moveNode 横向侧标记生命周期', () => {
+  it('横向分叉标记生命周期：移到紧邻前兄弟右边（无操作路径）也会清除旧标记', () => {
+    const md = '```shell\n「根」\n├─ A\n└─ B 〔右侧〕\n```\n'
+    const pr = parseMd(md)
+    const a = byText(pr, 'A')
+    const b = byText(pr, 'B')
+    const lines = moveNode(pr.lines, pr, b.id, a.id, 'right')
+    const pr2 = apply(pr, lines)
+    const moved = byText(pr2, 'B')
+    expect(moved.flags.sideRight).toBeFalsy()
+    expect(lines.some((l) => l.includes('〔右侧〕'))).toBe(false)
+  })
+
+  it('横向分叉标记生命周期：分离为新树根清除旧横向标记', () => {
+    const md = '```shell\n「根」\n└─ 横子 〔右侧〕\n   └─ 孙\n```\n'
+    const pr = parseMd(md)
+    const child = byText(pr, '横子')
+    const lines = splitNodeToNewBlock(pr.lines, pr, child.id)
+    const pr2 = apply(pr, lines)
+    const root = byText(pr2, '横子')
+    expect(root.parent).toBeNull()
+    expect(root.flags.sideRight).toBeFalsy()
+  })
+
+  it('横向分叉标记生命周期：合并到其他树（下方）清除旧横向标记', () => {
+    const md = '```shell\n「源」\n└─ 横子 〔右侧〕\n```\n\n```shell\n「目标」\n└─ T\n```\n'
+    const pr = parseMd(md)
+    const child = byText(pr, '横子')
+    const lines = mergeNodeToBlock(pr.lines, pr, child.id, byText(pr, 'T').id, 'child')
+    const pr2 = apply(pr, lines)
+    const merged = byText(pr2, '横子')
+    expect(merged.parent).toBe(byText(pr2, 'T').id)
+    expect(merged.flags.sideRight).toBeFalsy()
+  })
+
+  it('横向分叉标记生命周期：增加一层吸收的兄弟清除旧横向标记（X自身标记保留）', () => {
+    const md = '```shell\n「根」\n├─ X 〔右侧〕\n└─ Y 〔右侧〕\n```\n'
+    const pr = parseMd(md)
+    const x = byText(pr, 'X')
+    const lines = absorbSiblings(pr.lines, pr, x.id)
+    const pr2 = apply(pr, lines)
+    const x2 = byText(pr2, 'X')
+    const y2 = byText(pr2, 'Y')
+    expect(x2.flags.sideRight).toBe(true) // X 仍在原父横向侧
+    expect(y2.parent).toBe(x2.id)
+    expect(y2.flags.sideRight).toBeFalsy() // 被吸收的兄弟成为 X 的下方子结点
+  })
+})
+
 describe('moveNode 边界', () => {
   it('不能移进自己的子树', () => {
     const pr = parseMd(raw)

@@ -75,7 +75,7 @@ describe('layoutGraph（dagre 封装）', () => {
     }
   })
 
-  it('层次对齐：同一深度顶部对齐，层间按最高卡片留间距', () => {
+  it('父居中：同一深度顶部对齐，层间按最高卡片留间距', () => {
     const nodes = [
       { id: 'root', w: 230, h: 100 },
       { id: 'a', w: 230, h: 60 },
@@ -83,13 +83,13 @@ describe('layoutGraph（dagre 封装）', () => {
       { id: 'a1', w: 230, h: 80 },
     ]
     const es = [{ from: 'root', to: 'a' }, { from: 'root', to: 'b' }, { from: 'a', to: 'a1' }]
-    const pos = layoutGraph(nodes, es, 'TB', 'level')
+    const pos = layoutGraph(nodes, es, 'TB', 'center')
     const by = Object.fromEntries(pos.map((p) => [p.id, p]))
     expect(by.a.y).toBe(by.b.y) // 同层顶部对齐
     expect(by.a1.y).toBeGreaterThanOrEqual(by.a.y + Math.max(by.a.h, by.b.h) + 69.5)
   })
 
-  it('层次对齐：浅层叶子与深层结点同层（不被叶子拉齐）', () => {
+  it('父居中：浅层叶子与深层结点同层（不被叶子拉齐）', () => {
     // root -> a -> a1；root -> b（b 是浅层叶子，不应被拉到 a1 的深度）
     const nodes = [
       { id: 'root', w: 230, h: 100 },
@@ -98,30 +98,30 @@ describe('layoutGraph（dagre 封装）', () => {
       { id: 'a1', w: 230, h: 80 },
     ]
     const es = [{ from: 'root', to: 'a' }, { from: 'root', to: 'b' }, { from: 'a', to: 'a1' }]
-    const pos = layoutGraph(nodes, es, 'TB', 'level')
+    const pos = layoutGraph(nodes, es, 'TB', 'center')
     const by = Object.fromEntries(pos.map((p) => [p.id, p]))
     expect(by.a.y).toBe(by.b.y) // 深度 1 同层
     expect(by.a1.y).toBeGreaterThan(by.a.y) // 深度 2 在下一层
   })
 
-  it('层次对齐遇到非法环不死循环', () => {
+  it('父居中布局遇到非法环不死循环', () => {
     const pos = layoutGraph(
       [{ id: 'a', w: 200, h: 60 }, { id: 'b', w: 200, h: 60 }],
       [{ from: 'a', to: 'b' }, { from: 'b', to: 'a' }],
       'TB',
-      'level',
+      'center',
     )
     expect(pos).toHaveLength(2)
   })
 
-  it('层次对齐（LR）：同一深度左侧对齐', () => {
+  it('父居中（LR）：同一深度左侧对齐', () => {
     const nodes = [
       { id: 'root', w: 230, h: 60 },
       { id: 'a', w: 230, h: 60 },
       { id: 'b', w: 300, h: 60 },
     ]
     const es = [{ from: 'root', to: 'a' }, { from: 'root', to: 'b' }]
-    const pos = layoutGraph(nodes, es, 'LR', 'level')
+    const pos = layoutGraph(nodes, es, 'LR', 'center')
     const by = Object.fromEntries(pos.map((p) => [p.id, p]))
     expect(by.a.x).toBe(by.b.x)
   })
@@ -225,6 +225,41 @@ describe('Mind map 布局（存在横向子结点时启用）', () => {
     const overlap = (p: typeof pos[0], q: typeof pos[0]) =>
       Math.min(p.x + p.w, q.x + q.w) > Math.max(p.x, q.x) && Math.min(p.y + p.h, q.y + q.h) > Math.max(p.y, q.y)
     for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) expect(overlap(pos[i], pos[j])).toBe(false)
+  })
+
+  it('横向子结点避开父结点的下方子树占地（多个下方子比父卡宽时不被撞）', () => {
+    // 复现审查发现：P 有下方子 D1/D2（宽于自身）和右横子 R（R 有下方子 C）
+    const items = ['P', 'D1', 'D2', 'R', 'C'].map(S)
+    const edges = [
+      { from: 'P', to: 'D1' },
+      { from: 'P', to: 'D2' },
+      { from: 'P', to: 'R', side: 'right' as const },
+      { from: 'R', to: 'C' },
+    ]
+    for (const dir of ['TB', 'LR'] as const) {
+      const pos = layoutGraph(items, edges, dir)
+      const overlap = (p: typeof pos[0], q: typeof pos[0]) =>
+        Math.min(p.x + p.w, q.x + q.w) > Math.max(p.x, q.x) && Math.min(p.y + p.h, q.y + q.h) > Math.max(p.y, q.y)
+      for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) expect(overlap(pos[i], pos[j])).toBe(false)
+    }
+  })
+
+  it('横向兄弟堆叠按前一个横子（含其嵌套横向子）的实际高度让位', () => {
+    const items = [
+      { id: 'P', w: 280, h: 80 },
+      { id: 'R1', w: 280, h: 54 },
+      { id: 'R2', w: 280, h: 54 },
+      { id: 'X', w: 280, h: 129 },
+    ]
+    const edges = [
+      { from: 'P', to: 'R1', side: 'right' as const },
+      { from: 'P', to: 'R2', side: 'right' as const },
+      { from: 'R1', to: 'X', side: 'right' as const },
+    ]
+    const pos = layoutGraph(items, edges, 'TB')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    expect(by.R2.x).toBe(by.R1.x)
+    expect(by.R2.y).toBeGreaterThanOrEqual(by.X.y + by.X.h) // R2 让开 R1 的横向子 X
   })
 
   it('横向子树占地计入兄弟排布：右横孙不会压到相邻分支的同一层卡片上', () => {

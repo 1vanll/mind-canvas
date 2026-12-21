@@ -1,17 +1,16 @@
 // 自动布局：TB=自上而下，LR=自左向右；返回左上角坐标。
 // 可见结点集合（折叠过滤后）由 Canvas 决定，这里只做纯图布局。
-// 三种模式：
+// 两种模式：
 //   center（默认）— 同层同行、父居中于其子树跨度、兄弟按子树宽度紧凑排列（自写递归）
 //   leaf          — dagre longest-path，所有叶子拉到同一深度
-//   level         — 按真实深度分层、同层顶部对齐（与 center 的差别：兄弟按自身宽度排，不看子树）
-// 存在「左侧」边时一律走双侧布局（左右分组）。
+// 存在「横向」边（〔左侧〕/〔右侧〕）时一律走 mind map 双侧布局（align 不参与）。
 
 import dagre from '@dagrejs/dagre'
 
 export interface SizeItem { id: string; w: number; h: number }
 export interface GraphEdge { from: string; to: string; side?: 'left' | 'right'; label?: string }
 export interface PositionedNode { id: string; x: number; y: number; w: number; h: number }
-export type AlignMode = 'leaf' | 'level' | 'center'
+export type AlignMode = 'center' | 'leaf'
 
 const GAP_SIB = 48   // 兄弟方向间距
 const GAP_RANK = 70  // 层间间距
@@ -24,9 +23,8 @@ export function layoutGraph(
   align: AlignMode = 'center',
 ): PositionedNode[] {
   if (edges.some((e) => e.side)) return layoutMindMap(items, edges, dir)
-  if (align === 'center') return layoutTree(items, edges, dir)
-  if (align === 'level') return layoutByDepth(items, edges, dir)
-  return layoutDagre(items, edges, dir)
+  if (align === 'leaf') return layoutDagre(items, edges, dir)
+  return layoutTree(items, edges, dir)
 }
 
 /** dagre 封装：叶子优先（所有叶子同一深度） */
@@ -139,70 +137,6 @@ function layoutTree(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'): Po
 }
 
 /**
- * 按树的深度分层（层次对齐）：
- * - rank = 从根开始的深度（浅层叶子不会被拉到最深层）
- * - 同 rank 的卡片沿深度轴的起点相同（TB 同 y / LR 同 x）
- * - 父结点居中于子结点；子树宽度决定兄弟间距
- */
-function layoutByDepth(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'): PositionedNode[] {
-  const size = new Map(items.map((i) => [i.id, i]))
-  const { children, roots } = buildTree(items, edges)
-  const { sib, rank, toPos } = axes(dir)
-
-  const spanCache = new Map<string, number>()
-  const visiting = new Set<string>()
-  const span = (id: string): number => {
-    const cached = spanCache.get(id)
-    if (cached !== undefined) return cached
-    if (visiting.has(id)) return sib(size.get(id)!)
-    visiting.add(id)
-    const own = sib(size.get(id)!)
-    const kids = children.get(id) ?? []
-    const kidsSpan = kids.length ? kids.reduce((sum, c) => sum + span(c), 0) + GAP_SIB * (kids.length - 1) : 0
-    const s = Math.max(own, kidsSpan)
-    spanCache.set(id, s)
-    visiting.delete(id)
-    return s
-  }
-
-  const sibStart = new Map<string, number>()
-  const depthOf = new Map<string, number>()
-  const placed = new Set<string>()
-  const place = (id: string, start: number, depth: number) => {
-    if (placed.has(id)) return
-    placed.add(id)
-    const own = sib(size.get(id)!)
-    const s = span(id)
-    sibStart.set(id, start + (s - own) / 2)
-    depthOf.set(id, depth)
-    const kids = children.get(id) ?? []
-    const kidsSpan = kids.length ? kids.reduce((sum, c) => sum + span(c), 0) + GAP_SIB * (kids.length - 1) : 0
-    let cursor = start + (s - kidsSpan) / 2
-    for (const kid of kids) {
-      place(kid, cursor, depth + 1)
-      cursor += span(kid) + GAP_SIB
-    }
-  }
-
-  let cursor = 0
-  for (const r of roots) {
-    place(r, cursor, 0)
-    cursor += span(r) + GAP_SIB
-  }
-
-  const depths = [...new Set(depthOf.values())].sort((a, b) => a - b)
-  const rankStart = new Map<number, number>()
-  let rankPos = 0
-  for (const d of depths) {
-    rankStart.set(d, rankPos)
-    const maxExtent = Math.max(...items.filter((i) => depthOf.get(i.id) === d).map((i) => rank(i)))
-    rankPos += maxExtent + GAP_RANK
-  }
-
-  return items.map((i) => toPos(i.id, (sibStart.get(i.id) ?? 0) + MARGIN, (rankStart.get(depthOf.get(i.id) ?? 0) ?? 0) + MARGIN, i.w, i.h))
-}
-
-/**
  * Mind map 布局（存在横向子结点时启用）：
  * 每个父的子结点按标记分三组——
  *   左横（side=left）：兄弟轴负方向、与父卡**同一 rank**、紧贴父卡左缘（TB=左邻，LR=上邻）
@@ -232,6 +166,22 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
     return Math.max(GAP_SIB, Math.ceil(w) + 24)
   }
 
+  // 向下子树相对本结点中心的横向伸展（至少含自身卡片半宽）。
+  // 横向子必须从这之外再留 gap 放置，否则会与下方子树（尤其多个下方子时）重叠。
+  const downExt = (id: string): { l: number; r: number } => {
+    const own = sib(size.get(id)!)
+    const dk = downKids(id)
+    if (dk.length === 1) {
+      // 只有一条向下分叉：子卡与父卡中心对齐（线条保持垂直），占地按子子树实际左右伸展计入
+      const e = ext(dk[0])
+      return { l: Math.max(own / 2, e.l), r: Math.max(own / 2, e.r) }
+    }
+    if (dk.length > 1) {
+      const kidsSpan = dk.reduce((sum, c) => sum + span(c), 0) + GAP_SIB * (dk.length - 1)
+      return { l: Math.max(own / 2, kidsSpan / 2), r: Math.max(own / 2, kidsSpan / 2) }
+    }
+    return { l: own / 2, r: own / 2 }
+  }
   // 子树横向占地（相对自身中心）：l=向左占多少，r=向右占多少。
   // 必须含横向子结点的子树（它们和父同行、向左右伸展），否则兄弟子树分配空间时
   // 不会给横向分支留位置，导致横向子/孙压到相邻分支的同一层卡片上（被遮挡）。
@@ -243,24 +193,14 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
     const own = sib(size.get(id)!)
     if (visiting.has(id)) return { l: own / 2, r: own / 2 }
     visiting.add(id)
-    let l = own / 2
-    let r = own / 2
-    const dk = downKids(id)
-    if (dk.length === 1) {
-      // 只有一条向下分叉：子卡与父卡中心对齐（线条保持垂直），占地按子子树实际左右伸展计入
-      const e = ext(dk[0])
-      l = Math.max(l, e.l)
-      r = Math.max(r, e.r)
-    } else if (dk.length > 1) {
-      const kidsSpan = dk.reduce((sum, c) => sum + span(c), 0) + GAP_SIB * (dk.length - 1)
-      l = Math.max(l, kidsSpan / 2)
-      r = Math.max(r, kidsSpan / 2)
-    }
+    const de = downExt(id)
+    let l = de.l
+    let r = de.r
     for (const k of sideKids(id)) {
       const ks = span(k)
       const g = sideGap(k)
-      if (sideOf.get(k) === 'right') r = Math.max(r, own / 2 + g + ks)
-      else l = Math.max(l, own / 2 + g + ks)
+      if (sideOf.get(k) === 'right') r = Math.max(r, de.r + g + ks)
+      else l = Math.max(l, de.l + g + ks)
     }
     visiting.delete(id)
     extCache.set(id, { l, r })
@@ -282,6 +222,28 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
     depthCache.set(id, d)
     visiting.delete(id)
     return d
+  }
+  // 结点在同一 rank 行内占用的 rank 轴高度（自身卡片 + 嵌套横向子堆叠后的最大下沿）。
+  // 横向兄弟堆叠步进必须用它，否则前一个横子的横向子（较高）会被下一个横子压住。
+  const bandCache = new Map<string, number>()
+  const bandVisiting = new Set<string>()
+  const sideBand = (id: string): number => {
+    const c = bandCache.get(id)
+    if (c !== undefined) return c
+    if (bandVisiting.has(id)) return rank(size.get(id)!)
+    bandVisiting.add(id)
+    let h = rank(size.get(id)!)
+    for (const side of ['left', 'right'] as const) {
+      let cur = 0
+      for (const k of sideKids(id).filter((k) => sideOf.get(k) === side)) {
+        const kh = sideBand(k)
+        h = Math.max(h, cur + kh)
+        cur += kh + GAP_RANK
+      }
+    }
+    bandVisiting.delete(id)
+    bandCache.set(id, h)
+    return h
   }
 
   // 第一遍：确定每个结点的 rank（横向子=父的 rank，下方子=父 rank+1 之后的分层）
@@ -327,14 +289,15 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
     for (const side of ['left', 'right'] as const) {
       const group = sideKids(id).filter((k) => sideOf.get(k) === side)
       let stackCursor = 0 // rank 轴堆叠游标（相对父卡 rank 起点）
+      const de = downExt(id)
       for (const k of group) {
         const ke = ext(k)
-        const kh = rank(size.get(k)!) + GAP_RANK // 堆叠步进：自身高度 + 层间距
+        const kc = sideBand(k) // 堆叠步进：该横子及其嵌套横向子占用的总高度 + 层间距
         const g = sideGap(k)
-        const kCenter = side === 'right' ? center + own / 2 + g + ke.l : center - own / 2 - g - ke.r
+        const kCenter = side === 'right' ? center + de.r + g + ke.l : center - de.l - g - ke.r
         rankAdj.set(k, stackCursor)
         layoutSub(k, kCenter, stackCursor)
-        stackCursor += kh
+        stackCursor += kc + GAP_RANK
       }
     }
   }
@@ -357,13 +320,14 @@ function layoutMindMap(items: SizeItem[], edges: GraphEdge[], dir: 'TB' | 'LR'):
     for (const side of ['left', 'right'] as const) {
       const group = sideKids(id).filter((k) => sideOf.get(k) === side)
       let stackCursor = 0
+      const de = downExt(id)
       for (const k of group) {
         const ke = ext(k)
-        const kh = rank(size.get(k)!) + GAP_RANK
+        const kc = sideBand(k)
         const g = sideGap(k)
-        const kCenter = side === 'right' ? center + own / 2 + g + ke.l : center - own / 2 - g - ke.r
+        const kCenter = side === 'right' ? center + de.r + g + ke.l : center - de.l - g - ke.r
         layoutSub(k, kCenter, rOff + stackCursor)
-        stackCursor += kh
+        stackCursor += kc + GAP_RANK
       }
     }
   }
@@ -398,8 +362,11 @@ export const BLANK_CARD_HEIGHT = 108
 
 /** 卡片尺寸估算：内容越长卡片越宽（280/320/360），高按行数估算 */
 export function estimateSize(node: { text: string; contLines: number[] }): { w: number; h: number } {
-  // 剥离装饰标记后判空：带 〔左侧〕/〔右侧〕 等标记的空白子卡仍是空白卡
-  const display = node.text.replace(/^❓\s*/, '').replace(/\s*〔[^〕]*〕/g, '').trim()
+  // 剥离已知行内装饰标记后判空（不误伤正文里的普通〔〕）；带 〔左侧〕/〔右侧〕 的空白子卡仍是空白卡
+  const display = node.text
+    .replace(/^❓\s*/, '')
+    .replace(/\s*〔(?:居中|右对齐|左侧|右侧|分叉[红橙绿蓝紫])〕/g, '')
+    .trim()
   if (!display && node.contLines.length === 0) return { w: 280, h: BLANK_CARD_HEIGHT }
   const totalChars = display.length + node.contLines.length * 40
   const w = totalChars > 180 ? 360 : totalChars > 90 ? 320 : 280

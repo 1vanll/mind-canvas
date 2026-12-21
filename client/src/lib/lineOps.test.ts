@@ -251,6 +251,35 @@ describe('toggleNodeSide 横向展开侧三态循环', () => {
     const l3 = toggleNodeSide(pr2.lines, pr2, byText(pr2, 0, '分支').id)
     expect(l3).toEqual(pr.lines)
   })
+
+  it('结点已有 〔分叉蓝〕：侧标记写在分叉色之前（保持规范顺序）', () => {
+    const md = '```shell\n「根」\n└─ 分支 〔分叉蓝〕\n```\n'
+    const pr = parseMd(md)
+    const target = byText(pr, 0, '分支')
+    const out = toggleNodeSide(pr.lines, pr, target.id)
+    expect(out.some((l) => l.trimEnd().endsWith('分支 〔左侧〕 〔分叉蓝〕'))).toBe(true)
+    const pr2 = apply(pr, out)
+    expect(byText(pr2, 0, '分支').flags.sideLeft).toBe(true)
+    expect(byText(pr2, 0, '分支').flags.forkColor).toBe('blue')
+  })
+})
+
+describe('insertBetween 横向子结点标记转移', () => {
+  it('横向子结点被中间结点顶替：M 继承 〔右侧〕，child 降为下方子结点（清标记）', () => {
+    const md = '```shell\n「根」\n└─ 横向子 〔右侧〕\n```\n'
+    const pr = parseMd(md)
+    const root = byText(pr, 0, '「根」')
+    const child = byText(pr, 0, '横向子')
+    const { lines } = insertBetween(pr.lines, pr, root.id, child.id, '中间 M')
+    const pr2 = apply(pr, lines)
+    const m = byText(pr2, 0, '中间 M')
+    const c = byText(pr2, 0, '横向子')
+    expect(m.parent).toBe(root.id)
+    expect(m.flags.sideRight).toBe(true)
+    expect(c.parent).toBe(m.id)
+    expect(c.flags.sideRight).toBeFalsy()
+    expect(c.flags.sideLeft).toBeFalsy()
+  })
 })
 
 describe('insertChild side 左右侧', () => {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // P0：键盘导航 + 新建（键盘入口）+ 续思（★待续 / 最后位置恢复）
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { useAppStore } from './store'
+import { useAppStore, readAlign } from './store'
 import { parseMd } from './lib/tree'
 import raw from './lib/fixtures/sample.md?raw'
 
@@ -136,12 +136,31 @@ describe('保存竞态', () => {
 })
 
 describe('布局偏好', () => {
-  it('setAlign 切换并持久化到 localStorage', () => {
-    useAppStore.getState().setAlign('level')
-    expect(useAppStore.getState().align).toBe('level')
-    expect(localStorage.getItem('td:align')).toBe('level')
+  it('setAlign 在父居中/叶子优先之间切换并持久化到 localStorage', () => {
     useAppStore.getState().setAlign('leaf')
+    expect(useAppStore.getState().align).toBe('leaf')
     expect(localStorage.getItem('td:align')).toBe('leaf')
+    expect(readAlign()).toBe('leaf') // 重新加载后仍记住「叶子优先」
+    useAppStore.getState().setAlign('center')
+    expect(localStorage.getItem('td:align')).toBe('center')
+    expect(readAlign()).toBe('center')
+  })
+
+  it('readAlign 一次性迁移旧存储：旧 leaf / level → center，迁移后显式 leaf 正常保留', () => {
+    localStorage.setItem('td:align', 'level')
+    expect(readAlign()).toBe('center')
+    expect(localStorage.getItem('td:align')).toBe('center')
+    expect(localStorage.getItem('td:alignMigrated')).toBe('1')
+
+    localStorage.setItem('td:align', 'leaf')
+    expect(readAlign()).toBe('leaf') // 已迁移过：用户主动选择的 leaf 生效
+  })
+
+  it('readAlign 旧默认 leaf 首次读取迁移为 center', () => {
+    localStorage.clear()
+    localStorage.setItem('td:align', 'leaf')
+    expect(readAlign()).toBe('center')
+    expect(localStorage.getItem('td:align')).toBe('center')
   })
 })
 

@@ -180,10 +180,10 @@ describe('子结点左右侧展开', () => {
     expect(useAppStore.getState().lines.some((l) => l.includes('〔右侧〕'))).toBe(false)
   })
 
-  it('叶子卡片不显示「◀」按钮', () => {
+  it('叶子卡片不显示「↔」按钮', () => {
     const leaf = useAppStore.getState().pr!.blocks[0].nodes.find((n) => n.children.length === 0)!
     render(<Card node={leaf} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} />)
-    expect(screen.queryByTitle('子结点展开到左侧')).toBeNull()
+    expect(screen.queryByTitle('横向展开到左侧')).toBeNull()
   })
 })
 

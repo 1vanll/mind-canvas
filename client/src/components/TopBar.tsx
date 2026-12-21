@@ -35,11 +35,11 @@ export default function TopBar() {
         {dir === 'TB' ? '↓ 自上而下' : '→ 自左向右'}
       </button>
       <button
-        onClick={() => setAlign(align === 'center' ? 'level' : align === 'level' ? 'leaf' : 'center')}
+        onClick={() => setAlign(align === 'center' ? 'leaf' : 'center')}
         disabled={!filePath}
-        title="父居中：同层同行、父卡居中于其子树；层次对齐：同层卡片顶部对齐（兄弟按自身宽度排）；叶子优先：所有叶子拉到同一深度"
+        title="父居中（默认）：同层同行、父卡居中于其子树；叶子优先：所有叶子拉到同一深度（dagre）"
       >
-        布局：{align === 'center' ? '父居中' : align === 'level' ? '层次对齐' : '叶子优先'}
+        布局：{align === 'center' ? '父居中' : '叶子优先'}
       </button>
       <button onClick={() => setView(view === 'canvas' ? 'markdown' : 'canvas')} disabled={!filePath}>
         {view === 'canvas' ? '画布 ⇄ Markdown' : 'Markdown ⇄ 画布'}
