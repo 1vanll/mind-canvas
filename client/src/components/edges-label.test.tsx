@@ -86,3 +86,46 @@ describe('Edges 向上分叉徽标（^）', () => {
     expect(onEditLabel).not.toHaveBeenCalled()
   })
 })
+
+describe('Edges 端点锚定：仅 side=left 走侧缘，普通边一律 底→顶', () => {
+  // 回归：曾按「子中心在父左侧」猜侧边——任何分支布局里左边那个子都满足，
+  // 导致 真实文件 文件的根→左子连线从根底弯向侧边（视觉像挂在侧边）。
+  const pos = {
+    root: { id: 'root', x: 400, y: 0, w: 280, h: 80 },
+    leftKid: { id: 'leftKid', x: 0, y: 200, w: 280, h: 80 },   // 中心 140 < 根中心 540
+    rightKid: { id: 'rightKid', x: 800, y: 200, w: 280, h: 80 },
+  }
+  const firstPath = (c: HTMLElement) => c.querySelector('path.edge-hit')!.getAttribute('d')!
+
+  it('默认布局：子在父左侧仍是 底→顶 垂直边（起点=根底中心，终点=子顶中心）', () => {
+    const { container } = render(
+      <Edges positions={pos} edges={[{ from: 'root', to: 'leftKid', labelFrom: 'root' }]} dir="TB" />,
+    )
+    expect(firstPath(container)).toBe('M540,80 C540,140 140,140 140,200')
+  })
+
+  it('side=left（〔左侧〕标记）：从父左缘水平出入，控制点在 X 轴', () => {
+    const { container } = render(
+      <Edges positions={pos} edges={[{ from: 'root', to: 'leftKid', side: 'left', labelFrom: 'root' }]} dir="TB" />,
+    )
+    // 起点 (400,40) 父左缘中点 → 终点 (280,240) 子右缘中点；c1=(400+280)/2=340 在 X
+    expect(firstPath(container)).toBe('M400,40 C340,40 340,240 280,240')
+  })
+
+  it('LR 默认：子在父上方仍是 右→左 水平边', () => {
+    const { container } = render(
+      <Edges positions={pos} edges={[{ from: 'root', to: 'leftKid', labelFrom: 'root' }]} dir="LR" />,
+    )
+    // 起点 (680,40) 父右缘中点 → 终点 (0,240) 子左缘中点
+    expect(firstPath(container)).toBe('M680,40 C340,40 340,240 0,240')
+  })
+
+  it('↓ 标签徽章落在曲线中点', () => {
+    const { container } = render(
+      <Edges positions={pos} edges={[{ from: 'root', to: 'leftKid', label: '进一步', labelFrom: 'root' }]} dir="TB" />,
+    )
+    const t = container.querySelector('.edge-label-badge')!.getAttribute('transform')!
+    // 垂直边 t=0.5：x 恰为两端中点
+    expect(t).toContain('340,')
+  })
+})

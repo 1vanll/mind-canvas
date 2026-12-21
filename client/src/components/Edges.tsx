@@ -33,26 +33,36 @@ export default function Edges({
   /** 指针进入 ^ 徽标：调用方据此取消 hover 清除定时器 */
   onUpForkHover?: () => void
 }) {
-  // 端点按相对位置自适应：子结点在父卡的兄弟轴负方向（左侧/上方）时，从侧缘出入
-  const anchors = (a: PositionedNode, b: PositionedNode) => {
+  // 端点：默认底→顶（TB）/ 右→左（LR）；仅 side='left'（〔左侧〕标记）的边用侧缘出入。
+  // 绝不按「子中心在父左侧」猜——任何分支布局里左边那个子都满足，会把普通边画成侧弧。
+  const anchors = (a: PositionedNode, b: PositionedNode, isLeft = false) => {
     if (dir === 'TB') {
-      if (b.x + b.w / 2 < a.x + a.w / 2) {
-        return { x1: a.x, y1: a.y + a.h / 2, x2: b.x + b.w, y2: b.y + b.h / 2, c1: (a.y + a.h / 2 + b.y + b.h / 2) / 2, vertical: false }
+      if (isLeft) {
+        return { x1: a.x, y1: a.y + a.h / 2, x2: b.x + b.w, y2: b.y + b.h / 2, c1: (a.x + b.x + b.w) / 2, vertical: false }
       }
       const x1 = a.x + a.w / 2, y1 = a.y + a.h, x2 = b.x + b.w / 2, y2 = b.y
       return { x1, y1, x2, y2, c1: (y1 + y2) / 2, vertical: true }
     }
-    if (b.y + b.h / 2 < a.y + a.h / 2) {
-      return { x1: a.x + a.w / 2, y1: a.y, x2: b.x + b.w / 2, y2: b.y + b.h, c1: (a.x + a.w / 2 + b.x + b.w / 2) / 2, vertical: true }
+    if (isLeft) {
+      return { x1: a.x + a.w / 2, y1: a.y, x2: b.x + b.w / 2, y2: b.y + b.h, c1: (a.y + b.y + b.h) / 2, vertical: true }
     }
     const y1 = a.y + a.h / 2, x1 = a.x + a.w, y2 = b.y + b.h / 2, x2 = b.x
     return { x1, y1, x2, y2, c1: (x1 + x2) / 2, vertical: false }
   }
-  const pathOf = (a: PositionedNode, b: PositionedNode) => {
-    const k = anchors(a, b)
+  const pathOf = (a: PositionedNode, b: PositionedNode, isLeft = false) => {
+    const k = anchors(a, b, isLeft)
     return k.vertical
       ? `M${k.x1},${k.y1} C${k.x1},${k.c1} ${k.x2},${k.c1} ${k.x2},${k.y2}`
       : `M${k.x1},${k.y1} C${k.c1},${k.y1} ${k.c1},${k.y2} ${k.x2},${k.y2}`
+  }
+  // 贝塞尔在 t 处的点：与 pathOf 同一组控制点——垂直边 (x1,c1)/(x2,c1)，水平边 (c1,y1)/(c1,y2)
+  const bezierAt = (k: ReturnType<typeof anchors>, t: number) => {
+    const mt = 1 - t
+    const p1x = k.vertical ? k.x1 : k.c1, p1y = k.vertical ? k.c1 : k.y1
+    const p2x = k.vertical ? k.x2 : k.c1, p2y = k.vertical ? k.c1 : k.y2
+    const x = mt * mt * mt * k.x1 + 3 * mt * mt * t * p1x + 3 * mt * t * t * p2x + t * t * t * k.x2
+    const y = mt * mt * mt * k.y1 + 3 * mt * mt * t * p1y + 3 * mt * t * t * p2y + t * t * t * k.y2
+    return { x, y }
   }
 
   return (
@@ -66,12 +76,12 @@ export default function Edges({
         const a = positions[e.from]
         const b = positions[e.to]
         if (!a || !b) return null
-        const k = anchors(a, b)
-        const showBadge = `translate(${(k.x1 + k.x2) / 2},${(k.y1 + k.y2) / 2})`
+        const isLeft = e.side === 'left'
+        const k = anchors(a, b, isLeft)
         return (
           <g key={`${e.from}->${e.to}`}>
             <path
-              d={pathOf(a, b)}
+              d={pathOf(a, b, isLeft)}
               fill="none"
               stroke={e.dashed ? '#9b59b6' : '#5a6274'}
               strokeWidth={e.dashed ? 1.8 : 1.6}
@@ -81,7 +91,7 @@ export default function Edges({
             />
             {/* 透明加粗命中区：双击箭头编辑分叉标签（无标签也能加） */}
             <path
-              d={pathOf(a, b)}
+              d={pathOf(a, b, isLeft)}
               fill="none"
               stroke="transparent"
               strokeWidth={16}
@@ -96,10 +106,7 @@ export default function Edges({
             {onUpFork && e.from === upForkFrom && (
               <g
                 /* 沿边 35% 处（靠父卡）：边中点常被 ↓ 标签徽标整块盖住 */
-                /* 沿边 35% 处（靠父卡）：边中点常被 ↓ 标签徽标整块盖住 */
-                transform={dir === 'TB'
-                  ? `translate(${(a.x + a.w / 2) + 0.35 * ((b.x + b.w / 2) - (a.x + a.w / 2))},${(a.y + a.h) + 0.35 * (b.y - (a.y + a.h))})`
-                  : `translate(${(a.x + a.w) + 0.35 * (b.x - (a.x + a.w))},${(a.y + a.h / 2) + 0.35 * ((b.y + b.h / 2) - (a.y + a.h / 2))})`}
+                transform={`translate(${bezierAt(k, 0.35).x},${bezierAt(k, 0.35).y})`}
                 onMouseEnter={() => onUpForkHover?.()}
                 className="edge-upfork-badge"
                 data-edge-from={e.from}
@@ -117,11 +124,7 @@ export default function Edges({
             )}
             {e.label && (
               <g
-                transform={
-                  dir === 'TB'
-                    ? `translate(${(a.x + a.w / 2 + b.x + b.w / 2) / 2},${(a.y + a.h + b.y) / 2})`
-                    : `translate(${(a.x + a.w + b.x) / 2},${(a.y + a.h / 2 + b.y + b.h / 2) / 2})`
-                }
+                transform={`translate(${bezierAt(k, 0.5).x},${bezierAt(k, 0.5).y})`}
                 className="edge-label-badge"
                 data-edge-to={e.to}
                 style={{ pointerEvents: 'auto', cursor: 'pointer' }}
