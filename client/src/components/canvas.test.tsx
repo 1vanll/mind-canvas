@@ -91,7 +91,36 @@ describe('Canvas 渲染', () => {
     await waitFor(() => expect(inner.style.transform).toContain('translate(0px, -100px)'))
 
     fireEvent.wheel(vp, { deltaY: 100, ctrlKey: true })
-    await waitFor(() => expect(inner.style.transform).toContain('scale(0.88'))
+    await waitFor(() => {
+      const m = /scale\(([-\d.]+)\)/.exec(inner.style.transform)
+      expect(m).toBeTruthy()
+      const z = Number(m![1])
+      // 一次滚轮 deltaY=100 缩放幅度要小（旧实现 0.88 一步太大）
+      expect(z).toBeLessThan(1)
+      expect(z).toBeGreaterThan(0.93)
+    })
+  })
+
+  it('Ctrl+滚轮缩放围绕视野中心：缩放前后视口中心对应的画布内容不变', async () => {
+    render(<Canvas />)
+    const vp = document.querySelector('.canvas-viewport') as HTMLElement
+    const inner = document.querySelector('.canvas-inner') as HTMLElement
+    Object.defineProperty(vp, 'clientWidth', { value: 800, configurable: true })
+    Object.defineProperty(vp, 'clientHeight', { value: 600, configurable: true })
+    // 先平移，确保视野中心不是画布原点
+    fireEvent.wheel(vp, { deltaY: 100 })
+    await waitFor(() => expect(inner.style.transform).toContain('translate(0px, -100px)'))
+    const parse = () => {
+      const m = /translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([-\d.]+)\)/.exec(inner.style.transform)!
+      return { x: Number(m[1]), y: Number(m[2]), z: Number(m[3]) }
+    }
+    const before = parse()
+    const centerBefore = { x: (400 - before.x) / before.z, y: (300 - before.y) / before.z }
+    fireEvent.wheel(vp, { deltaY: 100, ctrlKey: true })
+    await waitFor(() => expect(parse().z).not.toBe(before.z))
+    const after = parse()
+    expect((400 - after.x) / after.z).toBeCloseTo(centerBefore.x, 5)
+    expect((300 - after.y) / after.z).toBeCloseTo(centerBefore.y, 5)
   })
 
   it('可缩小到 10%（最小缩放幅度足够看全大树），继续滚不再变小', async () => {

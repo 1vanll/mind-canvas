@@ -17,6 +17,7 @@ import RootNodeDialog from './RootNodeDialog'
 
 const MIN_ZOOM = 0.1 // 最小缩放 10%（大文件可缩到整棵树总览）
 const MAX_ZOOM = 2.5
+const ZOOM_WHEEL_RATE = 0.0005 // 滚轮缩放灵敏度：每 100 deltaY 约 ±5%（指数缩放，低倍率下也不会一步跳过头）
 
 function cardSizeKey(text: string): string {
   return stripNodeDecorations(text).trim()
@@ -67,6 +68,11 @@ export default function Canvas() {
   })))
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
+  // 滚轮监听只挂一次，用 ref 读取最新 zoom/pan（避免闭包拿到旧值）
+  const zoomRef = useRef(1)
+  const panRef = useRef({ x: 0, y: 0 })
+  zoomRef.current = zoom
+  panRef.current = pan
   const [viewPath, setViewPath] = useState<string | null>(null)
   // 每棵树（shell 块）独立偏移；按文件持久化到 localStorage，不写进 .md
   const [blockOffsets, setBlockOffsets] = useState<Record<number, { x: number; y: number }>>({})
@@ -141,9 +147,26 @@ export default function Canvas() {
       if (target.closest('textarea, input, .card-edit, .stream-pre, .move-popover, .modal, .annotation-edit')) return
       e.preventDefault()
       if (e.ctrlKey || e.metaKey) {
-        setZoom((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z - e.deltaY * 0.0012)))
+        const z = zoomRef.current
+        const p = panRef.current
+        // 指数缩放：同一 deltaY 在任意倍率下都是固定比例变化
+        const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z * Math.exp(-e.deltaY * ZOOM_WHEEL_RATE)))
+        if (next === z) return
+        // 围绕视野中心缩放：缩放前后视口中心对应的画布世界坐标不变
+        const cx = el.clientWidth / 2
+        const cy = el.clientHeight / 2
+        const nextPan = {
+          x: cx - ((cx - p.x) / z) * next,
+          y: cy - ((cy - p.y) / z) * next,
+        }
+        zoomRef.current = next
+        panRef.current = nextPan
+        setZoom(next)
+        setPan(nextPan)
       } else {
-        setPan((p) => ({ x: p.x, y: p.y - e.deltaY }))
+        const next = { x: panRef.current.x, y: panRef.current.y - e.deltaY }
+        panRef.current = next
+        setPan(next)
       }
     }
     el.addEventListener('wheel', onWheel, { passive: false })
