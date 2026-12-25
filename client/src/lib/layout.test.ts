@@ -370,3 +370,208 @@ describe('estimateSize 图片结点（带标记）', () => {
     expect(estimateSize({ text: '![](attachments/a.png) ✦', contLines: [] })).toEqual({ w: 320, h: 240 })
   })
 })
+
+describe('汇聚结点布局（多入边 → 下一层居中）', () => {
+  const S = (id: string) => ({ id, w: 280, h: 80 })
+  const overlap = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
+    Math.min(a.x + a.w, b.x + b.w) > Math.max(a.x, b.x) && Math.min(a.y + a.h, b.y + b.h) > Math.max(a.y, b.y)
+
+  it('TB：汇聚结点在来源下一层、水平居中于选中来源的中间位置，互不重叠', () => {
+    const items = ['root', 'A', 'B', 'C', 'N'].map(S)
+    const edges = [
+      { from: 'root', to: 'A' }, { from: 'root', to: 'B' }, { from: 'root', to: 'C' },
+      { from: 'A', to: 'N' }, { from: 'B', to: 'N' },
+    ]
+    const pos = layoutGraph(items, edges, 'TB', 'center')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    expect(by.N.y).toBeGreaterThanOrEqual(by.A.y + by.A.h) // 下一层
+    expect(by.N.y).toBe(by.A.y + by.A.h + 70) // 与下一层的层间距一致
+    expect(by.A.y).toBe(by.B.y) // 来源同级同行
+    const mid = ((by.A.x + by.A.w / 2) + (by.B.x + by.B.w / 2)) / 2
+    expect(by.N.x + by.N.w / 2).toBeCloseTo(mid, 0) // 选中两者中间
+    for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) expect(overlap(pos[i], pos[j])).toBe(false)
+  })
+
+  it('来源各自有子结点时，汇聚卡也不与它们重叠', () => {
+    const items = ['root', 'A', 'B', 'a1', 'b1', 'N'].map(S)
+    const edges = [
+      { from: 'root', to: 'A' }, { from: 'root', to: 'B' },
+      { from: 'A', to: 'a1' }, { from: 'B', to: 'b1' },
+      { from: 'A', to: 'N' }, { from: 'B', to: 'N' },
+    ]
+    const pos = layoutGraph(items, edges, 'TB', 'center')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    expect(by.N.y).toBeGreaterThanOrEqual(by.A.y + by.A.h)
+    for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) expect(overlap(pos[i], pos[j])).toBe(false)
+  })
+
+  it('LR：汇聚卡在来源右侧一列、垂直居中', () => {
+    const items = ['root', 'A', 'B', 'N'].map(S)
+    const edges = [
+      { from: 'root', to: 'A' }, { from: 'root', to: 'B' },
+      { from: 'A', to: 'N' }, { from: 'B', to: 'N' },
+    ]
+    const pos = layoutGraph(items, edges, 'LR', 'center')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    expect(by.N.x).toBeGreaterThanOrEqual(by.A.x + by.A.w)
+    const mid = ((by.A.y + by.A.h / 2) + (by.B.y + by.B.h / 2)) / 2
+    expect(by.N.y + by.N.h / 2).toBeCloseTo(mid, 0)
+  })
+})
+
+describe('汇聚结点不改变同层兄弟的左右顺序', () => {
+  const S = (id: string, w = 280) => ({ id, w, h: 80 })
+  const order = (pos: ReturnType<typeof layoutGraph>, ids: string[]) =>
+    ids.map((id) => pos.find((p) => p.id === id)!.x)
+
+  it('带子树的兄弟汇聚后，本层顺序仍按文档顺序 A → B → C', () => {
+    const items = ['P', 'A', 'B', 'C', 'a1', 'b1', 'b2', 'c1', 'N'].map((id) => S(id))
+    const edges = [
+      { from: 'P', to: 'A' }, { from: 'P', to: 'B' }, { from: 'P', to: 'C' },
+      { from: 'A', to: 'a1' }, { from: 'B', to: 'b1' }, { from: 'B', to: 'b2' }, { from: 'C', to: 'c1' },
+      { from: 'A', to: 'N', converge: true }, { from: 'C', to: 'N', converge: true },
+    ]
+    const pos = layoutGraph(items, edges, 'TB', 'center')
+    const xs = order(pos, ['A', 'B', 'C'])
+    expect(xs[0]).toBeLessThan(xs[1])
+    expect(xs[1]).toBeLessThan(xs[2])
+    const n = pos.find((p) => p.id === 'N')!
+    const a = pos.find((p) => p.id === 'A')!
+    expect(n.y).toBeGreaterThanOrEqual(a.y + a.h) // 汇聚卡在下一层
+  })
+
+  it('4 个兄弟汇聚中间两个：A,B,C,D 顺序不变，汇聚卡居中于 B、C 之间', () => {
+    const items = ['P', 'A', 'B', 'C', 'D', 'N'].map((id) => S(id))
+    const edges = [
+      { from: 'P', to: 'A' }, { from: 'P', to: 'B' }, { from: 'P', to: 'C' }, { from: 'P', to: 'D' },
+      { from: 'B', to: 'N', converge: true }, { from: 'C', to: 'N', converge: true },
+    ]
+    const pos = layoutGraph(items, edges, 'TB', 'center')
+    const xs = order(pos, ['A', 'B', 'C', 'D'])
+    expect(xs[0]).toBeLessThan(xs[1])
+    expect(xs[1]).toBeLessThan(xs[2])
+    expect(xs[2]).toBeLessThan(xs[3])
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    const mid = ((by.B.x + by.B.w / 2) + (by.C.x + by.C.w / 2)) / 2
+    expect(by.N.x + by.N.w / 2).toBeCloseTo(mid, 0)
+  })
+})
+
+describe('汇聚与横向展开（〔左侧〕/〔右侧〕）共存', () => {
+  const S = (id: string) => ({ id, w: 280, h: 80 })
+
+  it('同一棵树有汇聚结点时，右侧展开的子卡仍与父卡同行在右侧；汇聚卡仍在下层居中', () => {
+    const items = ['root', 'A', 'B', 'N', 'A1', 'S'].map(S)
+    const edges = [
+      { from: 'root', to: 'A' }, { from: 'root', to: 'B' },
+      { from: 'A', to: 'A1' },
+      { from: 'A', to: 'S', side: 'right' as const },
+      { from: 'A', to: 'N', converge: true }, { from: 'B', to: 'N', converge: true },
+    ]
+    const pos = layoutGraph(items, edges, 'TB', 'center')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    expect(by.S.y).toBeCloseTo(by.A.y, 0) // 同行
+    expect(by.S.x).toBeGreaterThanOrEqual(by.A.x + by.A.w) // 紧贴右侧
+    expect(by.N.y).toBeGreaterThanOrEqual(by.A.y + by.A.h) // 汇聚卡在下一层
+  })
+})
+
+describe('横向子结点纵列以父卡为中心', () => {
+  const S = (id: string, h = 80) => ({ id, w: 280, h })
+
+  it('右侧展开 3 个子结点纵向排列：父卡中心与中间子卡对齐，整列上下对称', () => {
+    const items = ['p', 'r1', 'r2', 'r3'].map((id) => S(id))
+    const edges = [
+      { from: 'p', to: 'r1', side: 'right' as const },
+      { from: 'p', to: 'r2', side: 'right' as const },
+      { from: 'p', to: 'r3', side: 'right' as const },
+    ]
+    const pos = layoutGraph(items, edges, 'TB', 'center')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    const parentMid = by.p.y + by.p.h / 2
+    // 纵向顺序
+    expect(by.r1.y).toBeLessThan(by.r2.y)
+    expect(by.r2.y).toBeLessThan(by.r3.y)
+    // 父卡位于整列中间：整列上下沿关于父卡中心对称，中间子卡中心与父卡中心对齐
+    expect((by.r1.y + (by.r3.y + by.r3.h)) / 2).toBeCloseTo(parentMid, 0)
+    expect(by.r2.y + by.r2.h / 2).toBeCloseTo(parentMid, 0)
+    // 子卡之间不重叠
+    expect(by.r2.y).toBeGreaterThanOrEqual(by.r1.y + by.r1.h)
+    expect(by.r3.y).toBeGreaterThanOrEqual(by.r2.y + by.r2.h)
+  })
+
+  it('左侧展开 2 个子结点：父卡中心落在两个子卡之间的正中', () => {
+    const items = ['p', 'l1', 'l2'].map((id) => S(id))
+    const edges = [
+      { from: 'p', to: 'l1', side: 'left' as const },
+      { from: 'p', to: 'l2', side: 'left' as const },
+    ]
+    const pos = layoutGraph(items, edges, 'TB', 'center')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    const parentMid = by.p.y + by.p.h / 2
+    expect((by.l1.y + by.l1.h / 2 + by.l2.y + by.l2.h / 2) / 2).toBeCloseTo(parentMid, 0)
+    expect(by.l1.x + by.l1.w).toBeLessThanOrEqual(by.p.x)
+  })
+})
+
+describe('统一分叉名统一占位', () => {
+  const S = (id: string) => ({ id, w: 280, h: 80 })
+  it('TB：gapLabel（统一分叉名）让横向分叉间距按文字宽度留足', () => {
+    const items = ['root', 'side'].map(S)
+    const gapOf = (gapLabel?: string) => {
+      const edges = [{ from: 'root', to: 'side', side: 'right' as const, gapLabel }]
+      const by = Object.fromEntries(layoutGraph(items, edges, 'TB', 'center').map((p) => [p.id, p]))
+      return by.side.x - (by.root.x + by.root.w)
+    }
+    expect(gapOf()).toBe(48)
+    expect(gapOf('一段非常非常长的统一分叉名')).toBeGreaterThan(48)
+  })
+})
+
+describe('汇聚居中：中间来源已有子结点时仍居中', () => {
+  const S = (id: string) => ({ id, w: 280, h: 80 })
+  const center = (p: { x: number; w: number }) => p.x + p.w / 2
+
+  it('奇数 3 个来源，中间来源有子结点：汇聚卡与中间来源中心对齐（不偏到其子卡队列末尾）', () => {
+    const items = ['P', 'A', 'B', 'C', 'b1', 'N'].map(S)
+    const edges = [
+      { from: 'P', to: 'A' }, { from: 'P', to: 'B' }, { from: 'P', to: 'C' },
+      { from: 'B', to: 'b1' },
+      { from: 'A', to: 'N', converge: true }, { from: 'B', to: 'N', converge: true }, { from: 'C', to: 'N', converge: true },
+    ]
+    const pos = layoutGraph(items, edges, 'TB', 'center')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    expect(center(by.N)).toBeCloseTo(center(by.B), 0)
+    expect(center(by.N)).toBeCloseTo((center(by.A) + center(by.C)) / 2, 0)
+    expect(by.N.y).toBeGreaterThanOrEqual(by.A.y + by.A.h)
+    expect(by.N.x + by.N.w <= by.b1.x || by.b1.x + by.b1.w <= by.N.x).toBe(true) // 不与 b1 重叠
+  })
+
+  it('非相邻偶数来源 A,C（中间 B 有两个子卡）：汇聚卡仍居中于 A、C 之间', () => {
+    const items = ['P', 'A', 'B', 'C', 'b1', 'b2', 'N'].map(S)
+    const edges = [
+      { from: 'P', to: 'A' }, { from: 'P', to: 'B' }, { from: 'P', to: 'C' },
+      { from: 'B', to: 'b1' }, { from: 'B', to: 'b2' },
+      { from: 'A', to: 'N', converge: true }, { from: 'C', to: 'N', converge: true },
+    ]
+    const pos = layoutGraph(items, edges, 'TB', 'center')
+    const by = Object.fromEntries(pos.map((p) => [p.id, p]))
+    expect(center(by.N)).toBeCloseTo((center(by.A) + center(by.C)) / 2, 0)
+    const overlap = (p: typeof pos[0], q: typeof pos[0]) =>
+      Math.min(p.x + p.w, q.x + q.w) > Math.max(p.x, q.x) && Math.min(p.y + p.h, q.y + q.h) > Math.max(p.y, q.y)
+    for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) expect(overlap(pos[i], pos[j])).toBe(false)
+  })
+
+  it('LR：多横向子结点居中后所有坐标仍 >= 0（不因负偏移被画布裁掉）且互不重叠', () => {
+    const items = ['P', 'l1', 'l2', 'r1', 'r2', 'r3'].map(S)
+    const edges = [
+      { from: 'P', to: 'l1', side: 'left' as const }, { from: 'P', to: 'l2', side: 'left' as const },
+      { from: 'P', to: 'r1', side: 'right' as const }, { from: 'P', to: 'r2', side: 'right' as const }, { from: 'P', to: 'r3', side: 'right' as const },
+    ]
+    const pos = layoutGraph(items, edges, 'LR', 'center')
+    for (const p of pos) { expect(p.x).toBeGreaterThanOrEqual(0); expect(p.y).toBeGreaterThanOrEqual(0) }
+    const overlap = (p: typeof pos[0], q: typeof pos[0]) =>
+      Math.min(p.x + p.w, q.x + q.w) > Math.max(p.x, q.x) && Math.min(p.y + p.h, q.y + q.h) > Math.max(p.y, q.y)
+    for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) expect(overlap(pos[i], pos[j])).toBe(false)
+  })
+})

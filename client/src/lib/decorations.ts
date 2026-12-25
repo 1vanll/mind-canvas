@@ -15,4 +15,7 @@ export function stripNodeDecorations(text: string): string {
     .replace(/\s*〔右侧〕/g, '')
     .replace(/\s*〔分叉[红橙绿蓝紫]〕/g, '')
     .replace(/\s*〔文在上〕/g, '')
+    .replace(/\s*〔#[^〕]*〕/g, '')
+    .replace(/\s*〔汇聚[^〕]*〕/g, '')
+    .replace(/\s*〔[下左右]分叉名:[^〕]*〕/g, '')
 }

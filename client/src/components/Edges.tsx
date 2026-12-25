@@ -1,4 +1,5 @@
 // 连线层：SVG 贝塞尔 + 边徽章（edgeLabel → 分叉类型标注）
+import type { ForkScope } from '../lib/tree'
 import type { PositionedNode } from '../lib/layout'
 import { FORK_COLOR_HEX, FORK_COLOR_ORDER, type ForkColor } from '../lib/forkColors'
 
@@ -12,6 +13,43 @@ export interface EdgeSpec {
   dashed?: boolean // 候选（❓）路径用虚线
   side?: 'left' | 'right' // 横向子结点（〔左侧〕/〔右侧〕标记）：连线从父卡侧缘出入
   color?: ForkColor // 该父结点下分叉线颜色（〔分叉蓝〕等），无则默认色
+  converge?: boolean // 汇聚边（来源→汇聚结点）：不支持改分叉标签 / 向上分叉
+  gapLabel?: string // 仅布局用：横向间距按此文字宽度留足（统一分叉名）
+}
+
+/** 父结点某个分叉层级的统一名称（渲染在分叉线之间） */
+export interface ForkGroupLabel {
+  parentId: string
+  scope: ForkScope
+  label: string
+  childIds: string[]
+}
+
+/** 统一分叉名锚点：落在该组分叉线之间（垂直分叉紧贴父卡出线口，侧向分叉在两列之间的间隙中点） */
+export function forkGroupPoint(p: PositionedNode, kids: PositionedNode[], scope: ForkScope, dir: 'TB' | 'LR'): { x: number; y: number } {
+  const OUTLET_GAP = 16 // 垂直分叉统一名距父卡出线口的距离
+  if (dir === 'TB') {
+    if (scope === 'down') {
+      return { x: p.x + p.w / 2, y: p.y + p.h + OUTLET_GAP }
+    }
+    const cy = p.y + p.h / 2
+    if (scope === 'right') {
+      const childLeft = Math.min(...kids.map((k) => k.x))
+      return { x: (p.x + p.w + childLeft) / 2, y: cy }
+    }
+    const childRight = Math.max(...kids.map((k) => k.x + k.w))
+    return { x: (p.x + childRight) / 2, y: cy }
+  }
+  if (scope === 'down') {
+    return { x: p.x + p.w + OUTLET_GAP, y: p.y + p.h / 2 }
+  }
+  const cx = p.x + p.w / 2
+  if (scope === 'right') {
+    const childTop = Math.min(...kids.map((k) => k.y))
+    return { x: cx, y: (p.y + p.h + childTop) / 2 }
+  }
+  const childBottom = Math.max(...kids.map((k) => k.y + k.h))
+  return { x: cx, y: (p.y + childBottom) / 2 }
 }
 
 export default function Edges({
@@ -19,6 +57,8 @@ export default function Edges({
   edges,
   dir,
   onEditLabel,
+  groupLabels,
+  onEditGroupLabel,
   markerId = 'arr',
   upForkFrom,
   onUpFork,
@@ -28,6 +68,9 @@ export default function Edges({
   edges: (EdgeSpec & { labelFrom: string })[]
   dir: 'TB' | 'LR'
   onEditLabel?: (toId: string, anchor: { x: number; y: number }) => void
+  /** 统一分叉名（画在分叉线之间） */
+  groupLabels?: ForkGroupLabel[]
+  onEditGroupLabel?: (parentId: string, scope: ForkScope, childId: string, anchor: { x: number; y: number }) => void
   markerId?: string
   /** hover 中的父结点：只给它的出边显示 ^ 向上分叉徽标 */
   upForkFrom?: string | null
@@ -180,10 +223,10 @@ export default function Edges({
               style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
               onDoubleClick={(ev) => {
                 ev.stopPropagation()
-                onEditLabel?.(e.to, { x: ev.clientX, y: ev.clientY })
+                if (!e.converge) onEditLabel?.(e.to, { x: ev.clientX, y: ev.clientY })
               }}
             />
-            {onUpFork && e.from === upForkFrom && (
+            {onUpFork && e.from === upForkFrom && !e.converge && (
               <g
                 /* 沿边 35% 处（靠父卡）：边中点常被 ↓ 标签徽标整块盖住 */
                 transform={`translate(${pointAt(k, 0.35, singleSide).x},${pointAt(k, 0.35, singleSide).y})`}
@@ -238,6 +281,33 @@ export default function Edges({
                 </text>
               </g>
             ) : null}
+          </g>
+        )
+      })}
+      {groupLabels?.map((g) => {
+        const p = positions[g.parentId]
+        const kids = g.childIds.map((id) => positions[id]).filter((x): x is PositionedNode => !!x)
+        if (!p || kids.length === 0) return null
+        const pt = forkGroupPoint(p, kids, g.scope, dir)
+        const w = g.label.length * 12 + 18
+        return (
+          <g
+            key={`fork-group-${g.parentId}-${g.scope}`}
+            transform={`translate(${pt.x},${pt.y})`}
+            className="edge-group-label"
+            data-fork-parent={g.parentId}
+            data-fork-scope={g.scope}
+            style={{ pointerEvents: 'auto', cursor: 'pointer' }}
+            onDoubleClick={(ev) => {
+              ev.stopPropagation()
+              onEditGroupLabel?.(g.parentId, g.scope, g.childIds[0], { x: ev.clientX, y: ev.clientY })
+            }}
+          >
+            <rect x={-w / 2} y={-10} rx={10} ry={10} width={w} height={20}
+              fill="rgba(194,143,74,.16)" stroke={LABEL_COLOR} strokeWidth="1.2" />
+            <text textAnchor="middle" dominantBaseline="middle" fontSize="10.5" fill={LABEL_COLOR}>
+              {g.label}
+            </text>
           </g>
         )
       })}

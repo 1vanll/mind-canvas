@@ -3,10 +3,10 @@
 
 import { create } from 'zustand'
 import { api, ApiError, streamAi, streamAiStructure } from './api'
-import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode } from './lib/tree'
+import { parseMd, serializeMd, getNode, type ParseResult, type TreeBlock, type TreeNode, type ForkScope } from './lib/tree'
 import { WORKSPACE_DIR } from './lib/workspace'
 import { stripNodeDecorations } from './lib/decorations'
-import { insertBetween, updateNodeText, setImageTextAbove, insertCandidates, type NodeSide, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblingsWithInfo, splitNodeToNewBlock, mergeNodeToBlockWithInfo, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, toggleNodeSide, setForkColor as setForkColorOp, setEdgeLabel as setEdgeLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
+import { insertBetween, updateNodeText, setImageTextAbove, insertCandidates, type NodeSide, insertChild, insertChildWithInfo, insertSiblingWithInfo, adoptCandidate, rejectCandidate, subtreeMarkdown, toggleTodo, treeSpecToLines, appendTreeSpecBlock, moveNodeWithInfo, absorbSiblingsWithInfo, splitNodeToNewBlock, mergeNodeToBlockWithInfo, createConvergenceNode, addAnnotation, updateAnnotation, deleteAnnotation, setCardColor, setCardAlign, toggleNodeSide, setForkColor as setForkColorOp, setEdgeLabel as setEdgeLabelOp, setForkLabel as setForkLabelOp, nodeLabels, assertSafeRootText, type MovePlacement, type MergeMode, type CardColor, type CardAlign } from './lib/lineOps'
 import type { ForkColor } from './lib/forkColors'
 
 export type ViewMode = 'canvas' | 'markdown'
@@ -131,6 +131,8 @@ interface AppState {
   selectedIds: string[]
   editingId: string | null
   addingTo: { anchorId: string; mode: AddMode; side?: NodeSide } | null
+  /** 汇聚结点选择态：锚点卡片 + 已选中的同级结点 id（含锚点） */
+  converge: { anchorId: string; selected: string[] } | null
   focusRequest: number
   lastFile: string | null
   docVersion: number
@@ -169,6 +171,10 @@ interface AppState {
   beginAdd(mode: AddMode, anchorId?: string, side?: NodeSide): void
   addBlankChild(nodeId: string, side?: NodeSide): void
   cancelAdd(): void
+  startConverge(nodeId: string): void
+  toggleConvergeNode(nodeId: string): void
+  confirmConverge(): void
+  cancelConverge(): void
   submitAdd(text: string, fork?: import('./lib/lineOps').ForkType): void
   toggleTodoNode(id: string): void
   moveNodeTo(nodeId: string, targetId: string | null, side?: MovePlacement): void
@@ -197,6 +203,7 @@ interface AppState {
   setForkColor(nodeId: string, color: ForkColor | null): void
   toggleImageTextAbove(nodeId: string): void
   setRelationLabel(nodeId: string, label: string | null): void
+  setForkLabel(nodeId: string, scope: ForkScope, label: string | null): void
   rejectCheck(): void
   startArchive(nodeId: string): Promise<boolean>
   submitArchive(): Promise<boolean>
@@ -226,7 +233,9 @@ export function nodeTextKey(text: string): string {
 
 function findSameBlock(pr: ParseResult, blockIndex: number, rootText: string): TreeBlock | undefined {
   // 只认发起时的块序号 + 根文本；绝不回退到另一棵同根树（AI 不得跨树写）
-  return pr.blocks.find((b) => b.blockIndex === blockIndex && blockRootText(pr, b) === rootText)
+  // 用 nodeTextKey 比较：行尾装饰/引用标记变化（如根卡补 〔#id〕）不影响同块判定
+  const rootKey = nodeTextKey(rootText)
+  return pr.blocks.find((b) => b.blockIndex === blockIndex && nodeTextKey(blockRootText(pr, b)) === rootKey)
 }
 
 function relocateSelection(prevPr: ParseResult, nextPr: ParseResult, selectedId: string | null): string | null {
@@ -391,6 +400,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectedIds: [],
   editingId: null,
   addingTo: null,
+  converge: null,
   focusRequest: 0,
   lastFile: readLastFile(),
   docVersion: 0,
@@ -432,7 +442,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const pr = parseMd(content)
       set({
         filePath: path, pr, lines: pr.lines, hash, dirty: false, mixedEol: pr.mixedEol, collapsed: new Set<string>(), collapsedSides: {},
-        error: null, addingTo: null, lastFile: path, selectedId: null, selectedIds: [], editingId: null, saving: false,
+        error: null, addingTo: null, converge: null, lastFile: path, selectedId: null, selectedIds: [], editingId: null, saving: false,
         aiBusy: false, checkDraft: null, docVersion: get().docVersion + 1, streamText: null, streamAction: null, treeDraft: null,
         undoStack: [],
         promptHistory: readPromptHistory(path),
@@ -555,6 +565,17 @@ export const useAppStore = create<AppState>((set, get) => ({
           return id ? { ...addingTo, anchorId: id } : null
         })()
       : null
+    const prevConverge = get().converge
+    const nextConverge = prevConverge
+      ? (() => {
+          const anchorId = relocateSelection(pr, nextPr, prevConverge.anchorId)
+          if (!anchorId) return null
+          const selected = prevConverge.selected
+            .map((id) => relocateSelection(pr, nextPr, id))
+            .filter((id): id is string => !!id)
+          return { anchorId, selected: selected.length ? selected : [anchorId] }
+        })()
+      : null
     set({
       lines: next, pr: nextPr, dirty: true, docVersion: get().docVersion + 1,
       selectedIds: nextSelectedIds,
@@ -563,6 +584,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       collapsed: nextCollapsed,
       collapsedSides: nextCollapsedSides,
       addingTo: nextAdding,
+      converge: nextConverge,
       // 任何非本次 explain-up 结果的编辑都让 ↻ 失效（不挂到语义已变的行上）
       regenTarget: opts?.keepRegen ? get().regenTarget : null,
       // 撤销历史：存修改前的 lines 快照，最多 5 次
@@ -580,7 +602,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextPr = parseMd(serializeMd(pr, lines))
     set({
       lines: nextPr.lines, pr: nextPr, dirty: true, docVersion: get().docVersion + 1,
-      error: null, selectedId: null, selectedIds: [], editingId: null, addingTo: null,
+      error: null, selectedId: null, selectedIds: [], editingId: null, addingTo: null, converge: null,
       regenTarget: null,
     })
     void get().save()
@@ -594,6 +616,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       selectedIds: pr ? relocateSelections(pr, nextPr, selectedIds) : [],
       selectedId: pr ? relocateSelection(pr, nextPr, selectedId) : null,
       editingId: null,
+      addingTo: null,
+      converge: null,
       regenTarget: null,
     })
   },
@@ -694,6 +718,54 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (createdId) set({ selectedId: createdId, selectedIds: [createdId] })
   },
   cancelAdd() { set({ addingTo: null }); focusCanvas() },
+
+  /** 进入汇聚选择态：锚点卡片默认选中，等待点选同级其他结点（汇聚结点不可再作为来源） */
+  startConverge(nodeId) {
+    const { pr } = get()
+    const node = pr && getNode(pr, nodeId)
+    if (!pr || !node || node.flags.convergeFrom?.length) return
+    const siblings = node.parent ? getNode(pr, node.parent)?.children ?? [] : pr.blocks[node.blockIndex]?.roots ?? []
+    const eligible = siblings.filter((id) => !getNode(pr, id)?.flags.convergeFrom?.length)
+    if (eligible.length < 2 || !eligible.includes(nodeId)) return
+    set({ converge: { anchorId: nodeId, selected: [nodeId] }, editingId: null, addingTo: null, selectedId: nodeId, selectedIds: [] })
+    focusCanvas()
+  },
+
+  /** 选择态下点同级结点：勾选/取消（锚点本身不可取消；汇聚结点不可选） */
+  toggleConvergeNode(nodeId) {
+    const { converge, pr } = get()
+    if (!converge || !pr) return
+    const anchor = getNode(pr, converge.anchorId)
+    if (!anchor || nodeId === anchor.id) return
+    const target = getNode(pr, nodeId)
+    if (!target || target.flags.convergeFrom?.length) return
+    const siblings = anchor.parent ? getNode(pr, anchor.parent)?.children ?? [] : pr.blocks[anchor.blockIndex]?.roots ?? []
+    if (!siblings.includes(nodeId)) return
+    const selected = converge.selected.includes(nodeId)
+      ? converge.selected.filter((id) => id !== nodeId)
+      : [...converge.selected, nodeId]
+    set({ converge: { ...converge, selected } })
+  },
+
+  /** 生成汇聚结点（至少 2 个同级结点）；新卡放在来源下一层，居中于来源之间 */
+  confirmConverge() {
+    const { converge, pr } = get()
+    if (!pr || !converge || converge.selected.length < 2) return
+    if (!getNode(pr, converge.anchorId)) { set({ converge: null }); return }
+    let created: { blockIndex: number; lineIndex: number } | undefined
+    get().applyLines((l, p) => {
+      const res = createConvergenceNode(l, p, converge.selected)
+      created = { blockIndex: res.blockIndex, lineIndex: res.lineIndex }
+      return res.lines
+    }, { autosave: true })
+    if (!created) return
+    set({ converge: null })
+    const node = getNode(get().pr!, `${created.blockIndex}:${created.lineIndex}`)
+    if (node) set({ selectedId: node.id, selectedIds: [node.id], focusRequest: get().focusRequest + 1 })
+    focusCanvas()
+  },
+
+  cancelConverge() { set({ converge: null }); focusCanvas() },
   submitAdd(text, fork) {
     const { addingTo, pr } = get()
     if (!pr || !addingTo || !text.trim()) { set({ addingTo: null }); focusCanvas(); return }
@@ -1298,6 +1370,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setRelationLabel(nodeId, label) {
     get().applyLines((l, p) => setEdgeLabelOp(l, p, nodeId, label), { autosave: true })
+  },
+
+  setForkLabel(nodeId, scope, label) {
+    get().applyLines((l, p) => setForkLabelOp(l, p, nodeId, scope, label), { autosave: true })
   },
   rejectCheck() { set({ checkDraft: null }) },
 

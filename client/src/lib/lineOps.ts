@@ -1,7 +1,7 @@
 // 行操作：所有编辑都作用于文件行数组（唯一事实），返回新数组（不可变）。
 // 约定见 spec 决策表：插入=末子+└─+修正原末子└→├；删除=整子树+续行；候选=❓行首，采纳=去❓+行尾✦。
 
-import type { ParseResult, TreeNode } from './tree'
+import type { ForkScope, ParseResult, TreeNode } from './tree'
 import { getNode, parseMd } from './tree'
 import { FORK_COLOR_MARKER_RE, FORK_COLOR_MARKERS, type ForkColor } from './forkColors'
 
@@ -232,6 +232,70 @@ export function insertSiblingWithInfo(lines: string[], pr: ParseResult, nodeId: 
   return { lines: out, lineIndex: at + (fork ? 1 : 0) }
 }
 
+export interface ConvergeResult {
+  lines: string[]
+  blockIndex: number
+  lineIndex: number
+}
+
+/**
+ * 汇聚结点：把同一父结点下的多个同级结点汇聚到一张新的下层卡。
+ * - 来源结点若还没有稳定引用 id，在其行尾补 `〔#id〕`
+ * - 新结点作为公共父结点的末子插入（child 缩进结构），行尾带 `〔汇聚 #id…〕`
+ * - 渲染/布局时该标记会隐藏父→新结点的直连边，改为各来源→新结点的边
+ */
+export function createConvergenceNode(
+  lines: string[],
+  pr: ParseResult,
+  sourceIds: string[],
+  text = '',
+): ConvergeResult {
+  const uniq = [...new Set(sourceIds)]
+  if (uniq.length < 2) throw new Error('汇聚至少需要选择 2 个同级结点')
+  const sources = uniq.map((id) => nodeOf(pr, id))
+  if (sources.some((n) => n.flags.convergeFrom?.length)) {
+    throw new Error('汇聚结点不能作为汇聚来源（请选择同级的普通结点）')
+  }
+  const blockIndex = sources[0].blockIndex
+  if (sources.some((n) => n.blockIndex !== blockIndex)) throw new Error('汇聚结点必须来自同一棵树')
+  const parentId = sources[0].parent
+  if (sources.some((n) => n.parent !== parentId)) throw new Error('汇聚结点必须同级（同一父结点）')
+
+  const block = pr.blocks[blockIndex]
+  const used = new Set(block.nodes.map((n) => n.flags.nodeId).filter((x): x is string => !!x))
+  const genId = () => {
+    for (;;) {
+      const id = Math.random().toString(36).slice(2, 6).padEnd(4, '0')
+      if (!used.has(id)) { used.add(id); return id }
+    }
+  }
+
+  const out = lines.slice()
+  const refIds = sources.map((s) => {
+    if (s.flags.nodeId) return s.flags.nodeId
+    const id = genId()
+    out[s.lineIndex] = `${out[s.lineIndex].replace(/\s+$/, '')} 〔#${id}〕`
+    return id
+  })
+
+  const marker = `〔汇聚 ${refIds.map((id) => `#${id}`).join(' ')}〕`
+  const parts = text.split(/\r?\n/)
+  const first = (parts[0] ?? '').replace(/\s+$/, '')
+  const firstLine = first.trim() ? `${first} ${marker}` : marker
+  const fullText = [firstLine, ...parts.slice(1)].join('\n')
+
+  if (parentId) {
+    const res = insertChildWithInfo(out, pr, parentId, fullText)
+    return { lines: res.lines, blockIndex, lineIndex: res.lineIndex }
+  }
+  // 多根森林：作为文末新根插入块末（闭合围栏前）；多行文本按根续行缩进保真
+  assertSafeRootText(firstLine)
+  const at = block.endLine
+  const rootCont = parts.slice(1).map((l) => `   ${protectContinuationLine(l)}`)
+  out.splice(at, 0, protectContentLine(firstLine), ...rootCont)
+  return { lines: out, blockIndex, lineIndex: at }
+}
+
 /**
  * 父子之间插入中间结点（AI解释·向上分叉）：M 顶替 child 的原槽位，
  * child 连同整个子树（含 ↓ 标签、⚠ 附注、续行）降一级挂到 M 下。
@@ -341,16 +405,67 @@ export function setForkColor(lines: string[], pr: ParseResult, nodeId: string, c
   return out
 }
 
-/** 设置/删除卡片的入边标签（卡片上方那条 ↓ 行）；label=null 表示删除 */
+export function forkScopeOf(node: TreeNode): ForkScope {
+  return node.flags.sideLeft ? 'left' : node.flags.sideRight ? 'right' : 'down'
+}
+
+export function forkLabelOf(node: TreeNode, scope: ForkScope): string | undefined {
+  return scope === 'down' ? node.flags.forkLabelDown
+    : scope === 'left' ? node.flags.forkLabelLeft
+    : node.flags.forkLabelRight
+}
+
+const FORK_LABEL_PREFIX: Record<ForkScope, string> = { down: '下', left: '左', right: '右' }
+const forkLabelMarkerRe = (scope: ForkScope) => new RegExp(`\\s*〔${FORK_LABEL_PREFIX[scope]}分叉名:[^〕]*〕`, 'g')
+
+/** 结点行尾全部统一分叉名标记（canonical 顺序：下→左→右） */
+function forkLabelMarkers(node: TreeNode): string {
+  return (['down', 'left', 'right'] as ForkScope[])
+    .map((s) => {
+      const v = forkLabelOf(node, s)
+      return v ? ` 〔${FORK_LABEL_PREFIX[s]}分叉名:${v}〕` : ''
+    })
+    .join('')
+}
+
+/** 统一分叉名：写在父结点行尾，作用于该结点同一分叉层级的全部子结点；与同组单独边标签互斥 */
+export function setForkLabel(lines: string[], pr: ParseResult, parentId: string, scope: ForkScope, label: string | null): string[] {
+  const parent = nodeOf(pr, parentId)
+  const out = lines.slice()
+  // 括号也转全角，避免名称里的 〔左侧〕/〔#id〕 等片段被解析成其他标记
+  const value = label?.replace(/〔/g, '［').replace(/〕/g, '］').replace(/[\r\n]/g, ' ').trim()
+  // 设置统一名时清掉该范围内子结点已有的单独入边标签；清空统一名时不动单条标签
+  if (value) {
+    const labelLines = parent.children
+      .map((id) => nodeOf(pr, id))
+      .filter((c) => forkScopeOf(c) === scope && c.edgeLabelLine !== undefined)
+      .map((c) => c.edgeLabelLine!)
+      .sort((a, b) => b - a)
+    for (const i of labelLines) out.splice(i, 1)
+  }
+  // 父结点主行在子结点之前，删除子结点标签行不改变 parent.lineIndex
+  let line = out[parent.lineIndex].replace(forkLabelMarkerRe(scope), '')
+  if (value) line = `${line.replace(/\s+$/, '')} 〔${FORK_LABEL_PREFIX[scope]}分叉名:${value}〕`
+  out[parent.lineIndex] = line
+  return out
+}
+
+/** 设置/删除卡片的入边标签（卡片上方那条 ↓ 行）；label=null 表示删除。与父结点对应范围的统一名互斥 */
 export function setEdgeLabel(lines: string[], pr: ParseResult, nodeId: string, label: string | null): string[] {
   const node = nodeOf(pr, nodeId)
   const out = lines.slice()
   const value = label?.trim()
-  const prefix = /^[\s│　]*/.exec(out[node.lineIndex])?.[0] ?? ''
   if (!value) {
     if (node.edgeLabelLine !== undefined) out.splice(node.edgeLabelLine, 1)
     return out
   }
+  // 与所属分叉层级的统一分叉名互斥：设置单条标签时清掉父结点对应标记
+  if (node.parent) {
+    const parent = nodeOf(pr, node.parent)
+    const scope = forkScopeOf(node)
+    out[parent.lineIndex] = out[parent.lineIndex].replace(forkLabelMarkerRe(scope), '')
+  }
+  const prefix = /^[\s│　]*/.exec(out[node.lineIndex])?.[0] ?? ''
   if (node.edgeLabelLine !== undefined) {
     out[node.edgeLabelLine] = `${prefix}↓ ${value}`
   } else {
@@ -386,11 +501,17 @@ export function updateNodeContent(
   const keepSide = node.flags.sideLeft ? ' 〔左侧〕' : node.flags.sideRight ? ' 〔右侧〕' : ''
   const keepFork = node.flags.forkColor ? ' ' + FORK_COLOR_MARKERS[node.flags.forkColor] : ''
   const keepImgAbove = node.flags.imageTextAbove ? ' 〔文在上〕' : ''
+  const keepNodeId = node.flags.nodeId ? ` 〔#${node.flags.nodeId}〕` : ''
+  const keepConverge = node.flags.convergeFrom?.length
+    ? ` 〔汇聚 ${node.flags.convergeFrom.map((id) => `#${id}`).join(' ')}〕`
+    : ''
+  const keepForkLabels = forkLabelMarkers(node)
   const old = out[node.lineIndex]
   const m = /^([ \t│　]*[├└][─—━]+)(\s?)(.*)$/.exec(old)
+  const tail = `${keepImgAbove}${keepNodeId}${keepConverge}${keepForkLabels}`
   out[node.lineIndex] = m
-    ? `${m[1]} ${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}${keepFork}${keepImgAbove}`
-    : `${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}${keepFork}${keepImgAbove}`
+    ? `${m[1]} ${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}${keepFork}${tail}`
+    : `${keepPending}${first}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}${keepFork}${tail}`
 
   // 删掉旧续行（从后往前），再在主行后插入新续行
   for (const i of [...node.contLines].sort((a, b) => b - a)) out.splice(i, 1)
@@ -417,17 +538,26 @@ export function updateNodeText(lines: string[], pr: ParseResult, nodeId: string,
   const node = nodeOf(pr, nodeId)
   const out = lines.slice()
   const old = out[node.lineIndex]
-  // 保留行尾标记
+  // 保留行尾标记（与 updateNodeContent 保持一致，避免重生成/替换正文时丢标记与汇聚链接）
   const keepAi = node.flags.aiOrigin ? ' ✦' : ''
   const keepCtrl = node.flags.controllable ? ' ✓可控' : ''
   const keepTodo = node.flags.todo ? ' ★待续' : ''
   const keepPending = node.flags.pending ? '❓ ' : ''
+  const keepRed = node.flags.red ? ' 🔴' : ''
+  const keepBlue = node.flags.blue ? ' 🔵' : ''
+  const keepAlign = node.flags.alignCenter ? ' 〔居中〕' : node.flags.alignRight ? ' 〔右对齐〕' : ''
   const keepSide = node.flags.sideLeft ? ' 〔左侧〕' : node.flags.sideRight ? ' 〔右侧〕' : ''
   const keepFork = node.flags.forkColor ? ' ' + FORK_COLOR_MARKERS[node.flags.forkColor] : ''
+  const keepImgAbove = node.flags.imageTextAbove ? ' 〔文在上〕' : ''
+  const keepNodeId = node.flags.nodeId ? ` 〔#${node.flags.nodeId}〕` : ''
+  const keepConverge = node.flags.convergeFrom?.length
+    ? ` 〔汇聚 ${node.flags.convergeFrom.map((id) => `#${id}`).join(' ')}〕`
+    : ''
+  const tail = `${keepImgAbove}${keepNodeId}${keepConverge}${forkLabelMarkers(node)}`
   const m = /^([\s│　]*[├└][─—━]+)(\s?)(.*)$/.exec(old)
   out[node.lineIndex] = m
-    ? `${m[1]} ${keepPending}${text}${keepAi}${keepCtrl}${keepTodo}${keepSide}${keepFork}`
-    : `${keepPending}${text}${keepAi}${keepCtrl}${keepTodo}${keepSide}${keepFork}` // 根行无树符
+    ? `${m[1]} ${keepPending}${text}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}${keepFork}${tail}`
+    : `${keepPending}${text}${keepAi}${keepCtrl}${keepTodo}${keepRed}${keepBlue}${keepAlign}${keepSide}${keepFork}${tail}` // 根行无树符
   return out
 }
 
@@ -560,20 +690,55 @@ export function appendTreeSpecBlock(lines: string[], body: string[]): string[] {
   return out
 }
 
-/** 结点编号：L0（单根）/ L0-a、L1-a、L1-b…（按层内文档顺序） */
+/** 结点编号：L0（单根）/ L0-a、L1-a、L1-b…（按层内文档顺序；汇聚结点按实际所在层级编号） */
 export function nodeLabels(pr: ParseResult): Map<string, string> {
   const out = new Map<string, string>()
   for (const b of pr.blocks) {
+    const byId = new Map(b.nodes.map((n) => [n.id, n]))
+    const idByRef = new Map<string, string>()
+    for (const n of b.nodes) if (n.flags.nodeId) idByRef.set(n.flags.nodeId, n.id)
+    // 实际层级：汇聚结点在来源下一层（及其后代随之顺延），其余按父子关系
+    const depthCache = new Map<string, number>()
+    const visiting = new Set<string>()
+    const visualDepth = (n: TreeNode): number => {
+      const cached = depthCache.get(n.id)
+      if (cached !== undefined) return cached
+      if (visiting.has(n.id)) return n.depth
+      visiting.add(n.id)
+      let d: number
+      if (n.flags.convergeFrom?.length) {
+        const srcs = n.flags.convergeFrom
+          .map((ref) => idByRef.get(ref))
+          .filter((id): id is string => !!id && id !== n.id)
+          .map((id) => byId.get(id))
+          .filter((x): x is TreeNode => !!x)
+        d = srcs.length
+          ? Math.max(...srcs.map((s) => visualDepth(s))) + 1
+          : (n.parent && byId.get(n.parent) ? visualDepth(byId.get(n.parent)!) + 1 : n.depth)
+      } else if (n.parent) {
+        const parent = byId.get(n.parent)
+        d = parent ? visualDepth(parent) + 1 : n.depth
+      } else {
+        d = -1 // 根：level = depth + 1 → L0
+      }
+      visiting.delete(n.id)
+      depthCache.set(n.id, d)
+      return d
+    }
     // 每个树块内部独立编号：单根 L0；多根 L0-a/b…
     const counts = new Map<number, number>()
-    for (const n of b.nodes) counts.set(n.depth, (counts.get(n.depth) ?? 0) + 1)
+    for (const n of b.nodes) {
+      const d = visualDepth(n)
+      counts.set(d, (counts.get(d) ?? 0) + 1)
+    }
     const idx = new Map<number, number>()
     for (const n of [...b.nodes].sort((a, c) => a.lineIndex - c.lineIndex)) {
-      const k = idx.get(n.depth) ?? 0
-      idx.set(n.depth, k + 1)
+      const d = visualDepth(n)
+      const k = idx.get(d) ?? 0
+      idx.set(d, k + 1)
       const letter = k < 26 ? String.fromCharCode(97 + k) : String(k + 1)
-      const level = n.depth + 1
-      out.set(n.id, level === 0 ? (counts.get(n.depth) === 1 ? 'L0' : `L0-${letter}`) : `L${level}-${letter}`)
+      const level = d + 1
+      out.set(n.id, level === 0 ? (counts.get(d) === 1 ? 'L0' : `L0-${letter}`) : `L${level}-${letter}`)
     }
   }
   return out

@@ -8,6 +8,8 @@
 import { FORK_COLOR_MARKERS, type ForkColor } from './forkColors'
 
 export type Eol = '\n' | '\r\n'
+/** 分叉层级：垂直（下方子结点）/ 左侧横向 / 右侧横向 */
+export type ForkScope = 'down' | 'left' | 'right'
 
 export interface TreeNodeFlags {
   pending?: boolean
@@ -25,6 +27,14 @@ export interface TreeNodeFlags {
   forkColor?: ForkColor // 该结点到其子结点的出边颜色（〔分叉蓝〕等），子结点的分叉不受影响
   /** 图片结点：说明文字放图片上方（默认下方） */
   imageTextAbove?: boolean
+  /** 汇聚关系的稳定引用 id（〔#a1〕），只在结点参与汇聚时写入 */
+  nodeId?: string
+  /** 汇聚结点：从这些 id 的结点汇入（〔汇聚 #a1 #b2〕） */
+  convergeFrom?: string[]
+  /** 统一分叉名（父结点出边的分组名称）：与同组单独边标签互斥 */
+  forkLabelDown?: string
+  forkLabelLeft?: string
+  forkLabelRight?: string
 }
 
 export interface TreeNode {
@@ -86,6 +96,19 @@ function parseFlags(text: string): TreeNodeFlags {
     if (text.includes(marker)) flags.forkColor = c
   }
   if (text.includes('〔文在上〕')) flags.imageTextAbove = true
+  const idm = /〔#([A-Za-z0-9_-]+)〕/.exec(text)
+  if (idm) flags.nodeId = idm[1]
+  const convm = /〔汇聚([^〕]*)〕/.exec(text)
+  if (convm) {
+    const ids = convm[1].split(/[\s,，、]+/).map((s) => s.replace(/^#/, '')).filter(Boolean)
+    if (ids.length) flags.convergeFrom = ids
+  }
+  const flDown = /〔下分叉名:([^〕]*)〕/.exec(text)
+  if (flDown?.[1].trim()) flags.forkLabelDown = flDown[1].trim()
+  const flLeft = /〔左分叉名:([^〕]*)〕/.exec(text)
+  if (flLeft?.[1].trim()) flags.forkLabelLeft = flLeft[1].trim()
+  const flRight = /〔右分叉名:([^〕]*)〕/.exec(text)
+  if (flRight?.[1].trim()) flags.forkLabelRight = flRight[1].trim()
   return flags
 }
 

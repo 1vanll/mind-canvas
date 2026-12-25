@@ -6,12 +6,12 @@ import { useShallow } from 'zustand/react/shallow'
 import { useAppStore, focusCanvas, nodeTextKey } from '../store'
 import { api, ApiError } from '../api'
 import { stripNodeDecorations } from '../lib/decorations'
-import { getNode, type TreeNode } from '../lib/tree'
+import { getNode, type TreeNode, type ForkScope } from '../lib/tree'
 import { layoutGraph, estimateSize, type PositionedNode } from '../lib/layout'
-import { nodeLabels } from '../lib/lineOps'
+import { nodeLabels, forkLabelOf, forkScopeOf } from '../lib/lineOps'
 import Card from './Card'
 import ExplainDialog from './ExplainDialog'
-import Edges, { type EdgeSpec } from './Edges'
+import Edges, { type EdgeSpec, type ForkGroupLabel } from './Edges'
 import EdgeLabelDialog from './EdgeLabelDialog'
 import RootNodeDialog from './RootNodeDialog'
 
@@ -59,12 +59,12 @@ function parseSizes(raw: string | null): Record<string, { w: number; h: number }
 }
 
 export default function Canvas() {
-  const { pr, filePath, dir, align, collapsed, collapsedSides, toggleCollapse, toggleCollapseSide, selectedId, editingId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing, clearSelectedIds, addRoot, undo } = useAppStore(useShallow((s) => ({
-    pr: s.pr, filePath: s.filePath, dir: s.dir, align: s.align, collapsed: s.collapsed, collapsedSides: s.collapsedSides,
+  const { pr, filePath, dir, align, collapsed, collapsedSides, converge, toggleCollapse, toggleCollapseSide, selectedId, editingId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing, clearSelectedIds, addRoot, undo, confirmConverge, cancelConverge } = useAppStore(useShallow((s) => ({
+    pr: s.pr, filePath: s.filePath, dir: s.dir, align: s.align, collapsed: s.collapsed, collapsedSides: s.collapsedSides, converge: s.converge,
     toggleCollapse: s.toggleCollapse, toggleCollapseSide: s.toggleCollapseSide, selectedId: s.selectedId, editingId: s.editingId, focusRequest: s.focusRequest,
     beginAdd: s.beginAdd, cancelAdd: s.cancelAdd, selectParent: s.selectParent,
     selectSibling: s.selectSibling, stopEditing: s.stopEditing, clearSelectedIds: s.clearSelectedIds,
-    addRoot: s.addRoot, undo: s.undo,
+    addRoot: s.addRoot, undo: s.undo, confirmConverge: s.confirmConverge, cancelConverge: s.cancelConverge,
   })))
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -83,7 +83,7 @@ export default function Canvas() {
   sizesRef.current = cardSizes
   // 未手动调尺寸的卡片：实测内容高度（按结点 id，随文件重建）
   const [autoSizes, setAutoSizes] = useState<Record<string, number>>({})
-  const [edgeLabelTarget, setEdgeLabelTarget] = useState<{ nodeId: string; anchor: { x: number; y: number } } | null>(null)
+  const [edgeLabelTarget, setEdgeLabelTarget] = useState<{ nodeId: string; scope?: ForkScope; anchor: { x: number; y: number } } | null>(null)
   const [hoverNodeId, setHoverNodeId] = useState<string | null>(null)
   // hover 宽限：从卡片移向边中点徽标时会先触发 mouseleave，立即卸载徽标会让 ^ 永不可点
   const hoverClearRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -214,19 +214,63 @@ export default function Canvas() {
           w: manual?.w ?? estimate.w,
           h: manual?.h ?? autoSizes[n.id] ?? estimate.h,
           key,
+          parentId: n.parent,
         }
       })
       const edges: (EdgeSpec & { labelFrom: string })[] = []
+      // 统一分叉名：按 父结点 × 分叉层级 分组，画在分叉线之间（与同组单独边标签互斥）
+      const groupLabels: ForkGroupLabel[] = []
+      const groupMap = new Map<string, ForkGroupLabel>()
+      // 稳定引用 id（〔#a1〕）→ 结点行 id；汇聚结点据此解析来源
+      const refToLine = new Map<string, string>()
+      for (const n of block.nodes) if (n.flags.nodeId) refToLine.set(n.flags.nodeId, n.id)
+      const resolvedConverge = (n: TreeNode) => !!n.flags.convergeFrom?.some((id) => {
+        const lineId = refToLine.get(id)
+        return !!lineId && !hidden.has(lineId)
+      })
       for (const n of visible) {
         for (const c of n.children) {
           if (hidden.has(c)) continue
           const child = getNode(pr, c)
+          // 汇聚结点不画结构父→子直连（它属于下层），改由下方「来源→汇聚」边连接
+          if (child && resolvedConverge(child)) continue
+          const scope: ForkScope = child ? forkScopeOf(child) : 'down'
+          const groupLabel = child ? forkLabelOf(n, scope) : undefined
+          if (child && groupLabel) {
+            const key = `${n.id}|${scope}`
+            let g = groupMap.get(key)
+            if (!g) {
+              g = { parentId: n.id, scope, label: groupLabel, childIds: [] }
+              groupMap.set(key, g)
+              groupLabels.push(g)
+            }
+            g.childIds.push(c)
+          }
           edges.push({
             from: n.id, to: c,
-            label: child?.edgeLabel, dashed: child?.flags.pending,
+            // 同组有统一分叉名时隐藏单独标签（互斥）
+            label: groupLabel ? undefined : child?.edgeLabel,
+            gapLabel: groupLabel,
+            dashed: child?.flags.pending,
             side: child?.flags.sideLeft ? 'left' : child?.flags.sideRight ? 'right' : undefined,
             color: n.flags.forkColor,
             labelFrom: n.id,
+          })
+        }
+      }
+      // 汇聚边：每个来源 → 汇聚结点（多入边，layoutGraph 会走 DAG 分层布局）
+      for (const n of visible) {
+        if (!n.flags.convergeFrom?.length) continue
+        for (const refId of n.flags.convergeFrom) {
+          const srcLineId = refToLine.get(refId)
+          if (!srcLineId || hidden.has(srcLineId)) continue
+          const src = getNode(pr, srcLineId)
+          edges.push({
+            from: srcLineId, to: n.id,
+            dashed: n.flags.pending,
+            color: src?.flags.forkColor,
+            labelFrom: srcLineId,
+            converge: true,
           })
         }
       }
@@ -237,7 +281,7 @@ export default function Canvas() {
       const heading = [...pr.headings].reverse().find((h) => h.line < block.startLine)
       const w = Math.max(...positions.map((p) => p.x + p.w), 200)
       const h = Math.max(...positions.map((p) => p.y + p.h), 100)
-      return { block, visible, posMap, edges, positions, heading: heading?.text, w, h }
+      return { block, visible, posMap, edges, positions, heading: heading?.text, w, h, groupLabels }
     })
   }, [pr, dir, align, collapsed, collapsedSides, cardSizes, autoSizes])
 
@@ -311,6 +355,11 @@ export default function Canvas() {
       if (!editingId) void undo()
       return
     }
+    // 汇聚选择态：Esc 取消，Enter 确认（选了 ≥2 个时）
+    if (converge) {
+      if (e.key === 'Escape') { e.preventDefault(); cancelConverge(); return }
+      if (e.key === 'Enter' && converge.selected.length >= 2) { e.preventDefault(); confirmConverge(); return }
+    }
     if (!selectedId) return
     if (e.key === 'Tab') {
       e.preventDefault()
@@ -338,7 +387,7 @@ export default function Canvas() {
       onKeyDown={onKeyDown}
       onContextMenu={(e) => {
         const target = e.target as HTMLElement
-        if (target.closest('.card, button, input, textarea, select, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu, .edge-hit, .edge-label-badge')) return
+        if (target.closest('.card, button, input, textarea, select, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu, .edge-hit, .edge-label-badge, .edge-group-label')) return
         e.preventDefault()
         const r = viewportRef.current?.getBoundingClientRect()
         setBlankCtx({
@@ -399,7 +448,7 @@ export default function Canvas() {
         if (e.button !== 0) return // 右键只开菜单，不启动拖动/不改变选中
         const target = e.target as HTMLElement
         // 输入/按钮/链接/弹窗内不启动拖动，也不把这次操作当成“点击空白”
-        if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu, .card-resize, .edge-hit, .edge-label-badge, .edge-upfork-badge')) {
+        if (target.closest('input, textarea, select, button, a, [contenteditable="true"], .modal, .move-layer, .popover-card, .inline-add, .card-ctx-menu, .card-resize, .edge-hit, .edge-label-badge, .edge-upfork-badge, .edge-group-label')) {
           dragBlockRef.current = -1
           return
         }
@@ -476,6 +525,8 @@ export default function Canvas() {
               dir={dir}
               markerId={`arr-${b.block.blockIndex}`}
               onEditLabel={(toId, anchor) => setEdgeLabelTarget({ nodeId: toId, anchor })}
+              groupLabels={b.groupLabels}
+              onEditGroupLabel={(_parentId, scope, childId, anchor) => setEdgeLabelTarget({ nodeId: childId, scope, anchor })}
               upForkFrom={hoverNodeId}
               onUpFork={(fromId, toId, anchor) => setExplainUpTarget({ parentId: fromId, childId: toId, anchor })}
               onUpForkHover={cancelHoverClear}
@@ -527,6 +578,13 @@ export default function Canvas() {
         />
       )}
       <div className="zoom-hint">滚轮上下平移 · Ctrl+滚轮缩放 {Math.round(zoom * 100)}% · 拖空白平移画布 · 拖卡片移动该树 · Tab 子卡 · Enter 兄弟</div>
+      {converge && (
+        <div className="converge-bar" role="status" onMouseDown={(e) => e.stopPropagation()}>
+          <span className="converge-tip">⤵ 汇聚到新结点：已选 {converge.selected.length} 张 · 点击同级卡片增减</span>
+          <button className="primary" disabled={converge.selected.length < 2} onClick={confirmConverge}>生成汇聚结点</button>
+          <button onClick={cancelConverge}>取消</button>
+        </div>
+      )}
       <button
         className="reset-pos-btn"
         onClick={() => {
@@ -545,6 +603,7 @@ export default function Canvas() {
       {edgeLabelTarget && (
         <EdgeLabelDialog
           nodeId={edgeLabelTarget.nodeId}
+          scope={edgeLabelTarget.scope}
           anchor={edgeLabelTarget.anchor}
           onClose={() => setEdgeLabelTarget(null)}
         />

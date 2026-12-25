@@ -210,3 +210,42 @@ describe('〔文在上〕图片说明位置标记', () => {
     expect(n.contLines.length).toBe(1)
   })
 })
+
+describe('汇聚标记（〔#id〕 / 〔汇聚 #id…〕）', () => {
+  it('解析结点引用 id 与汇聚来源；round-trip 字节一致', () => {
+    const md = '```shell\n「根」\n├─ A 〔#a1〕\n├─ B 〔#b2〕\n└─ 〔汇聚 #a1 #b2〕\n```\n'
+    const p = parseMd(md)
+    const nodes = p.blocks[0].nodes
+    expect(nodes.find((n) => n.text === 'A 〔#a1〕')!.flags.nodeId).toBe('a1')
+    expect(nodes.find((n) => n.text === 'B 〔#b2〕')!.flags.nodeId).toBe('b2')
+    const target = nodes.find((n) => n.text.includes('〔汇聚'))!
+    expect(target.flags.convergeFrom).toEqual(['a1', 'b2'])
+    expect(target.flags.nodeId).toBeUndefined()
+    expect(serializeMd(p)).toBe(md)
+  })
+
+  it('汇聚卡可以有正文，也可以同时有自己的 id', () => {
+    const md = '```shell\n「根」\n├─ A 〔#a1〕\n├─ B 〔#b2〕\n└─ 汇总结论 〔#c3〕 〔汇聚 #a1 #b2〕\n```\n'
+    const n = parseMd(md).blocks[0].nodes.find((x) => x.text.startsWith('汇总结论'))!
+    expect(n.flags.convergeFrom).toEqual(['a1', 'b2'])
+    expect(n.flags.nodeId).toBe('c3')
+  })
+})
+
+describe('统一分叉名标记（〔下/左/右分叉名:文本〕）', () => {
+  it('解析到父结点 flags；三个范围互不影响；round-trip 字节一致', () => {
+    const md = '```shell\n「根」 〔下分叉名:归因〕 〔左分叉名:左因〕 〔右分叉名:右因〕\n├─ A\n└─ B\n```\n'
+    const p = parseMd(md)
+    const root = p.blocks[0].nodes.find((n) => n.text.startsWith('「根」'))!
+    expect(root.flags.forkLabelDown).toBe('归因')
+    expect(root.flags.forkLabelLeft).toBe('左因')
+    expect(root.flags.forkLabelRight).toBe('右因')
+    expect(serializeMd(p)).toBe(md)
+  })
+
+  it('没有标记时 undefined；正文中的普通文字不误判', () => {
+    const p = parseMd('```shell\n「根」\n└─ 下分叉名不是标记\n```\n')
+    const root = p.blocks[0].nodes.find((n) => n.text.startsWith('「根」'))!
+    expect(root.flags.forkLabelDown).toBeUndefined()
+  })
+})

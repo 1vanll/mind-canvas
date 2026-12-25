@@ -73,7 +73,7 @@ function Card({
   /** hover 上报：画布据此显示该结点出边上的 ^ 向上分叉徽标 */
   onHover?: (id: string | null) => void
 }) {
-  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, addBlankChild, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor, setNodeAlign, toggleNodeSide, adoptCandidateNode, rejectCandidateNode, regenTarget, filePath, aiExplainRegen, toggleImageTextAbove } = useAppStore(useShallow((s) => ({
+  const { applyLines, aiReason, aiCheck, aiBusy, selectedId, selectedIds, setSelectedId, toggleSelected, editingId, startEditing, stopEditing, addingTo, beginAdd, addBlankChild, cancelAdd, submitAdd, toggleTodoNode, lines, splitNodeToNewTree, setColor, setNodeAlign, toggleNodeSide, adoptCandidateNode, rejectCandidateNode, regenTarget, filePath, aiExplainRegen, toggleImageTextAbove, pr, converge, startConverge, toggleConvergeNode, cancelConverge } = useAppStore(useShallow((s) => ({
     applyLines: s.applyLines, aiReason: s.aiReason, aiCheck: s.aiCheck, aiBusy: s.aiBusy,
     selectedId: s.selectedId, selectedIds: s.selectedIds, setSelectedId: s.setSelectedId,
     toggleSelected: s.toggleSelected, editingId: s.editingId, startEditing: s.startEditing,
@@ -83,6 +83,7 @@ function Card({
     adoptCandidateNode: s.adoptCandidateNode, rejectCandidateNode: s.rejectCandidateNode,
     regenTarget: s.regenTarget, filePath: s.filePath, aiExplainRegen: s.aiExplainRegen,
     toggleImageTextAbove: s.toggleImageTextAbove,
+    pr: s.pr, converge: s.converge, startConverge: s.startConverge, toggleConvergeNode: s.toggleConvergeNode, cancelConverge: s.cancelConverge,
   })))
   const [menuOpen, setMenuOpen] = useState(false)
   const editing = editingId === node.id
@@ -157,6 +158,18 @@ function Card({
   }, [ctx])
 
   const f = node.flags
+  // 同级结点（同一父结点；多根森林则是同块根结点）：用于汇聚按钮与选择态
+  // 汇聚结点本身不能再作为来源（它的视觉层级不同），不作为可选同级
+  const siblings = pr
+    ? (node.parent ? getNode(pr, node.parent)?.children ?? [] : pr.blocks[node.blockIndex]?.roots ?? [])
+    : []
+  const eligibleSiblings = pr
+    ? siblings.filter((id) => !getNode(pr, id)?.flags.convergeFrom?.length)
+    : []
+  const isConvergeNode = !!f.convergeFrom?.length
+  const hasSibling = !isConvergeNode && eligibleSiblings.length >= 2
+  const convergeEligible = !!converge && converge.anchorId !== node.id && eligibleSiblings.includes(node.id)
+  const convergePicked = !!converge && converge.selected.includes(node.id)
   const cls = [
     'card',
     dir === 'LR' ? 'card-lr' : '',
@@ -168,6 +181,8 @@ function Card({
     f.red ? 'card-red' : '',
     f.blue ? 'card-blue' : '',
     selectedId === node.id || selectedIds.includes(node.id) ? 'card-selected' : '',
+    convergePicked ? 'card-converge-picked' : '',
+    convergeEligible ? 'card-converge-eligible' : '',
     editing ? 'card-editing' : '',
   ].filter(Boolean).join(' ')
   // 展示文本：去掉行内标记；箭头开启下一行（手动换行不合并、不改写）
@@ -288,13 +303,18 @@ function Card({
       )}
 
       <div className={`card-text${img ? ' card-text-image' : ''}`} style={{ textAlign }} onClick={(e) => {
+          if (converge) {
+            e.stopPropagation()
+            if (convergeEligible) toggleConvergeNode(node.id)
+            return
+          }
           if (e.ctrlKey || e.metaKey || e.shiftKey) {
             toggleSelected(node.id)
             return
           }
           setSelectedId(node.id) // 单击只选中，不进入编辑
         }}
-        onDoubleClick={() => startEditing(node.id)} // 双击才进入编辑
+        onDoubleClick={() => { if (!converge) startEditing(node.id) }} // 双击才进入编辑
       >
         {f.pending && <span className="chip chip-ai">AI候选</span>}
         {f.backref && <span className="chip chip-backref">↩</span>}
@@ -381,6 +401,19 @@ function Card({
         onClick={() => { setMenuOpen(false); setExplainOpen(true) }}
       >⌄</button>
       <button className="plus-btn" aria-label="+" title="新增子卡片" onClick={() => { setMenuOpen(false); addBlankChild(node.id) }}>+</button>
+      {hasSibling && (
+        <button
+          className={`converge-btn${converge?.anchorId === node.id ? ' active' : ''}`}
+          aria-label="汇聚结点"
+          title={converge?.anchorId === node.id ? '取消汇聚选择' : '生成汇聚结点（选择同级结点汇聚到下一层）'}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={() => {
+            setMenuOpen(false)
+            if (converge?.anchorId === node.id) cancelConverge()
+            else startConverge(node.id)
+          }}
+        >汇</button>
+      )}
       <button className="ai-btn" aria-label="✦ AI" title="AI 思考" onMouseDown={(e) => e.stopPropagation()} onClick={() => setMenuOpen((v) => !v)}>✦</button>
       {menuOpen && !isAdding && (
         <PlusMenu
