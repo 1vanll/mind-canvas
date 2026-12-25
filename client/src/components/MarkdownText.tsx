@@ -14,10 +14,36 @@ const schema = {
   },
 }
 
+// 允许当 HTML 渲染的标签（与 sanitize 白名单一致，另加下划线 <u>）
+const ALLOWED_HTML_TAGS = new Set((schema.tagNames ?? []).map((t) => t.toLowerCase()))
+
+// Markdown 会把 `List<EventDto>` 的 <EventDto>、`List<T>` 的 <T> 当成原始 HTML，
+// 随后未知标签被 sanitize 吞掉。这里把白名单以外的 HTML 节点还原为普通文本；
+// 行内代码是 inlineCode 节点，不经过这里，不受影响。
+function remarkUnescapeUnknownHtml() {
+  return (tree: { type?: string; value?: string; children?: unknown[] }) => {
+    const visit = (node: { type?: string; value?: string; children?: unknown[] }) => {
+      if (!Array.isArray(node.children)) return
+      node.children = node.children.map((child) => {
+        const c = child as { type?: string; value?: string; children?: unknown[] }
+        if (c.type === 'html' && typeof c.value === 'string') {
+          const m = /^<\/?([A-Za-z][A-Za-z0-9-]*)/.exec(c.value.trim())
+          if (m && !ALLOWED_HTML_TAGS.has(m[1].toLowerCase())) {
+            return { type: 'text', value: c.value }
+          }
+        }
+        visit(c)
+        return c
+      })
+    }
+    visit(tree)
+  }
+}
+
 export default function MarkdownText({ text }: { text: string }) {
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={[remarkGfm, remarkUnescapeUnknownHtml]}
       rehypePlugins={[rehypeRaw, [rehypeSanitize, schema]]}
       components={{
         // 卡片是单行语境：去掉 <p> 包裹，避免块级间距

@@ -46,3 +46,18 @@ describe('MarkdownText 图片路径映射', () => {
     expect(c2.querySelector('img')!.getAttribute('src')).toBe('https://example.com/a.png')
   })
 })
+
+describe('MarkdownText 泛型尖括号', () => {
+  it('List<EventDto> / Map<String, List<EventDto>> 原样显示，不被当作 HTML 标签吞掉', () => {
+    const { container } = render(<MarkdownText text={'List<EventDto> 与 Map<String, List<EventDto>>'} />)
+    expect(container.textContent).toContain('List<EventDto>')
+    expect(container.textContent).toContain('Map<String, List<EventDto>>')
+  })
+
+  it('仍支持下划线 HTML，行内代码与简单泛型也不受影响', () => {
+    const { container } = render(<MarkdownText text={'<u>下划线</u> 与 `List<EventDto>` 与 List<T>'} />)
+    expect(container.querySelector('u')?.textContent).toBe('下划线')
+    expect(container.querySelector('code')?.textContent).toBe('List<EventDto>')
+    expect(container.textContent).toContain('List<T>')
+  })
+})
