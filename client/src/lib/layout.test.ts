@@ -352,6 +352,12 @@ describe('estimateSize 忽略横向标记', () => {
   })
 })
 
+describe('estimateSize 的字符计数与远端一致（不剥 🔴/🔵 装饰）', () => {
+  it('带 🔵 的 12 字 + 2 续行仍估 320 宽（剥掉 🔵 会掉到 280）', () => {
+    expect(estimateSize({ text: '事件的**记录** 〔居中〕 🔵', contLines: [1, 2] }).w).toBe(320)
+  })
+})
+
 describe('estimateSize 图片结点', () => {
   it('主行是图片引用且无续行 → 320×240 起估', () => {
     expect(estimateSize({ text: '![](attachments/a.png)', contLines: [] })).toEqual({ w: 320, h: 240 })

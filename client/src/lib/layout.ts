@@ -364,10 +364,15 @@ export const BLANK_CARD_HEIGHT = 108
 
 /** 卡片尺寸估算：内容越长卡片越宽（280/320/360），高按行数估算 */
 export function estimateSize(node: { text: string; contLines: number[] }): { w: number; h: number } {
-  const display = stripNodeDecorations(node.text).trim()
+  // 图片结点：用完整剥离链识别（〔文在上〕/✦ 等标记不破坏图片识别），按图片起始尺寸估，说明按行追加
+  const imageText = stripNodeDecorations(node.text).trim()
+  if (parseImageRef(imageText)) return { w: 320, h: 240 + node.contLines.length * 21 }
+  // 尺寸估算与远端/Mac 保持一致：只剥 ❓ 和 〔…〕 标记；🔴/🔵/✦ 等仍计入字符数
+  const display = node.text
+    .replace(/^❓\s*/, '')
+    .replace(/\s*〔(?:居中|右对齐|左侧|右侧|分叉[红橙绿蓝紫]|文在上)〕/g, '')
+    .trim()
   if (!display && node.contLines.length === 0) return { w: 280, h: BLANK_CARD_HEIGHT }
-  // 图片结点：按图片起始尺寸估，说明按行追加
-  if (parseImageRef(display)) return { w: 320, h: 240 + node.contLines.length * 21 }
   const totalChars = display.length + node.contLines.length * 40
   const w = totalChars > 180 ? 360 : totalChars > 90 ? 320 : 280
   const perLine = Math.max(10, Math.floor((w - 30) / 13.5))
