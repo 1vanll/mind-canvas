@@ -21,6 +21,7 @@ import MarkdownText from './MarkdownText'
 import DialogShell from './DialogShell'
 import { parseImageRef, attachmentUrl } from '../lib/imageRef'
 import { stripNodeDecorations } from '../lib/decorations'
+import { clipboardImageFile, uploadPastedImage } from '../lib/pasteImage'
 import AnnotationPanel from './AnnotationPanel'
 import ReasonPromptDialog from './ReasonPromptDialog'
 
@@ -105,13 +106,18 @@ function Card({
   const isAdding = addingTo?.anchorId === node.id
   // ↻ 只挂在「本次会话刚由向上分叉插入、且未被其他编辑挪动」的那张中间层卡上
   const regenMatch = !!regenTarget && regenTarget.filePath === filePath && nodeTextKey(node.text) === regenTarget.key
-  const autoHeight = !!autoFit && !liveSize
+  // 展示文本：去掉行内标记；箭头开启下一行（手动换行不合并、不改写）
+  const display = breakArrows(stripNodeDecorations(node.text).trim())
+  const img = parseImageRef(display)
+  const isImageNode = !!img
+  // 图片结点始终跟随图片比例自动高度（去掉固定高度造成的上下留白）
+  const autoHeight = isImageNode || (!!autoFit && !liveSize)
   const autoSizeRef = useRef(onAutoSize)
   autoSizeRef.current = onAutoSize
 
   // 自动高度：内容变化/字体回流后把实测高度回报给画布，由布局重新排位
   useLayoutEffect(() => {
-    if (!autoFit) return
+    if (!autoFit && !isImageNode) return
     const el = cardRef.current
     if (!el) return
     const report = () => {
@@ -123,18 +129,26 @@ function Card({
     const ro = new ResizeObserver(report)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [autoFit, node])
+  }, [autoFit, node, isImageNode])
 
   const startResize = (e: React.MouseEvent) => {
     if (!onResize) return
     e.preventDefault()
     e.stopPropagation()
-    const start = { x: e.clientX, y: e.clientY, w: pos.w, h: pos.h }
+    // 图片结点：按卡片当前宽高比等比缩放（横向拖也能让图片一起放大），保证图片在画布上随卡片缩放
+    const isImage = isImageNode
+    const startH = cardRef.current?.offsetHeight || pos.h
+    const start = { x: e.clientX, y: e.clientY, w: pos.w, h: startH, ratio: startH / pos.w }
     const move = (ev: MouseEvent) => {
-      const size = {
-        w: Math.max(180, Math.round(start.w + ev.clientX - start.x)),
-        h: Math.max(60, Math.round(start.h + ev.clientY - start.y)),
+      const dx = ev.clientX - start.x
+      const dy = ev.clientY - start.y
+      let w = Math.max(180, Math.round(start.w + dx))
+      let h = Math.max(60, Math.round(start.h + dy))
+      if (isImage) {
+        if (Math.abs(dx) >= Math.abs(dy)) h = Math.max(60, Math.round(w * start.ratio))
+        else w = Math.max(180, Math.round(h / start.ratio))
       }
+      const size = { w, h }
       liveRef.current = size
       setLiveSize(size)
     }
@@ -185,9 +199,6 @@ function Card({
     convergeEligible ? 'card-converge-eligible' : '',
     editing ? 'card-editing' : '',
   ].filter(Boolean).join(' ')
-  // 展示文本：去掉行内标记；箭头开启下一行（手动换行不合并、不改写）
-  const display = breakArrows(stripNodeDecorations(node.text).trim())
-  const img = parseImageRef(display)
   const textAlign: 'left' | 'center' | 'right' = f.alignCenter ? 'center' : f.alignRight ? 'right' : 'left'
   const rect = cardRef.current?.getBoundingClientRect()
   const popupAnchor = rect ? { x: rect.right + 14, y: rect.top } : undefined
@@ -590,7 +601,7 @@ function splitLineArrows(line: string): string[] {
 }
 
 function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
-  const { applyLines, lines } = useAppStore(useShallow((s) => ({ applyLines: s.applyLines, lines: s.lines })))
+  const { applyLines, lines, filePath } = useAppStore(useShallow((s) => ({ applyLines: s.applyLines, lines: s.lines, filePath: s.filePath })))
   const main = unprotectContentLine(stripNodeDecorations(node.text).replace(/\s+$/, ''))
   const cont = node.contLines.map((i) =>
     unprotectContentLine((lines[i]?.replace(/^[ \t│　]+/, '') ?? '').replace(/\s+$/, '')),
@@ -599,6 +610,39 @@ function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
   const [text, setText] = useState(initial)
   const cancelledRef = useRef(false)
   const committedRef = useRef(false)
+  const aliveRef = useRef(true)
+  useEffect(() => () => { aliveRef.current = false }, [])
+
+  // 编辑框内粘贴剪贴板图片：上传到 attachments/ 后在光标处插入 Markdown 图片引用
+  const pasteImage = (ta: HTMLTextAreaElement, file: File) => {
+    const start = ta.selectionStart ?? ta.value.length
+    const end = ta.selectionEnd ?? start
+    const startedIn = filePath
+    void (async () => {
+      const res = await uploadPastedImage(file)
+      if (!aliveRef.current) return
+      if (!res.ok) {
+        useAppStore.setState({ error: `attachment:${res.code}` })
+        return
+      }
+      if (useAppStore.getState().filePath !== startedIn) {
+        useAppStore.setState({ error: 'attachment:file-switched' })
+        return
+      }
+      const ref = `![](${res.path})`
+      setText((prev) => {
+        const s = Math.min(start, prev.length)
+        const e = Math.min(end, prev.length)
+        return prev.slice(0, s) + ref + prev.slice(e)
+      })
+      requestAnimationFrame(() => {
+        if (!aliveRef.current) return
+        ta.focus()
+        const pos = Math.min(start, ta.value.length) + ref.length
+        ta.setSelectionRange(pos, pos)
+      })
+    })()
+  }
 
   const commit = () => {
     if (committedRef.current) return
@@ -722,6 +766,12 @@ function CardEditor({ node, onDone }: { node: TreeNode; onDone: () => void }) {
       style={{ height: '100%', minHeight: 0 }}
       value={text}
       onChange={(e) => setText(e.target.value)}
+      onPaste={(e) => {
+        const file = clipboardImageFile(e.clipboardData)
+        if (!file) return // 非图片（文本）粘贴保持原生
+        e.preventDefault()
+        pasteImage(e.currentTarget, file)
+      }}
       onDoubleClick={(e) => { e.stopPropagation(); commit(); onDone() }} // 再次双击退出编辑
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing || e.keyCode === 229) return // 中文输入法选词回车

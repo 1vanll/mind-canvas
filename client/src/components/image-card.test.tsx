@@ -92,3 +92,46 @@ describe('编辑器与说明位置标记（CR 修复）', () => {
     expect(useAppStore.getState().lines.some((l) => l.includes('新说明'))).toBe(true)
   })
 })
+
+describe('图片结点缩放', () => {
+  it('拖动右下角等比缩放：横向拖也会同步放大高度（图片随卡片放大）', () => {
+    const node = setup('```shell\n「根」\n└─ ![](attachments/a.png)\n```\n')
+    const onResize = vi.fn()
+    const { container } = render(
+      <Card node={node} pos={{ id: 'p', x: 0, y: 0, w: 320, h: 148 }} collapsed={false} descendantCount={0} onToggle={() => {}} onResize={onResize} />,
+    )
+    const handle = container.querySelector('.card-resize')!
+    fireEvent.mouseDown(handle, { clientX: 0, clientY: 0 })
+    fireEvent.mouseMove(window, { clientX: 160, clientY: 0 })
+    fireEvent.mouseUp(window)
+    expect(onResize).toHaveBeenCalledWith({ w: 480, h: 222 }) // 148/320 * 480 = 222
+  })
+
+  it('普通文字卡片仍可自由调宽高（不强制等比）', () => {
+    const pr = parseMd('```shell\n「根」\n└─ 文字卡\n```\n')
+    useAppStore.setState({ pr, lines: pr.lines, filePath: 'i.md', hash: 'h', dirty: false } as never)
+    const node = pr.blocks[0].nodes.find((n) => n.text === '文字卡')!
+    const onResize = vi.fn()
+    const { container } = render(
+      <Card node={node} pos={{ id: 'p', x: 0, y: 0, w: 280, h: 80 }} collapsed={false} descendantCount={0} onToggle={() => {}} onResize={onResize} />,
+    )
+    const handle = container.querySelector('.card-resize')!
+    fireEvent.mouseDown(handle, { clientX: 0, clientY: 0 })
+    fireEvent.mouseMove(window, { clientX: 100, clientY: 5 })
+    fireEvent.mouseUp(window)
+    expect(onResize).toHaveBeenCalledWith({ w: 380, h: 85 })
+  })
+})
+
+describe('图片结点自动高度跟随图片比例', () => {
+  it('即使传入固定高度 / autoFit=false，图片卡仍保持 auto 高度（去掉上下留白）', () => {
+    const node = setup('```shell\n「根」\n└─ ![](attachments/a.png)\n```\n')
+    const { container } = render(
+      <Card node={node} pos={{ id: 'p', x: 0, y: 0, w: 480, h: 360 }} autoFit={false} collapsed={false} descendantCount={0} onToggle={() => {}} />,
+    )
+    const card = container.querySelector('.card') as HTMLElement
+    expect(card.className).toContain('card-auto')
+    expect(card.style.height).toBe('auto')
+    expect(card.style.width).toBe('480px')
+  })
+})

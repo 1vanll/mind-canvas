@@ -4,8 +4,9 @@ import { useMemo, useState, useRef, useEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore, focusCanvas, nodeTextKey } from '../store'
-import { api, ApiError } from '../api'
+import { clipboardImageFile, uploadPastedImage } from '../lib/pasteImage'
 import { stripNodeDecorations } from '../lib/decorations'
+import { parseImageRef } from '../lib/imageRef'
 import { getNode, type TreeNode, type ForkScope } from '../lib/tree'
 import { layoutGraph, estimateSize, type PositionedNode } from '../lib/layout'
 import { nodeLabels, forkLabelOf, forkScopeOf } from '../lib/lineOps'
@@ -209,10 +210,12 @@ export default function Canvas() {
         const key = `${nodeTextKey(rootText)}||${nodeTextKey(n.text)}`
         const manual = cardSizes[key]
         const estimate = estimateSize(n)
+        const isImage = !!parseImageRef(stripNodeDecorations(n.text).trim())
         return {
           id: n.id,
           w: manual?.w ?? estimate.w,
-          h: manual?.h ?? autoSizes[n.id] ?? estimate.h,
+          // 图片结点高度始终跟随图片比例（由卡片实测回报），忽略手动/估算固定高度
+          h: isImage ? (autoSizes[n.id] ?? estimate.h) : (manual?.h ?? autoSizes[n.id] ?? estimate.h),
           key,
           parentId: n.parent,
         }
@@ -401,48 +404,24 @@ export default function Canvas() {
         // 输入框/编辑器里的粘贴保持原生；只接画布上的图片粘贴
         const target = e.target as HTMLElement
         if (target.closest('input, textarea, [contenteditable="true"]')) return
-        const items = e.clipboardData?.items
-        if (!items) return
-        let file: File | null = null
-        for (const it of Array.from(items)) {
-          if (it.type.startsWith('image/')) {
-            file = it.getAsFile()
-            if (file) break
-          }
-        }
+        const file = clipboardImageFile(e.clipboardData)
         if (!file) return
         e.preventDefault()
         const startedIn = filePath
         const parentId = useAppStore.getState().selectedId
-        const reader = new FileReader()
-        reader.onload = () => {
-          void (async () => {
-            try {
-              const m = /^data:([^;]+);base64,(.*)$/.exec(String(reader.result ?? ''))
-              if (!m) {
-                useAppStore.setState({ error: 'attachment:bad-file' })
-                return
-              }
-              const res = await api.uploadAttachment(m[2], m[1])
-              if (!res.ok || !res.path) {
-                useAppStore.setState({ error: `attachment:${res.error ?? 'failed'}` })
-                return
-              }
-              // 上传期间切了文件：丢弃，不把图插到别的文件里
-              if (useAppStore.getState().filePath !== startedIn) {
-                useAppStore.setState({ error: 'attachment:file-switched' })
-                return
-              }
-              useAppStore.getState().addImageNode(res.path, parentId)
-            } catch (err) {
-              // api.req 对非 2xx 抛 ApiError；网络异常走 'failed'——都要让用户看见
-              const code = err instanceof ApiError ? err.code : 'failed'
-              useAppStore.setState({ error: `attachment:${code}` })
-            }
-          })()
-        }
-        reader.onerror = () => useAppStore.setState({ error: 'attachment:read-failed' })
-        reader.readAsDataURL(file)
+        void (async () => {
+          const res = await uploadPastedImage(file)
+          if (!res.ok) {
+            useAppStore.setState({ error: `attachment:${res.code}` })
+            return
+          }
+          // 上传期间切了文件：丢弃，不把图插到别的文件里
+          if (useAppStore.getState().filePath !== startedIn) {
+            useAppStore.setState({ error: 'attachment:file-switched' })
+            return
+          }
+          useAppStore.getState().addImageNode(res.path, parentId)
+        })()
       }}
       onMouseDown={(e) => {
         if (e.button !== 0) return // 右键只开菜单，不启动拖动/不改变选中
