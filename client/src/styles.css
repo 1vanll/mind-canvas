@@ -151,7 +151,9 @@ button.primary {
 .card.card-auto .card-edit { min-height: 120px; }
 .card-cand-actions { display: flex; gap: 8px; margin-top: 8px; flex: none; }
 .card-cand-actions button { font-size: 11px; padding: 2px 9px; border-radius: 6px; }
-.card .card-text em { color: #e8d5ff; }
+.card .card-text em { color: #e8d5ff; font-style: italic; }
+/* ***粗斜*** 会渲染成 <em><strong>：内层 strong 的白色不能覆盖斜体色，否则加粗+斜体看起来只有加粗 */
+.card .card-text em strong { color: inherit; }
 .card .card-text u { text-decoration-color: var(--amber); text-underline-offset: 2px; }
 .card .card-text a { color: #6fb8e8; text-decoration: underline; }
 .card .card-text code {

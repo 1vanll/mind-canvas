@@ -47,6 +47,19 @@ describe('MarkdownText 图片路径映射', () => {
   })
 })
 
+describe('MarkdownText 加粗与斜体并存', () => {
+  it('***粗斜体***（斜体包加粗）与 **加粗*斜体***（加粗内嵌斜体）都渲染出 strong + em', () => {
+    const { container } = render(<MarkdownText text={'***粗斜体*** 与 **加粗*斜体***'} />)
+    const em = [...container.querySelectorAll('em')]
+    expect(em.length).toBe(2)
+    const outer = em.find((e) => e.querySelector('strong'))!
+    expect(outer.textContent).toBe('粗斜体')
+    const inner = em.find((e) => e.closest('strong'))!
+    expect(inner.textContent).toBe('斜体')
+    expect(container.textContent).not.toContain('*')
+  })
+})
+
 describe('MarkdownText 泛型尖括号', () => {
   it('List<EventDto> / Map<String, List<EventDto>> 原样显示，不被当作 HTML 标签吞掉', () => {
     const { container } = render(<MarkdownText text={'List<EventDto> 与 Map<String, List<EventDto>>'} />)
