@@ -53,7 +53,7 @@ MindCanvas 是一个**本地运行**的思考工作台：你写的树形 `.md` �
 ### 1. 准备环境
 
 - [Node.js](https://nodejs.org/) ≥ 20
-- 任意一个放 `.md` 文件的目录作为 **vault**（可以是普通文件夹，也可以是 同步盘 / iCloud 等同步目录）
+- 任意一个放 `.md` 文件的目录作为 **vault**（可以是普通文件夹，也可以是 iCloud、Dropbox 等同步目录）
 - 可选：AI 功能需要本机安装并登录 [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code)（命令行里有 `claude` 且可正常运行）
 
 ### 2. 下载并安装

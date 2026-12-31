@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-MindCanvas（MindCanvas）：本地网页思考工作台。vault（同步盘 同步目录）里的树形 .md 渲染成卡片树画布，AI（本地 claude CLI 子进程）以候选形式参与推理/检验，好推演一键归档为案例。全栈 TypeScript：Express + React + Vite + zustand + dagre。
+MindCanvas：本地网页思考工作台。vault（本地或同步目录）里的树形 .md 渲染成卡片树画布，AI（本地 claude CLI 子进程）以候选形式参与推理/检验，好推演一键归档为案例。全栈 TypeScript：Express + React + Vite + zustand + dagre。
 
 ## 常用命令
 
@@ -44,9 +44,9 @@ vault .md ──GET /api/file──▶ lines[]（store 持有，唯一事实）
 **服务端（server/）**
 
 - `index.ts` 的 `createApp(config?, aiDeps?)` 是应用工厂——测试注入临时 vault 与 fake spawn；改路由时保持这个注入模式。
-- `files.ts`：文件 API，仅限 vaultRoot 内 .md（`safePath` 防路径越界）；PUT 前校验 sha256，防 同步盘/另一台机/其他编辑器 并发覆盖。
+- `files.ts`：文件 API，仅限 vaultRoot 内 .md（`safePath` 防路径越界）；PUT 前校验 sha256，防同步盘/其他编辑器/另一台设备并发覆盖。
 - `attachments.ts`：图片附件 API（`POST /api/attachment` 存图：仅 png/jpeg/gif/webp + magic-bytes 校验 + ≤10MB + 原子写；`GET /api/attachment?path=` 只读 `attachments/` 下图片，带 nosniff）。图片结点在 .md 里就是一行 `![](attachments/…)`，说明走续行。
-- `ai.ts`：四层 context 组装（方法论×2 + 体例×2 + 案例库，默认读 vault 内 `context/`、`context/` 下的 4 个文件与 `context/cases.md`，路径可用 `config.json` 的 `aiContextFiles` / `aiCasesFile` 覆盖，见 `server/config.ts`）→ spawn 本地 `claude` CLI → 解析标记段 `<CANDIDATES>/<CHECK>/<CASE>/<TREE>`。解析失败=bad-output，降级不落盘。
+- `ai.ts`：四层 context 组装（方法论×2 + 体例×2 + 案例库，默认读 vault 内 `context/` 下的 4 个文件与 `context/cases.md`，路径可用 `config.json` 的 `aiContextFiles` / `aiCasesFile` 覆盖，见 `server/config.ts`）→ spawn 本地 `claude` CLI → 解析标记段 `<CANDIDATES>/<CHECK>/<CASE>/<TREE>`。解析失败=bad-output，降级不落盘。
 
 **AI 候选机制**：AI 产出只能以 `❓` 行首标记的候选进入；人逐条采纳（去 ❓ + 行尾 `✦` 留痕）或拒绝（删行）。AI context 只含发起时的那一棵树，树与树之间无关联；附注（检验结果）在再次推理时进 context，再次检验时不进。
 
@@ -75,12 +75,13 @@ vault .md ──GET /api/file──▶ lines[]（store 持有，唯一事实）
 1. **数据永不脱离 markdown**——不引入数据库/私有格式/前端状态为唯一事实。
 2. **AI 未经候选机制不得改树**。
 3. **不引入第二份结构状态**（手动画线、手动坐标）。
-4. **不做通用笔记管理**（其他编辑器 的职责）。
+4. **不做通用笔记管理**（其他笔记软件的职责）。
 
 ## 约定
 
 - 全程中文：UI 文案、代码注释、文档、commit message（如 `fix(ui): 卡片尺寸键忽略装饰标记`）。
 - **GitHub 仓库的提交作者统一为 `1vanll <97155384+1vanll@users.noreply.github.com>`**（已写入本仓库 `.git/config`；仅限 GitHub 上的提交，其他项目沿用各自 git 配置；勿用全局 `git config` 覆盖）。
+- **commit message 不添加任何 AI 署名**（不要写 `Co-Authored-By: Claude Code`、`Generated with ...` 等 AI 名称/署名行），只写改动本身。
 - 测试与源码同目录（`*.test.ts(x)`）；服务端测试在 `server/tests/`。
 - 设计决策与解析决策表在 `docs/superpowers/specs/`；实施计划在 `docs/superpowers/plans/`；未实现功能与优先级在 `docs/roadmap-未实现功能.md`；问题排查记录在 `doc/问题排查记录.md`。
 - **渲染逻辑文档在 `docs/渲染逻辑.md`**（分「内容结点逻辑层」与「样式层」两部分，末尾附维护清单）。**任何影响画布渲染的改动（行内标记、解析、布局、卡片状态/内容、连线与标签、画布交互与视图态、相关 CSS）必须同步更新该文档。**

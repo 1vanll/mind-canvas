@@ -53,7 +53,7 @@ MindCanvas is a **local-first** thinking workbench: tree-shaped `.md` notes in y
 ### 1. Prerequisites
 
 - [Node.js](https://nodejs.org/) ≥ 20
-- Any directory of `.md` files to use as your **vault** (a normal folder, or a synced folder such as 同步盘 / iCloud)
+- Any directory of `.md` files to use as your **vault** (a normal folder, or a synced folder such as iCloud or Dropbox)
 - Optional: AI features require the [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) installed and logged in (the `claude` command works in your terminal)
 
 ### 2. Clone and install

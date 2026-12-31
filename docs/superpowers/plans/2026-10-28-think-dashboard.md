@@ -53,7 +53,7 @@
 
 **Files:**
 - Create: `client/src/lib/tree.ts`
-- Test: `client/src/lib/tree.test.ts`（fixture：`client/src/lib/fixtures/sample.md` = 从 `notes/assets/示例计划.md` 摘录两个 shell 块 + 边缘用例段）
+- Test: `client/src/lib/tree.test.ts`（fixture：`client/src/lib/fixtures/sample.md`，覆盖树符/续行/标记/多根/全角空格/裸│/无树符块）
 
 **Interfaces:**
 - Produces:

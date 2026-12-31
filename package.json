@@ -1,7 +1,7 @@
 {
   "name": "mind-canvas",
   "version": "0.1.0",
-  "description": "MindCanvas · 方法论的思考工作台",
+  "description": "MindCanvas · 本地优先的 Markdown 卡片树思考工作台",
   "license": "MIT",
   "author": "1vanll",
   "repository": {
