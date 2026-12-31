@@ -1,5 +1,7 @@
 # MindCanvas
 
+**简体中文** | [English](README.en.md)
+
 [![CI][ci-badge]][ci]
 [![License][license-badge]][license]
 [![Node][node-badge]][node]
@@ -7,8 +9,6 @@
 > **把 Markdown 里的树，变成可以拖动、折叠、和 AI 一起想问题的卡片画布。**
 
 MindCanvas 是一个**本地运行**的思考工作台：你写的树形 `.md` 笔记会被渲染成一张张卡片和连线。数据始终是普通 Markdown 文件——没有数据库、没有私有格式、没有账号、没有云端依赖。可选接入本机的 `claude` CLI，让 AI 以「候选」的形式参与推演。
-
-<sub>English: A local-first thinking canvas that renders tree-shaped Markdown notes into an interactive card canvas, with optional AI-assisted reasoning via your local `claude` CLI. Everything stays plain `.md` on your disk.</sub>
 
 ![MindCanvas 界面截图](docs/assets/screenshot.png)
 
