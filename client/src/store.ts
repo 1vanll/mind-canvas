@@ -18,6 +18,11 @@ export type CollapseSide = 'left' | 'right' | 'down'
 const ALIGN_KEY = 'td:align'
 const ALIGN_MIGRATED_KEY = 'td:alignMigrated'
 
+// 放大镜倍率：可选档位与上下限（单一真源；TopBar 下拉选项与 Canvas 取景共用）
+export const MAGNIFIER_SCALES = [2, 3, 4, 5] as const
+export const MAGNIFIER_MIN_SCALE = 1
+export const MAGNIFIER_MAX_SCALE = 5
+
 const LAST_FILE_KEY = 'td:lastFile'
 const lastCardKey = (path: string) => `td:lastCard:${path}`
 let fileLoadSeq = 0
@@ -121,6 +126,10 @@ interface AppState {
   view: ViewMode
   dir: LayoutDir
   align: AlignMode
+  /** 放大镜模式：开启后鼠标悬停画布，指针位置局部放大（纯视图态，不写 .md） */
+  magnifier: boolean
+  /** 放大镜倍率（1–5，默认 2；相对当前画布显示） */
+  magnifierScale: number
   collapsed: Set<string>
   /** 单侧收起：结点 id → 已收起的侧集合（left/right/down）；与 collapsed 互斥使用（collapsed=全收） */
   collapsedSides: Record<string, Set<CollapseSide>>
@@ -158,6 +167,8 @@ interface AppState {
   setView(v: ViewMode): void
   setDir(d: LayoutDir): void
   setAlign(a: AlignMode): void
+  setMagnifier(v: boolean): void
+  setMagnifierScale(v: number): void
   toggleCollapse(id: string): void
   toggleCollapseSide(id: string, side: CollapseSide): void
   clearError(): void
@@ -391,6 +402,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   view: 'canvas',
   dir: 'TB',
   align: readAlign(),
+  magnifier: false,
+  magnifierScale: 2,
   collapsed: new Set<string>(),
   collapsedSides: {},
   saving: false,
@@ -624,6 +637,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setView(view) { set({ view }) },
   setDir(dir) { set({ dir }) },
+  setMagnifier(magnifier) { set({ magnifier }) },
+  setMagnifierScale(scale) {
+    // 放大倍率：1–5（上限 5 倍）
+    const n = Number.isFinite(scale) ? Math.min(MAGNIFIER_MAX_SCALE, Math.max(MAGNIFIER_MIN_SCALE, scale)) : 2
+    set({ magnifierScale: n })
+  },
   setAlign(align) {
     set({ align })
     try {

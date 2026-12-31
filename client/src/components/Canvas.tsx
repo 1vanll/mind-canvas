@@ -19,6 +19,8 @@ import RootNodeDialog from './RootNodeDialog'
 const MIN_ZOOM = 0.1 // 最小缩放 10%（大文件可缩到整棵树总览）
 const MAX_ZOOM = 2.5
 const ZOOM_WHEEL_RATE = 0.0005 // 滚轮缩放灵敏度：每 100 deltaY 约 ±5%（指数缩放，低倍率下也不会一步跳过头）
+const MAGNIFIER_SIZE = 220 // 放大镜直径（px，与 styles.css 的 .magnifier 对应，尺寸由内联 style 给出）
+// 放大镜倍率可选档位/上限在 store.ts（MAGNIFIER_SCALES / MAGNIFIER_MAX_SCALE），取景用 store.magnifierScale
 
 function cardSizeKey(text: string): string {
   return stripNodeDecorations(text).trim()
@@ -60,8 +62,8 @@ function parseSizes(raw: string | null): Record<string, { w: number; h: number }
 }
 
 export default function Canvas() {
-  const { pr, filePath, dir, align, collapsed, collapsedSides, converge, toggleCollapse, toggleCollapseSide, selectedId, editingId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing, clearSelectedIds, addRoot, undo, confirmConverge, cancelConverge } = useAppStore(useShallow((s) => ({
-    pr: s.pr, filePath: s.filePath, dir: s.dir, align: s.align, collapsed: s.collapsed, collapsedSides: s.collapsedSides, converge: s.converge,
+  const { pr, filePath, dir, align, magnifier, magnifierScale, collapsed, collapsedSides, converge, toggleCollapse, toggleCollapseSide, selectedId, editingId, focusRequest, beginAdd, cancelAdd, selectParent, selectSibling, stopEditing, clearSelectedIds, addRoot, undo, confirmConverge, cancelConverge } = useAppStore(useShallow((s) => ({
+    pr: s.pr, filePath: s.filePath, dir: s.dir, align: s.align, magnifier: s.magnifier, magnifierScale: s.magnifierScale, collapsed: s.collapsed, collapsedSides: s.collapsedSides, converge: s.converge,
     toggleCollapse: s.toggleCollapse, toggleCollapseSide: s.toggleCollapseSide, selectedId: s.selectedId, editingId: s.editingId, focusRequest: s.focusRequest,
     beginAdd: s.beginAdd, cancelAdd: s.cancelAdd, selectParent: s.selectParent,
     selectSibling: s.selectSibling, stopEditing: s.stopEditing, clearSelectedIds: s.clearSelectedIds,
@@ -84,6 +86,8 @@ export default function Canvas() {
   sizesRef.current = cardSizes
   // 未手动调尺寸的卡片：实测内容高度（按结点 id，随文件重建）
   const [autoSizes, setAutoSizes] = useState<Record<string, number>>({})
+  // 未手动调尺寸的图片结点：按原图 1:1 的自动宽度（按结点 id，随文件重建）
+  const [autoWidths, setAutoWidths] = useState<Record<string, number>>({})
   const [edgeLabelTarget, setEdgeLabelTarget] = useState<{ nodeId: string; scope?: ForkScope; anchor: { x: number; y: number } } | null>(null)
   const [hoverNodeId, setHoverNodeId] = useState<string | null>(null)
   // hover 宽限：从卡片移向边中点徽标时会先触发 mouseleave，立即卸载徽标会让 ^ 永不可点
@@ -107,6 +111,14 @@ export default function Canvas() {
   const movedRef = useRef(false)
   const viewportRef = useRef<HTMLDivElement>(null)
   const positionsRef = useRef<Map<string, PositionedNode>>(new Map())
+  // 放大镜：浮层元素 + 舞台（承载画布静态克隆，跟随鼠标改 transform）+ 克隆出的 .canvas-inner
+  const magnifierRef = useRef<HTMLDivElement>(null)
+  const magnifierStageRef = useRef<HTMLDivElement>(null)
+  const magInnerRef = useRef<HTMLElement | null>(null)
+  // 最后一次鼠标位置（调倍率时不用等鼠标再动，立即按当前位置重算取景）
+  const magPointerRef = useRef<{ x: number; y: number } | null>(null)
+  // 拖整棵树时卡片位置在实时变，先藏放大镜；松手后靠这个版本号触发重新克隆快照
+  const [magVersion, setMagVersion] = useState(0)
   const labels = useMemo(() => (pr ? nodeLabels(pr) : new Map<string, string>()), [pr])
 
   const offsetsKey = (path: string) => `td:blockOffsets:${path}`
@@ -121,11 +133,16 @@ export default function Canvas() {
     const rounded = Math.max(1, Math.round(h))
     setAutoSizes((prev) => (prev[id] === rounded ? prev : { ...prev, [id]: rounded }))
   }
+  const reportAutoWidth = (id: string, w: number) => {
+    const rounded = Math.max(1, Math.round(w))
+    setAutoWidths((prev) => (prev[id] === rounded ? prev : { ...prev, [id]: rounded }))
+  }
 
   // 切换文件：载入该文件的独立树位置与卡片尺寸
   useEffect(() => {
     pendingRootRef.current = null
     setAutoSizes({})
+    setAutoWidths({})
     setViewPath(null)
     setPan({ x: 0, y: 0 })
     setZoom(1)
@@ -213,7 +230,8 @@ export default function Canvas() {
         const isImage = !!parseImageRef(stripNodeDecorations(n.text).trim())
         return {
           id: n.id,
-          w: manual?.w ?? estimate.w,
+          // 图片结点未手动调尺寸时按原图 1:1 自动宽度适配（上限见 Card.IMAGE_AUTO_MAX_W）
+          w: manual?.w ?? (isImage ? (autoWidths[n.id] ?? estimate.w) : estimate.w),
           // 图片结点高度始终跟随图片比例（由卡片实测回报），忽略手动/估算固定高度
           h: isImage ? (autoSizes[n.id] ?? estimate.h) : (manual?.h ?? autoSizes[n.id] ?? estimate.h),
           key,
@@ -286,7 +304,57 @@ export default function Canvas() {
       const h = Math.max(...positions.map((p) => p.y + p.h), 100)
       return { block, visible, posMap, edges, positions, heading: heading?.text, w, h, groupLabels }
     })
-  }, [pr, dir, align, collapsed, collapsedSides, cardSizes, autoSizes])
+  }, [pr, dir, align, collapsed, collapsedSides, cardSizes, autoSizes, autoWidths])
+
+  // 放大镜内容：克隆当前画布快照（.canvas-inner）放进镜片舞台；鼠标移动时只改 transform，不重渲染 React。
+  // 内容/布局变化（blocksLayout）或拖动树结束（magVersion）时重新克隆，保证快照不过期。
+  useEffect(() => {
+    if (!magnifier) {
+      magInnerRef.current = null
+      return
+    }
+    const source = viewportRef.current?.querySelector('.canvas-inner') as HTMLElement | null
+    const stage = magnifierStageRef.current
+    if (!source || !stage) return
+    const clone = source.cloneNode(true) as HTMLElement
+    stage.replaceChildren(clone)
+    magInnerRef.current = clone
+  }, [magnifier, blocksLayout, magVersion])
+
+  // 放大镜定位：克隆的 .canvas-inner 保留当前 translate/scale，其坐标即视口坐标 v；
+  // 舞台 transform 把鼠标处（视口坐标 mx,my）映射到镜片中心并按 MAGNIFIER_SCALE 放大。
+  const updateMagnifier = (clientX: number, clientY: number, transformOverride?: string) => {
+    if (!magnifier) return
+    const vp = viewportRef.current
+    const lens = magnifierRef.current
+    const stage = magnifierStageRef.current
+    const clone = magInnerRef.current
+    if (!vp || !lens || !stage || !clone) return
+    const source = vp.querySelector('.canvas-inner') as HTMLElement | null
+    const r = vp.getBoundingClientRect()
+    const half = MAGNIFIER_SIZE / 2
+    // 镜片贴边时钳在窗口内（仍按鼠标位置取景，只是镜片整体不越出窗口）；否则仍以指针为圆心
+    const maxLeft = Math.max(0, window.innerWidth - MAGNIFIER_SIZE)
+    const maxTop = Math.max(0, window.innerHeight - MAGNIFIER_SIZE)
+    lens.style.display = 'block'
+    lens.style.left = `${Math.min(maxLeft, Math.max(0, clientX - half))}px`
+    lens.style.top = `${Math.min(maxTop, Math.max(0, clientY - half))}px`
+    clone.style.transform = transformOverride ?? source?.style.transform ?? clone.style.transform
+    const mx = clientX - r.left
+    const my = clientY - r.top
+    magPointerRef.current = { x: clientX, y: clientY }
+    stage.style.transform = `translate(${half}px, ${half}px) scale(${magnifierScale}) translate(${-mx}px, ${-my}px)`
+  }
+  const hideMagnifier = () => {
+    if (magnifierRef.current) magnifierRef.current.style.display = 'none'
+  }
+  // 倍率变化：镜片正显示时按最后一次鼠标位置立即重算取景（不必等下一次鼠标移动）
+  useEffect(() => {
+    const lens = magnifierRef.current
+    const p = magPointerRef.current
+    if (magnifier && lens && lens.style.display === 'block' && p) updateMagnifier(p.x, p.y)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [magnifierScale])
 
   // 空白画布新建根结点：新树块默认排在文末，用块偏移把它挪到右键的世界坐标
   useEffect(() => {
@@ -450,25 +518,34 @@ export default function Canvas() {
       }}
       onMouseMove={(e) => {
         const d = dragRef.current
-        if (!d) return
+        if (!d) {
+          // 未按住鼠标：放大镜跟随指针放大该位置
+          if (magnifier) updateMagnifier(e.clientX, e.clientY)
+          return
+        }
         const dx = e.clientX - d.sx
         const dy = e.clientY - d.sy
         if (!movedRef.current && Math.hypot(dx, dy) < 3) return
         movedRef.current = true
         if (dragBlockRef.current !== null) {
           // 拖卡片：只移动这张卡所在的树（屏幕像素换算成世界坐标）
+          // 卡片在实时移动、快照已过期：先藏起放大镜，松手后重新克隆
+          hideMagnifier()
           const bi = dragBlockRef.current
           const next = { ...blockOffsets, [bi]: { x: blockStartRef.current.x + dx / zoom, y: blockStartRef.current.y + dy / zoom } }
           offsetsRef.current = next
           setBlockOffsets(next)
         } else {
-          // 拖空白：平移整个画布
-          setPan({ x: d.px + dx, y: d.py + dy })
+          // 拖空白：平移整个画布（放大镜的克隆也同步用新的平移量，否则会慢一帧）
+          const nextPan = { x: d.px + dx, y: d.py + dy }
+          setPan(nextPan)
+          if (magnifier) updateMagnifier(e.clientX, e.clientY, `translate(${nextPan.x}px, ${nextPan.y}px) scale(${zoom})`)
         }
       }}
       onMouseUp={(e) => {
         const blankClick = e.button === 0 && dragBlockRef.current === null && !movedRef.current
         if (dragBlockRef.current !== null && filePath) persistOffsets(filePath, offsetsRef.current)
+        if (dragBlockRef.current !== null && movedRef.current) setMagVersion((v) => v + 1)
         dragRef.current = null
         dragBlockRef.current = null
         movedRef.current = false
@@ -477,6 +554,8 @@ export default function Canvas() {
       }}
       onMouseLeave={() => {
         if (dragBlockRef.current !== null && filePath) persistOffsets(filePath, offsetsRef.current)
+        if (dragBlockRef.current !== null && movedRef.current) setMagVersion((v) => v + 1)
+        hideMagnifier()
         dragRef.current = null
         dragBlockRef.current = null
       }}
@@ -534,6 +613,7 @@ export default function Canvas() {
                   onToggle={() => toggleCollapse(n.id)}
                   autoFit={!cardSizes[sizeKey]}
                   onAutoSize={(h) => reportAutoSize(n.id, h)}
+                  onAutoWidth={(w) => reportAutoWidth(n.id, w)}
                   onHover={scheduleHover}
                   onResize={(size) => {
                     const next = { ...sizesRef.current, [sizeKey]: size }
@@ -570,6 +650,7 @@ export default function Canvas() {
           setBlockOffsets({})
           setCardSizes({})
           setAutoSizes({})
+          setAutoWidths({})
           setPan({ x: 0, y: 0 })
           setZoom(1)
           sizesRef.current = {}
@@ -623,6 +704,17 @@ export default function Canvas() {
             window.setTimeout(focusCanvas, 0)
           }}
         />
+      )}
+      {magnifier && (
+        <div
+          className="magnifier"
+          ref={magnifierRef}
+          style={{ width: MAGNIFIER_SIZE, height: MAGNIFIER_SIZE }}
+          aria-hidden="true"
+        >
+          <div className="magnifier-stage" ref={magnifierStageRef} />
+          <div className="magnifier-crosshair" />
+        </div>
       )}
     </div>
   )

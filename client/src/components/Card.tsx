@@ -41,6 +41,11 @@ const MemoCard = memo(Card, (a, b) =>
 )
 export default MemoCard
 
+// 图片卡左右内边距（14×2）+ 边框（1×2）：卡片宽 = 图片显示宽 + 该值
+const IMAGE_CARD_CHROME_W = 30
+// 图片卡自动宽度上限（按原图 1:1 适配，但默认不超过此宽度；更大由用户手动拖，手动最大到原图 1:1）
+const IMAGE_AUTO_MAX_W = 560
+
 function Card({
   node,
   pos,
@@ -55,6 +60,7 @@ function Card({
   onResize,
   autoFit,
   onAutoSize,
+  onAutoWidth,
   onHover,
 }: {
   node: TreeNode
@@ -71,6 +77,8 @@ function Card({
   /** 未手动调尺寸：卡片高度随内容自然增长，由 onAutoSize 回报布局 */
   autoFit?: boolean
   onAutoSize?: (h: number) => void
+  /** 图片结点未手动调尺寸时：按原图 1:1 回报自动宽度 */
+  onAutoWidth?: (w: number) => void
   /** hover 上报：画布据此显示该结点出边上的 ^ 向上分叉徽标 */
   onHover?: (id: string | null) => void
 }) {
@@ -97,6 +105,8 @@ function Card({
   const [regenOpen, setRegenOpen] = useState(false)
   const [regenNote, setRegenNote] = useState('')
   const [imgError, setImgError] = useState(false)
+  // 图片原始像素宽度（naturalWidth）：用来把显示宽度和拖拽上限钉在原图 1:1，避免放大过原图变糊
+  const [imgNaturalW, setImgNaturalW] = useState(0)
   const [splitConfirm, setSplitConfirm] = useState(false)
   const [annotationsOpen, setAnnotationsOpen] = useState(false)
   const [reasonOpen, setReasonOpen] = useState(false)
@@ -110,10 +120,15 @@ function Card({
   const display = breakArrows(stripNodeDecorations(node.text).trim())
   const img = parseImageRef(display)
   const isImageNode = !!img
+  // 原图 1:1 对应的 CSS 宽度 = 图片像素 ÷ devicePixelRatio；显示/拖拽超过它只是把像素拉伸变糊
+  const dpr = typeof window !== 'undefined' && window.devicePixelRatio ? window.devicePixelRatio : 1
+  const naturalCssW = imgNaturalW > 0 ? Math.max(1, Math.round(imgNaturalW / dpr)) : 0
   // 图片结点始终跟随图片比例自动高度（去掉固定高度造成的上下留白）
   const autoHeight = isImageNode || (!!autoFit && !liveSize)
   const autoSizeRef = useRef(onAutoSize)
   autoSizeRef.current = onAutoSize
+  const autoWidthRef = useRef(onAutoWidth)
+  autoWidthRef.current = onAutoWidth
 
   // 自动高度：内容变化/字体回流后把实测高度回报给画布，由布局重新排位
   useLayoutEffect(() => {
@@ -131,6 +146,14 @@ function Card({
     return () => ro.disconnect()
   }, [autoFit, node, isImageNode])
 
+  // 图片结点未手动调尺寸时：按原图 1:1 回报自动宽度（= 原图 CSS 宽 + 卡片左右 padding/border，封顶 IMAGE_AUTO_MAX_W），
+  // 这样粘贴截图后默认就按原图清晰度显示，而不是被缩到 320 宽变糊
+  useLayoutEffect(() => {
+    if (!isImageNode || !autoFit || naturalCssW <= 0) return
+    const w = Math.max(180, Math.min(naturalCssW + IMAGE_CARD_CHROME_W, IMAGE_AUTO_MAX_W))
+    autoWidthRef.current?.(w)
+  }, [isImageNode, autoFit, naturalCssW])
+
   const startResize = (e: React.MouseEvent) => {
     if (!onResize) return
     e.preventDefault()
@@ -139,6 +162,10 @@ function Card({
     const isImage = isImageNode
     const startH = cardRef.current?.offsetHeight || pos.h
     const start = { x: e.clientX, y: e.clientY, w: pos.w, h: startH, ratio: startH / pos.w }
+    // 图片结点最大只拖到原图 1:1（内容宽 = naturalWidth / dpr，卡片宽再加左右 padding/border）；再大只会把像素拉伸变糊
+    const domNaturalW = isImage ? (cardRef.current?.querySelector('img.card-image') as HTMLImageElement | null)?.naturalWidth ?? 0 : 0
+    const natW = imgNaturalW || domNaturalW
+    const maxW = isImage && natW > 0 ? Math.max(180, Math.round(natW / dpr) + IMAGE_CARD_CHROME_W) : Infinity
     const move = (ev: MouseEvent) => {
       const dx = ev.clientX - start.x
       const dy = ev.clientY - start.y
@@ -147,6 +174,10 @@ function Card({
       if (isImage) {
         if (Math.abs(dx) >= Math.abs(dy)) h = Math.max(60, Math.round(w * start.ratio))
         else w = Math.max(180, Math.round(h / start.ratio))
+        if (w > maxW) {
+          w = maxW
+          h = Math.max(60, Math.round(w * start.ratio))
+        }
       }
       const size = { w, h }
       liveRef.current = size
@@ -211,8 +242,8 @@ function Card({
     setAnchor({ x, y: Math.max(8, r.top) })
   }
 
-  // 换图（编辑主行）后清掉上一张的加载失败状态
-  useEffect(() => { setImgError(false) }, [img?.path])
+  // 换图（编辑主行）后清掉上一张的加载失败状态与原始宽度
+  useEffect(() => { setImgError(false); setImgNaturalW(0) }, [img?.path])
 
   const captionNodes = !editing && node.contLines.length > 0
     ? node.contLines.map((i) => {
@@ -346,6 +377,9 @@ function Card({
                   src={attachmentUrl(img.path)}
                   alt={img.alt}
                   draggable={false}
+                  // 显示宽度不超过原图 1:1（自然宽可按卡片变宽而放大，但不越过原图像素；小图不拉伸居中）
+                  style={naturalCssW ? { maxWidth: naturalCssW, alignSelf: 'center' } : undefined}
+                  onLoad={(e) => { const w = e.currentTarget.naturalWidth; if (w > 0) setImgNaturalW(w) }}
                   onError={() => setImgError(true)}
                 />
               )}
@@ -387,7 +421,7 @@ function Card({
         </div>
       )}
       {!editing && onResize && (
-        <div className="card-resize" title="拖动调整卡片宽高" onMouseDown={startResize} />
+        <div className="card-resize" title={isImageNode ? '拖动调整卡片宽高（图片最大到原图 1:1）' : '拖动调整卡片宽高'} onMouseDown={startResize} />
       )}
       {node.annotations.length > 0 && (
         <button

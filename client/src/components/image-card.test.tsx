@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // 图片结点渲染：主行是图片引用 → <img>；说明按 〔文在上〕 排在图上/图下
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
 import Card from './Card'
+import Canvas from './Canvas'
 import { useAppStore } from '../store'
 import { parseMd } from '../lib/tree'
 
@@ -133,5 +134,77 @@ describe('图片结点自动高度跟随图片比例', () => {
     expect(card.className).toContain('card-auto')
     expect(card.style.height).toBe('auto')
     expect(card.style.width).toBe('480px')
+  })
+})
+
+describe('图片清晰度上限（原图 1:1）', () => {
+  function loadWithNatural(img: HTMLImageElement, naturalWidth: number) {
+    Object.defineProperty(img, 'naturalWidth', { value: naturalWidth, configurable: true })
+    fireEvent.load(img)
+  }
+
+  it('图片加载后按原图宽设 maxWidth 并居中：卡片再宽也不把图片拉伸超过原图像素', () => {
+    const node = setup('```shell\n「根」\n└─ ![](attachments/a.png)\n```\n')
+    const { container } = render(
+      <Card node={node} pos={{ id: 'p', x: 0, y: 0, w: 700, h: 240 }} collapsed={false} descendantCount={0} onToggle={() => {}} />,
+    )
+    const img = container.querySelector('img.card-image') as HTMLImageElement
+    loadWithNatural(img, 526)
+    expect(img.style.maxWidth).toBe('526px')
+    expect(img.style.alignSelf).toBe('center')
+  })
+
+  it('拖动放大图片卡：宽度钳制在原图 1:1（原图宽 + 卡片左右 padding/border 30），拖不过原图', () => {
+    const node = setup('```shell\n「根」\n└─ ![](attachments/a.png)\n```\n')
+    const onResize = vi.fn()
+    const { container } = render(
+      <Card node={node} pos={{ id: 'p', x: 0, y: 0, w: 320, h: 148 }} collapsed={false} descendantCount={0} onToggle={() => {}} onResize={onResize} />,
+    )
+    const img = container.querySelector('img.card-image') as HTMLImageElement
+    loadWithNatural(img, 526)
+    const handle = container.querySelector('.card-resize')!
+    fireEvent.mouseDown(handle, { clientX: 0, clientY: 0 })
+    fireEvent.mouseMove(window, { clientX: 600, clientY: 0 }) // 想拖到 920 宽
+    fireEvent.mouseUp(window)
+    expect(onResize).toHaveBeenCalledWith({ w: 556, h: Math.round(556 * (148 / 320)) }) // 526 + 30 = 556
+  })
+
+  it('未手动调尺寸：加载后按原图 1:1 回报自动宽度（原图宽 + 30），超大原图封顶 560', () => {
+    const node = setup('```shell\n「根」\n└─ ![](attachments/a.png)\n```\n')
+    const onAutoWidth = vi.fn()
+    const { container } = render(
+      <Card node={node} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} autoFit onAutoWidth={onAutoWidth} />,
+    )
+    loadWithNatural(container.querySelector('img.card-image') as HTMLImageElement, 526)
+    expect(onAutoWidth).toHaveBeenLastCalledWith(556)
+
+    cleanup()
+    const node2 = setup('```shell\n「根」\n└─ ![](attachments/big.png)\n```\n')
+    const onAutoWidth2 = vi.fn()
+    const r2 = render(
+      <Card node={node2} pos={POS} collapsed={false} descendantCount={0} onToggle={() => {}} autoFit onAutoWidth={onAutoWidth2} />,
+    )
+    loadWithNatural(r2.container.querySelector('img.card-image') as HTMLImageElement, 1200)
+    expect(onAutoWidth2).toHaveBeenLastCalledWith(560)
+  })
+
+  it('Canvas 接线：图片加载后按自动宽度重新排布卡片（526 → 卡片 556 宽）', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ status: 200, ok: true, json: async () => ({ ok: true }) } as Response)))
+    const md = '```shell\n「根」\n└─ ![](attachments/a.png)\n```\n'
+    const pr = parseMd(md)
+    useAppStore.setState({
+      pr, lines: pr.lines, filePath: 'autoimg.md', hash: 'h', dirty: false,
+      view: 'canvas', dir: 'TB', align: 'leaf', collapsed: new Set<string>(), collapsedSides: {},
+      error: null, selectedId: null, selectedIds: [], editingId: null, addingTo: null,
+      aiBusy: false, streamText: null, streamAction: null, checkDraft: null, treeDraft: null, regenTarget: null,
+    } as never)
+    const { container } = render(<Canvas />)
+    const img = container.querySelector('img.card-image') as HTMLImageElement
+    loadWithNatural(img, 526)
+    await waitFor(() => {
+      const card = container.querySelector('img.card-image')!.closest('.card') as HTMLElement
+      expect(card.style.width).toBe('556px')
+    })
+    vi.unstubAllGlobals()
   })
 })

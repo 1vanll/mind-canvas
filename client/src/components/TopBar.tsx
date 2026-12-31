@@ -1,13 +1,13 @@
 // 顶栏：文件名 / 视图切换 / 方向切换 / 候选面板 / 归档 / 新建 / 保存
 import { useShallow } from 'zustand/react/shallow'
-import { useAppStore } from '../store'
+import { useAppStore, MAGNIFIER_SCALES } from '../store'
 import { subtreeMarkdown } from '../lib/lineOps'
 import { getNode } from '../lib/tree'
 
 export default function TopBar() {
-  const { filePath, dirty, view, dir, align, saving, save, setView, setDir, setAlign, pr, lines, selectedId, selectedIds, clearSelectedIds, startArchive, setDialog, showCandidates, setShowCandidates, nextTodo, promptHistory, showPrompts, setShowPrompts, undoStack, undo } = useAppStore(useShallow((s) => ({
-    filePath: s.filePath, dirty: s.dirty, view: s.view, dir: s.dir, align: s.align,
-    saving: s.saving, save: s.save, setView: s.setView, setDir: s.setDir, setAlign: s.setAlign,
+  const { filePath, dirty, view, dir, align, magnifier, magnifierScale, saving, save, setView, setDir, setAlign, setMagnifier, setMagnifierScale, pr, lines, selectedId, selectedIds, clearSelectedIds, startArchive, setDialog, showCandidates, setShowCandidates, nextTodo, promptHistory, showPrompts, setShowPrompts, undoStack, undo } = useAppStore(useShallow((s) => ({
+    filePath: s.filePath, dirty: s.dirty, view: s.view, dir: s.dir, align: s.align, magnifier: s.magnifier, magnifierScale: s.magnifierScale,
+    saving: s.saving, save: s.save, setView: s.setView, setDir: s.setDir, setAlign: s.setAlign, setMagnifier: s.setMagnifier, setMagnifierScale: s.setMagnifierScale,
     pr: s.pr, lines: s.lines, selectedId: s.selectedId, selectedIds: s.selectedIds,
     clearSelectedIds: s.clearSelectedIds, startArchive: s.startArchive, setDialog: s.setDialog,
     showCandidates: s.showCandidates, setShowCandidates: s.setShowCandidates, nextTodo: s.nextTodo,
@@ -44,6 +44,28 @@ export default function TopBar() {
       <button onClick={() => setView(view === 'canvas' ? 'markdown' : 'canvas')} disabled={!filePath}>
         {view === 'canvas' ? '画布 ⇄ Markdown' : 'Markdown ⇄ 画布'}
       </button>
+      <button
+        className={magnifier ? 'primary' : ''}
+        aria-pressed={magnifier}
+        onClick={() => setMagnifier(!magnifier)}
+        disabled={!filePath}
+        title="放大镜：开启后鼠标悬停画布，指针位置局部放大；再点关闭"
+      >
+        🔍 放大镜{magnifier ? '（开）' : ''}
+      </button>
+      {magnifier && (
+        <select
+          className="mag-scale"
+          aria-label="放大倍数"
+          title="放大倍数（相对当前画布显示，最高 5 倍）"
+          value={magnifierScale}
+          onChange={(e) => setMagnifierScale(Number(e.target.value))}
+        >
+          {MAGNIFIER_SCALES.map((s) => (
+            <option key={s} value={s}>{s}×</option>
+          ))}
+        </select>
+      )}
       <button onClick={() => setShowCandidates(!showCandidates)} disabled={!pr}>
         候选 {pendingCount > 0 ? `(${pendingCount})` : ''}
       </button>
