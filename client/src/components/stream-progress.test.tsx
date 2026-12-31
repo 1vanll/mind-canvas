@@ -33,4 +33,16 @@ describe('StreamProgress 收起/展开', () => {
     expect(document.querySelector('.stream-mini')).toBeNull()
     expect(document.querySelector('.modal-overlay')).toBeNull()
   })
+
+  it.each([
+    ['check', 'AI 正在检验此卡片…'],
+    ['explain-down', 'AI 正在向下铺开这一层…'],
+    ['explain-up', 'AI 正在补中间层…'],
+    ['structure', 'AI 正在提炼树结构…'],
+  ] as const)('展开时标题按动作显示：%s', (action, title) => {
+    useAppStore.setState({ streamText: 'token', streamAction: action })
+    render(<StreamProgress />)
+    fireEvent.click(document.querySelector('.stream-mini') as HTMLElement)
+    expect(screen.getByText(title)).toBeTruthy()
+  })
 })

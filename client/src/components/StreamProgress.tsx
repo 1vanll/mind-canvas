@@ -11,6 +11,8 @@ export default function StreamProgress() {
   const title =
     streamAction === 'reason' ? 'AI 正在进一步推理…' :
     streamAction === 'check' ? 'AI 正在检验此卡片…' :
+    streamAction === 'explain-down' ? 'AI 正在向下铺开这一层…' :
+    streamAction === 'explain-up' ? 'AI 正在补中间层…' :
     'AI 正在提炼树结构…'
 
   useEffect(() => {
