@@ -97,13 +97,13 @@ describe('空白文档空态', () => {
     useAppStore.setState({ pr: empty, lines: empty.lines, filePath: '空白.md', hash: 'h0' })
     render(<NewRootPrompt />)
     expect(screen.getByText('这个文档还没有树')).toBeTruthy()
-    const input = screen.getByPlaceholderText(/要不要跳槽/)
-    fireEvent.change(input, { target: { value: '要不要跳槽' } })
+    const input = screen.getByPlaceholderText(/如何用最短路径/)
+    fireEvent.change(input, { target: { value: '如何用最短路径学会一项新技能？' } })
     fireEvent.click(screen.getByText('创建根结点'))
 
     const s = useAppStore.getState()
     expect(s.pr!.blocks.length).toBe(1)
-    expect(s.pr!.blocks[0].nodes[0].text).toBe('要不要跳槽')
+    expect(s.pr!.blocks[0].nodes[0].text).toBe('如何用最短路径学会一项新技能？')
   })
 })
 

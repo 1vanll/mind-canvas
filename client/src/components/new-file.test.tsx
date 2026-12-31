@@ -21,7 +21,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 describe('NewFileDialog', () => {
   it('只填文件名：提交 workspace/<文件名>.md', async () => {
     render(<NewFileDialog />)
-    fireEvent.change(screen.getByPlaceholderText('如：要不要跳槽'), { target: { value: '我的思考' } })
+    fireEvent.change(screen.getByPlaceholderText('如：如何缩短线上故障定位时间'), { target: { value: '我的思考' } })
     fireEvent.click(screen.getByText('创建并打开'))
 
     await waitFor(() => {
@@ -35,7 +35,7 @@ describe('NewFileDialog', () => {
 
   it('文件名已带 .md 不会重复叠加', async () => {
     render(<NewFileDialog />)
-    fireEvent.change(screen.getByPlaceholderText('如：要不要跳槽'), { target: { value: '带后缀.md' } })
+    fireEvent.change(screen.getByPlaceholderText('如：如何缩短线上故障定位时间'), { target: { value: '带后缀.md' } })
     fireEvent.click(screen.getByText('创建并打开'))
     await waitFor(() => {
       const call = (fetch as any).mock.calls.find((c: any[]) => String(c[0]).includes('/api/file/new'))

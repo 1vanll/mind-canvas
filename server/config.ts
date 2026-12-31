@@ -12,13 +12,13 @@ export interface AppConfig {
   claudeModel: string
   /** 解释类 AI 动作（explain-*）是否放行 WebSearch；默认 false */
   explainSearch: boolean
-  /** AI 四层 context 的 4 个 vault 相对路径（前 2 个为方法论、后 2 个为表达体例）；缺省见 DEFAULT_AI_CONTEXT_FILES */
+  /** AI 四层 context 的 4 个相对工作目录的路径（前 2 个为方法论、后 2 个为表达体例）；缺省见 DEFAULT_AI_CONTEXT_FILES */
   aiContextFiles?: string[]
-  /** AI 归档写入/样例读取的案例库 vault 相对路径；缺省见 DEFAULT_AI_CASES_FILE */
+  /** AI 归档写入/样例读取的案例库相对工作目录的路径；缺省见 DEFAULT_AI_CASES_FILE */
   aiCasesFile?: string
 }
 
-/** workspace 缺省值：侧栏显示范围 + 新建文件默认目录（相对 vault 根） */
+/** workspace 缺省值：侧栏显示范围 + 新建文件默认目录（相对工作目录根） */
 export const DEFAULT_WORKSPACE_DIR = 'MindCanvas/workspace'
 
 /** AI 四层 context 文件的默认路径（前 2 个为方法论、后 2 个为表达体例） */
@@ -33,27 +33,27 @@ export const DEFAULT_AI_CASES_FILE = 'context/cases.md'
 
 const projectRoot = resolve(fileURLToPath(import.meta.url), '../..')
 
-/** 归一化并校验 workspaceDir：vault 内非根子目录（非空、非绝对路径、不含 ..） */
+/** 归一化并校验 workspaceDir：工作目录内非根子目录（非空、非绝对路径、不含 ..） */
 function normalizeWorkspaceDir(raw: string): string {
   const trimmed = raw.trim()
   if (!trimmed) throw new Error('config.json 的 workspaceDir 不能为空；想用默认目录请删除该字段（默认 MindCanvas/workspace）')
   if (trimmed.startsWith('/') || /^[A-Za-z]:/.test(trimmed) || trimmed.startsWith('\\\\')) {
-    throw new Error(`config.json 的 workspaceDir 非法：${raw}（须为 vault 内相对子目录，不能是绝对路径/UNC）`)
+    throw new Error(`config.json 的 workspaceDir 非法：${raw}（须为 工作目录内相对子目录，不能是绝对路径/UNC）`)
   }
   const dir = trimmed.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
   const segments = dir.split('/')
   if (!dir || dir === '.' || segments.some((s) => !s || s === '.' || s === '..')) {
-    throw new Error(`config.json 的 workspaceDir 非法：${raw}（须为 vault 内非根相对子目录，不能包含 . / ..）`)
+    throw new Error(`config.json 的 workspaceDir 非法：${raw}（须为 工作目录内非根相对子目录，不能包含 . / ..）`)
   }
   return dir
 }
 
-/** 归一化并校验 vault 内相对文件路径（非空、非绝对路径、不含 . / ..；允许根目录下文件） */
+/** 归一化并校验 工作目录内相对文件路径（非空、非绝对路径、不含 . / ..；允许根目录下文件） */
 function normalizeVaultRelFile(raw: string, field: string): string {
   const trimmed = raw.trim()
   if (!trimmed) throw new Error(`config.json 的 ${field} 不能为空`)
   if (trimmed.startsWith('/') || /^[A-Za-z]:/.test(trimmed) || trimmed.startsWith('\\\\')) {
-    throw new Error(`config.json 的 ${field} 非法：${raw}（须为 vault 内相对路径，不能是绝对路径/UNC）`)
+    throw new Error(`config.json 的 ${field} 非法：${raw}（须为 工作目录内相对路径，不能是绝对路径/UNC）`)
   }
   const rel = trimmed.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
   const segments = rel.split('/')
@@ -64,7 +64,7 @@ function normalizeVaultRelFile(raw: string, field: string): string {
 }
 
 /**
- * JSON 字符串内的单反斜杠修复：Windows 路径直接粘贴进 config.json 时常写成 `"C:\path\to\vault"`，
+ * JSON 字符串内的单反斜杠修复：Windows 路径直接粘贴进 config.json 时常写成 `"C:\path\to\notes"`，
  * 其中的 `\` 在 JSON 里要么非法（\p、\U），要么被当成转义（\t、\n）。
  * 这里把「不是 \\ 或 \"」的反斜杠按字面反斜杠补成 `\\`，让单反斜杠路径可直接使用。
  */
@@ -141,7 +141,7 @@ export function loadConfig(path = resolve(projectRoot, 'config.json')): AppConfi
     throw new Error('config.json 不是合法 JSON')
   }
   if (typeof parsed.vaultRoot !== 'string' || !parsed.vaultRoot.trim()) {
-    throw new Error('config.json 缺少 vaultRoot（vault 根目录绝对路径）')
+    throw new Error('config.json 缺少 vaultRoot（工作目录的绝对路径）')
   }
   const vaultRoot = resolve(parsed.vaultRoot)
   try {
@@ -150,7 +150,7 @@ export function loadConfig(path = resolve(projectRoot, 'config.json')): AppConfi
     throw new Error(`config.json 的 vaultRoot 不存在或不是目录：${parsed.vaultRoot}`)
   }
   if (parsed.workspaceDir !== undefined && typeof parsed.workspaceDir !== 'string') {
-    throw new Error('config.json 的 workspaceDir 须为字符串（vault 内相对子目录）')
+    throw new Error('config.json 的 workspaceDir 须为字符串（工作目录内相对子目录）')
   }
   if (parsed.aiTimeoutSec !== undefined && (typeof parsed.aiTimeoutSec !== 'number' || !Number.isFinite(parsed.aiTimeoutSec) || parsed.aiTimeoutSec <= 0)) {
     throw new Error('config.json 的 aiTimeoutSec 须为正数（秒）')
@@ -166,11 +166,11 @@ export function loadConfig(path = resolve(projectRoot, 'config.json')): AppConfi
   }
   if (parsed.aiContextFiles !== undefined) {
     if (!Array.isArray(parsed.aiContextFiles) || parsed.aiContextFiles.length !== 4 || parsed.aiContextFiles.some((f) => typeof f !== 'string')) {
-      throw new Error('config.json 的 aiContextFiles 须为 4 个 vault 内相对路径字符串（前 2 个为方法论、后 2 个为表达体例）')
+      throw new Error('config.json 的 aiContextFiles 须为 4 个 工作目录内相对路径字符串（前 2 个为方法论、后 2 个为表达体例）')
     }
   }
   if (parsed.aiCasesFile !== undefined && typeof parsed.aiCasesFile !== 'string') {
-    throw new Error('config.json 的 aiCasesFile 须为字符串（vault 内相对路径）')
+    throw new Error('config.json 的 aiCasesFile 须为字符串（工作目录内相对路径）')
   }
   return {
     vaultRoot,

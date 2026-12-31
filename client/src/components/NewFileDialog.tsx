@@ -33,7 +33,7 @@ export default function NewFileDialog() {
         <h4>🌱 新建树文档</h4>
         <div className="newf-form">
           <label>文件名（自动补 .md）</label>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：要不要跳槽" autoFocus />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：如何缩短线上故障定位时间" autoFocus />
           <label>存放目录（默认 {workspaceDir}）</label>
           <input value={dir} onChange={(e) => setDir(e.target.value)} placeholder={workspaceDir} />
           {err && <div className="newf-err">{err}</div>}

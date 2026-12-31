@@ -20,9 +20,9 @@ function openBrowser(url: string): void {
   } catch { /* 忽略 */ }
 }
 
-// 仅本机可访问：vault 读写与 claude 代理不暴露到局域网
+// 仅本机可访问：工作目录读写与 claude 代理不暴露到局域网
 createApp(config).listen(port, '127.0.0.1', () => {
   const url = `http://127.0.0.1:${port}`
-  console.log(`[MindCanvas] server: ${url}  vault: ${config.vaultRoot}`)
+  console.log(`[MindCanvas] server: ${url}  工作目录: ${config.vaultRoot}`)
   openBrowser(url)
 })

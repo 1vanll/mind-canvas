@@ -1,5 +1,5 @@
 {
-  "vaultRoot": "/path/to/your/vault",
+  "vaultRoot": "/path/to/your/notes",
   "workspaceDir": "MindCanvas/workspace",
   "aiTimeoutSec": 600,
   "claudeModel": "",

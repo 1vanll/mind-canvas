@@ -23,7 +23,7 @@ export default function NewRootPrompt() {
           <input
             autoFocus
             value={text}
-            placeholder="如：「要不要跳槽」/「纳指为什么涨 20 倍」"
+            placeholder="如：「如何用最短路径学会一项新技能？」/「TCP 为什么可靠？」"
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
