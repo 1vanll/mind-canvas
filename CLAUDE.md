@@ -80,6 +80,7 @@ vault .md ──GET /api/file──▶ lines[]（store 持有，唯一事实）
 ## 约定
 
 - 全程中文：UI 文案、代码注释、文档、commit message（如 `fix(ui): 卡片尺寸键忽略装饰标记`）。
+- **GitHub 仓库的提交作者统一为 `1vanll <97155384+1vanll@users.noreply.github.com>`**（已写入本仓库 `.git/config`；仅限 GitHub 上的提交，其他项目沿用各自 git 配置；勿用全局 `git config` 覆盖）。
 - 测试与源码同目录（`*.test.ts(x)`）；服务端测试在 `server/tests/`。
 - 设计决策与解析决策表在 `docs/superpowers/specs/`；实施计划在 `docs/superpowers/plans/`；未实现功能与优先级在 `docs/roadmap-未实现功能.md`；问题排查记录在 `doc/问题排查记录.md`。
 - **渲染逻辑文档在 `docs/渲染逻辑.md`**（分「内容结点逻辑层」与「样式层」两部分，末尾附维护清单）。**任何影响画布渲染的改动（行内标记、解析、布局、卡片状态/内容、连线与标签、画布交互与视图态、相关 CSS）必须同步更新该文档。**
