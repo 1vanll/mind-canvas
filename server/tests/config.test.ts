@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll } from 'vitest'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { loadConfig, DEFAULT_WORKSPACE_DIR } from '../config'
 
 // loadConfig(path?) 注入临时 config.json：覆盖 workspaceDir 缺省/归一化/非法值早失败
@@ -102,5 +102,27 @@ describe('loadConfig aiContextFiles / aiCasesFile', () => {
     expect(() => loadConfig(cfgPath('v.json', { vaultRoot: dir, aiCasesFile: '/abs/a.md' }))).toThrow(/aiCasesFile/)
     expect(() => loadConfig(cfgPath('w.json', { vaultRoot: dir, aiCasesFile: 'a/../b.md' }))).toThrow(/aiCasesFile/)
     expect(() => loadConfig(cfgPath('x.json', { vaultRoot: dir, aiContextFiles: ['a.md', 'b.md', 'c.md', '..\\d.md'] }))).toThrow(/aiContextFiles/)
+  })
+})
+
+describe('loadConfig Windows 单反斜杠路径容错', () => {
+  it('vaultRoot 直接写单个反斜杠（含 \\U、\\t 等片段）也能解析', () => {
+    const sub = join(dir, 'temp')
+    mkdirSync(sub, { recursive: true })
+    // JSON.stringify 会把 Windows 路径转成双反斜杠；这里还原成用户直接粘贴路径时的单反斜杠
+    const singleQuoted = JSON.stringify(sub).replace(/\\\\/g, '\\')
+    const p = join(dir, 'single-backslash.json')
+    writeFileSync(p, `{\n  "vaultRoot": ${singleQuoted}\n}\n`, 'utf8')
+    expect(loadConfig(p).vaultRoot).toBe(resolve(sub))
+  })
+
+  it('双反斜杠标准写法仍兼容；真正非法 JSON 仍报错', () => {
+    const sub = join(dir, 'temp')
+    const p = join(dir, 'double-backslash.json')
+    writeFileSync(p, JSON.stringify({ vaultRoot: sub }), 'utf8')
+    expect(loadConfig(p).vaultRoot).toBe(resolve(sub))
+    const bad = join(dir, 'really-bad.json')
+    writeFileSync(bad, '{not json', 'utf8')
+    expect(() => loadConfig(bad)).toThrow(/不是合法 JSON/)
   })
 })

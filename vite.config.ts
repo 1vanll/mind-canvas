@@ -7,6 +7,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    open: true, // 启动后自动用默认浏览器打开 http://localhost:5173
     proxy: { '/api': 'http://localhost:5170' },
   },
   build: { outDir: '../dist', emptyOutDir: true },

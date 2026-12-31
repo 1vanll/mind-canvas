@@ -79,13 +79,13 @@ Then edit `config.json` — at minimum, point `vaultRoot` at your vault:
 }
 ```
 
-> On Windows, write paths like `"C:\\path\\to\\your\\vault"`. `config.json` is already in `.gitignore` and will not be committed.
+> On Windows you can paste paths with single backslashes, e.g. `"C:\path\to\your\vault"` (standard JSON double backslashes also work). `config.json` is already in `.gitignore` and will not be committed.
 
 ### 4. Run
 
 ```bash
 npm run dev
-# open http://localhost:5173 in your browser
+# opens http://localhost:5173 in your default browser automatically
 ```
 
 Production mode (a single process serves both the frontend and API):
@@ -93,7 +93,7 @@ Production mode (a single process serves both the frontend and API):
 ```bash
 npm run build
 npm start
-# open http://127.0.0.1:5170 in your browser
+# opens http://127.0.0.1:5170 in your default browser automatically
 ```
 
 ### 5. (Optional) Enable AI features
@@ -299,7 +299,7 @@ Core invariant: **`.md` lines are the single source of truth** — `lines[]` is 
 ## FAQ
 
 **Q: Startup fails with "config.json not found" or "vaultRoot does not exist"?**
-Copy `config.example.json` to `config.json` and set `vaultRoot` to an existing directory (escape backslashes on Windows).
+Copy `config.example.json` to `config.json` and set `vaultRoot` to an existing directory (single backslashes work fine on Windows, e.g. `C:\path\to\your\vault`).
 
 **Q: AI buttons do nothing / show "AI unavailable"?**
 Make sure the `claude` CLI is installed, logged in, and runnable from a terminal. When AI fails, no files are modified and manual features keep working.

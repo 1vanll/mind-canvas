@@ -63,6 +63,70 @@ function normalizeVaultRelFile(raw: string, field: string): string {
   return rel
 }
 
+/**
+ * JSON 字符串内的单反斜杠修复：Windows 路径直接粘贴进 config.json 时常写成 `"C:\path\to\vault"`，
+ * 其中的 `\` 在 JSON 里要么非法（\p、\U），要么被当成转义（\t、\n）。
+ * 这里把「不是 \\ 或 \"」的反斜杠按字面反斜杠补成 `\\`，让单反斜杠路径可直接使用。
+ */
+function repairLooseBackslashes(raw: string): string {
+  let out = ''
+  let inString = false
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]
+    if (!inString) {
+      out += ch
+      if (ch === '"') inString = true
+      continue
+    }
+    if (ch === '"') {
+      inString = false
+      out += ch
+      continue
+    }
+    if (ch === '\\') {
+      const next = raw[i + 1]
+      if (next === '\\') {
+        out += '\\\\'
+        i++
+        continue
+      }
+      if (next === '"') {
+        out += '\\"'
+        i++
+        continue
+      }
+      out += '\\\\'
+      continue
+    }
+    out += ch
+  }
+  return out
+}
+
+function hasControlChars(v: unknown): boolean {
+  if (typeof v === 'string') return /[\u0000-\u001f]/.test(v)
+  if (Array.isArray(v)) return v.some(hasControlChars)
+  if (v && typeof v === 'object') return Object.values(v as Record<string, unknown>).some(hasControlChars)
+  return false
+}
+
+/** 容错解析 config.json：标准 JSON 优先；失败或解析出控制字符（如 C:\temp 的 \t）时用单反斜杠修复重试 */
+function parseConfigJson(raw: string): Partial<AppConfig> {
+  const tryParse = (s: string): Partial<AppConfig> | null => {
+    try {
+      return JSON.parse(s) as Partial<AppConfig>
+    } catch {
+      return null
+    }
+  }
+  const strict = tryParse(raw)
+  if (strict && !hasControlChars(strict)) return strict
+  const loose = tryParse(repairLooseBackslashes(raw))
+  if (loose) return loose
+  if (strict) return strict
+  throw new Error('config.json 不是合法 JSON')
+}
+
 export function loadConfig(path = resolve(projectRoot, 'config.json')): AppConfig {
   let raw: string
   try {
@@ -72,7 +136,7 @@ export function loadConfig(path = resolve(projectRoot, 'config.json')): AppConfi
   }
   let parsed: Partial<AppConfig>
   try {
-    parsed = JSON.parse(raw) as Partial<AppConfig>
+    parsed = parseConfigJson(raw)
   } catch {
     throw new Error('config.json 不是合法 JSON')
   }

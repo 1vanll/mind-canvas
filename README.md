@@ -79,13 +79,13 @@ cp config.example.json config.json     # Windows: copy config.example.json confi
 }
 ```
 
-> Windows 路径请写成 `"C:\\path\\to\\your\\vault"`。`config.json` 已被 `.gitignore` 忽略，不会提交到仓库。
+> Windows 路径可直接写单个反斜杠，例如 `"C:\path\to\your\vault"`（从资源管理器复制路径即可；JSON 标准的双反斜杠写法也兼容）。`config.json` 已被 `.gitignore` 忽略，不会提交到仓库。
 
 ### 4. 启动
 
 ```bash
 npm run dev
-# 浏览器打开 http://localhost:5173
+# 启动后自动在默认浏览器打开 http://localhost:5173（未自动打开时手动访问即可）
 ```
 
 生产模式（单进程托管前端与 API）：
@@ -93,7 +93,7 @@ npm run dev
 ```bash
 npm run build
 npm start
-# 浏览器打开 http://127.0.0.1:5170
+# 启动后自动在默认浏览器打开 http://127.0.0.1:5170（未自动打开时手动访问即可）
 ```
 
 ### 5. （可选）启用 AI 功能
@@ -299,7 +299,7 @@ scripts/    e2e.ts（真实 server + 真实 vault 的验收脚本）
 ## 常见问题
 
 **Q：启动报错「未找到 config.json」或「vaultRoot 不存在」？**
-把 `config.example.json` 复制为 `config.json`，并把 `vaultRoot` 改成实际存在的目录路径（Windows 注意双反斜杠转义）。
+把 `config.example.json` 复制为 `config.json`，并把 `vaultRoot` 改成实际存在的目录路径（Windows 路径可直接写单反斜杠，如 `C:\path\to\your\vault`）。
 
 **Q：AI 按钮没反应 / 提示「AI 不可用」？**
 确认本机已安装并登录 `claude` CLI、在终端能运行 `claude`。AI 失败时不会改动任何文件，手动功能不受影响。
