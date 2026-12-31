@@ -46,7 +46,7 @@ vault .md ──GET /api/file──▶ lines[]（store 持有，唯一事实）
 - `index.ts` 的 `createApp(config?, aiDeps?)` 是应用工厂——测试注入临时 vault 与 fake spawn；改路由时保持这个注入模式。
 - `files.ts`：文件 API，仅限 vaultRoot 内 .md（`safePath` 防路径越界）；PUT 前校验 sha256，防 同步盘/另一台机/其他编辑器 并发覆盖。
 - `attachments.ts`：图片附件 API（`POST /api/attachment` 存图：仅 png/jpeg/gif/webp + magic-bytes 校验 + ≤10MB + 原子写；`GET /api/attachment?path=` 只读 `attachments/` 下图片，带 nosniff）。图片结点在 .md 里就是一行 `![](attachments/…)`，说明走续行。
-- `ai.ts`：四层 context 组装（方法论×2 + 体例×2，读 vault 内 `context/`、`context/` 固定文件）→ spawn 本地 `claude` CLI → 解析标记段 `<CANDIDATES>/<CHECK>/<CASE>/<TREE>`。解析失败=bad-output，降级不落盘。
+- `ai.ts`：四层 context 组装（方法论×2 + 体例×2 + 案例库，默认读 vault 内 `context/`、`context/` 下的 4 个文件与 `context/cases.md`，路径可用 `config.json` 的 `aiContextFiles` / `aiCasesFile` 覆盖，见 `server/config.ts`）→ spawn 本地 `claude` CLI → 解析标记段 `<CANDIDATES>/<CHECK>/<CASE>/<TREE>`。解析失败=bad-output，降级不落盘。
 
 **AI 候选机制**：AI 产出只能以 `❓` 行首标记的候选进入；人逐条采纳（去 ❓ + 行尾 `✦` 留痕）或拒绝（删行）。AI context 只含发起时的那一棵树，树与树之间无关联；附注（检验结果）在再次推理时进 context，再次检验时不进。
 

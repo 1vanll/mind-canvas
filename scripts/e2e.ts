@@ -1,25 +1,35 @@
 // E2E 验收脚本：真实 server + 真实 vault（只读操作 + 临时文件，结束后清理）
 // 用法：先 npm run dev:server（或 npm start），再 npx tsx scripts/e2e.ts
 // 环境变量：TD_BASE（默认 http://127.0.0.1:5170）、TD_VAULT（默认读 config.json 的 vaultRoot）
-import { readFileSync, unlinkSync, existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+// 目标文件不依赖个人 vault：把仓库内 fixture（client/src/lib/fixtures/sample.md）复制到 workspace 下的临时路径，测完删除
+import { readFileSync, unlinkSync, existsSync, writeFileSync, mkdirSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { parseMd } from '../client/src/lib/tree'
 
 const BASE = process.env.TD_BASE ?? 'http://127.0.0.1:5170'
-const VAULT = process.env.TD_VAULT ?? JSON.parse(readFileSync(resolve('config.json'), 'utf8')).vaultRoot
+const CFG = JSON.parse(readFileSync(resolve('config.json'), 'utf8')) as { vaultRoot: string; workspaceDir?: string }
+const VAULT = process.env.TD_VAULT ?? CFG.vaultRoot
+const WORKSPACE = CFG.workspaceDir ?? 'MindCanvas/workspace'
+const TARGET = `${WORKSPACE}/.e2e-临时验收-目标.md`
+const TMP_NEW = `${WORKSPACE}/.e2e-临时验收.md`
 const results: string[] = []
 function record(item: string, pass: boolean, detail = '') {
   results.push(`${pass ? '✓' : '✗'} ${item}${detail ? ' — ' + detail : ''}`)
 }
 
 async function main() {
+  // 0) 用仓库内 fixture 造一个临时目标文件（不依赖个人 vault 内容）
+  const fixture = readFileSync(resolve('client/src/lib/fixtures/sample.md'), 'utf8')
+  mkdirSync(dirname(join(VAULT, TARGET)), { recursive: true })
+  writeFileSync(join(VAULT, TARGET), fixture, 'utf8')
+
   // 1) /api/tree 含真实文件
   const tree = await (await fetch(`${BASE}/api/tree`)).json()
-  const hasTarget = tree.files.includes('notes/assets/示例计划.md')
-  record('#1 /api/tree 列出 notes/assets/示例计划.md', hasTarget, `共 ${tree.files.length} 个 .md`)
+  const hasTarget = tree.files.includes(TARGET)
+  record('#1 /api/tree 列出临时目标文件', hasTarget, `共 ${tree.files.length} 个 .md`)
 
   // 2) 读真实文件 + 哈希
-  const f = await (await fetch(`${BASE}/api/file?path=${encodeURIComponent('notes/assets/示例计划.md')}`)).json()
+  const f = await (await fetch(`${BASE}/api/file?path=${encodeURIComponent(TARGET)}`)).json()
   record('#1 读文件（含树块）', f.content.includes('「新功能上线计划」') && /^[a-f0-9]{64}$/.test(f.hash))
 
   // 2b) 结构断言：两块主树各只有 1 个根（续行不能被误判成新根）
@@ -32,21 +42,21 @@ async function main() {
   // 3) 同内容写回（round-trip 无变化：PUT 成功且磁盘内容不变）
   const putRes = await fetch(`${BASE}/api/file`, {
     method: 'PUT', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ path: 'notes/assets/示例计划.md', content: f.content, baseHash: f.hash }),
+    body: JSON.stringify({ path: TARGET, content: f.content, baseHash: f.hash }),
   })
-  const after = readFileSync(`${VAULT}/notes/assets/示例计划.md`, 'utf8')
+  const after = readFileSync(join(VAULT, TARGET), 'utf8')
   record('#2/#5 PUT 写回（内容字节一致）', putRes.status === 200 && after === f.content)
 
   // 4) 过期哈希 → 409 且磁盘不动
   const conflict = await fetch(`${BASE}/api/file`, {
     method: 'PUT', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ path: 'notes/assets/示例计划.md', content: '# 篡改', baseHash: '0'.repeat(64) }),
+    body: JSON.stringify({ path: TARGET, content: '# 篡改', baseHash: '0'.repeat(64) }),
   })
-  const after2 = readFileSync(`${VAULT}/notes/assets/示例计划.md`, 'utf8')
+  const after2 = readFileSync(join(VAULT, TARGET), 'utf8')
   record('#10 冲突保护（409 不落盘）', conflict.status === 409 && after2 === f.content)
 
   // 5) 新建模板（临时路径，测完删除）
-  const tmpRel = 'notes/.e2e-临时验收.md'
+  const tmpRel = TMP_NEW
   const nf = await fetch(`${BASE}/api/file/new`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ path: tmpRel, title: '临时验收' }),
@@ -80,8 +90,8 @@ async function main() {
     `${Math.round((Date.now() - t0) / 1000)}s，候选数=${aiJson.candidates?.length ?? 0}`)
 
   // 7b) 选区 → AI 提炼树结构（流式 + 真实 CLI；非标准文本）
-  const sample = '今天跟老张聊了下，结论是先把备份一体机这条线做深，因为客户已经有需求；' +
-    '另外 AI 浪潮也要跟，但人手不够；招聘的事可以放到下季度再说。'
+  const sample = '今天和同事聊了下，结论是先把核心功能做深，因为用户已经有需求；' +
+    '另外新方向也要跟，但人手不够；招聘的事可以放到下季度再说。'
   const st0 = Date.now()
   const stRes = await fetch(`${BASE}/api/ai/stream`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
@@ -123,7 +133,8 @@ async function main() {
 
   // 清理
   unlinkSync(`${VAULT}/${tmpRel}`)
-  record('清理临时文件', !existsSync(`${VAULT}/${tmpRel}`))
+  unlinkSync(join(VAULT, TARGET))
+  record('清理临时文件', !existsSync(`${VAULT}/${tmpRel}`) && !existsSync(join(VAULT, TARGET)))
 
   console.log(results.join('\n'))
   const failed = results.filter((r) => r.startsWith('✗'))

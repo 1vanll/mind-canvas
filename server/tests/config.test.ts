@@ -75,3 +75,32 @@ describe('loadConfig explainSearch', () => {
     expect(() => loadConfig(cfgPath('p.json', { vaultRoot: dir, explainSearch: 'yes' }))).toThrow(/explainSearch/)
   })
 })
+
+describe('loadConfig aiContextFiles / aiCasesFile', () => {
+  it('缺省 → 默认 4 个 context 文件与案例库路径', () => {
+    const c = loadConfig(cfgPath('q.json', { vaultRoot: dir }))
+    expect(c.aiContextFiles).toEqual([
+      'context/methodology-1.md', 'context/methodology-2.md', 'context/style-1.md', 'context/style-2.md',
+    ])
+    expect(c.aiCasesFile).toBe('context/cases.md')
+  })
+
+  it('自定义：反斜杠归一化为斜杠并保留', () => {
+    const c = loadConfig(cfgPath('r.json', {
+      vaultRoot: dir,
+      aiContextFiles: ['ctx\\m1.md', 'ctx/m2.md', 'ctx/s1.md', 'ctx/s2.md'],
+      aiCasesFile: 'cases\\my.md',
+    }))
+    expect(c.aiContextFiles).toEqual(['ctx/m1.md', 'ctx/m2.md', 'ctx/s1.md', 'ctx/s2.md'])
+    expect(c.aiCasesFile).toBe('cases/my.md')
+  })
+
+  it('非法：数量不对/非字符串/绝对路径/含 .. → 启动报错', () => {
+    expect(() => loadConfig(cfgPath('s.json', { vaultRoot: dir, aiContextFiles: ['a', 'b', 'c'] }))).toThrow(/aiContextFiles/)
+    expect(() => loadConfig(cfgPath('t.json', { vaultRoot: dir, aiContextFiles: [1, 'b', 'c', 'd'] }))).toThrow(/aiContextFiles/)
+    expect(() => loadConfig(cfgPath('u.json', { vaultRoot: dir, aiContextFiles: ['a.md', 'b.md', 'c.md', 'd.md'], aiCasesFile: 123 }))).toThrow(/aiCasesFile/)
+    expect(() => loadConfig(cfgPath('v.json', { vaultRoot: dir, aiCasesFile: '/abs/a.md' }))).toThrow(/aiCasesFile/)
+    expect(() => loadConfig(cfgPath('w.json', { vaultRoot: dir, aiCasesFile: 'a/../b.md' }))).toThrow(/aiCasesFile/)
+    expect(() => loadConfig(cfgPath('x.json', { vaultRoot: dir, aiContextFiles: ['a.md', 'b.md', 'c.md', '..\\d.md'] }))).toThrow(/aiContextFiles/)
+  })
+})

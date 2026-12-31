@@ -3,5 +3,12 @@
   "workspaceDir": "MindCanvas/workspace",
   "aiTimeoutSec": 600,
   "claudeModel": "",
-  "explainSearch": false
+  "explainSearch": false,
+  "aiContextFiles": [
+    "context/methodology-1.md",
+    "context/methodology-2.md",
+    "context/style-1.md",
+    "context/style-2.md"
+  ],
+  "aiCasesFile": "context/cases.md"
 }

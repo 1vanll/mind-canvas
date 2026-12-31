@@ -1,7 +1,29 @@
 {
   "name": "mind-canvas",
-  "private": true,
   "version": "0.1.0",
+  "description": "MindCanvas · 方法论的思考工作台",
+  "license": "MIT",
+  "author": "1vanll",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/1vanll/mind-canvas.git"
+  },
+  "homepage": "https://github.com/1vanll/mind-canvas#readme",
+  "bugs": {
+    "url": "https://github.com/1vanll/mind-canvas/issues"
+  },
+  "keywords": [
+    "mindmap",
+    "markdown",
+    "thinking",
+    "notes",
+    "react",
+    "typescript",
+    "claude"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n server,client -c blue,green \"npm:dev:server\" \"npm:dev:client\"",
@@ -36,6 +58,5 @@
     "typescript": "^5.7.2",
     "vite": "^6.0.3",
     "vitest": "^3.0.9"
-  },
-  "description": "MindCanvas · 方法论的思考工作台"
+  }
 }

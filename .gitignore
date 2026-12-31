@@ -3,7 +3,12 @@ dist/
 config.json
 .superpowers/
 
+# IDE / 操作系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
 # 本地数据/临时文件
 workspace/
-.local-notes.md
 *.stackdump

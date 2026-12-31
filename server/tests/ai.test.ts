@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../index'
@@ -213,6 +213,44 @@ describe('POST /api/ai（注入 fake runner）', () => {
     const json = await res.json()
     expect(json.ok).toBe(true)
     expect(json.candidates).toEqual(['候选甲', '候选乙'])
+  })
+
+  it('aiContextFiles / aiCasesFile 可覆盖默认路径：读取自定义 context 与案例库', async () => {
+    const customVault = mkdtempSync(join(tmpdir(), 'td-ai-custom-'))
+    mkdirSync(join(customVault, 'ctx'), { recursive: true })
+    mkdirSync(join(customVault, 'cases'), { recursive: true })
+    writeFileSync(join(customVault, 'ctx/m1.md'), '方法论一内容-自定义M1', 'utf8')
+    writeFileSync(join(customVault, 'ctx/m2.md'), '方法论二内容-自定义M2', 'utf8')
+    writeFileSync(join(customVault, 'ctx/s1.md'), '体例一内容-自定义S1', 'utf8')
+    writeFileSync(join(customVault, 'ctx/s2.md'), '体例二内容-自定义S2', 'utf8')
+    const casesPath = join(customVault, 'cases/custom-cases.md')
+    writeFileSync(casesPath, '### #案例1：自定义样例\n\n```shell\n#案例1：自定义样例（演示：结构）\nX\n↓\nY\n```\n', 'utf8')
+    let captured = ''
+    const cfg: AppConfig = {
+      vaultRoot: customVault, workspaceDir: DEFAULT_WORKSPACE_DIR, aiTimeoutSec: 1, claudeModel: '', explainSearch: false,
+      aiContextFiles: ['ctx/m1.md', 'ctx/m2.md', 'ctx/s1.md', 'ctx/s2.md'], aiCasesFile: 'cases/custom-cases.md',
+    }
+    const s3 = createApp(cfg, {
+      runClaude: async (prompt) => { captured = prompt; return '<CANDIDATES>\n候选\n</CANDIDATES>' },
+    }).listen(0)
+    const p3 = (s3.address() as { port: number }).port
+    const res = await fetch(`${base}:${p3}/api/ai`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'reason', blockMarkdown: '树', targetText: '卡' }),
+    })
+    expect((await res.json()).ok).toBe(true)
+    expect(captured).toContain('方法论一内容-自定义M1')
+    expect(captured).toContain('体例二内容-自定义S2')
+
+    const before = readFileSync(casesPath, 'utf8')
+    const arch = await fetch(`${base}:${p3}/api/archive`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ caseMd: '### #案例5：新案例\n\n```shell\n#案例5：新案例（演示：结构）\nA\n↓\nB\n```\n', baseHash: createHash('sha256').update(before).digest('hex') }),
+    })
+    expect(arch.status).toBe(200)
+    expect(readFileSync(casesPath, 'utf8')).toContain('#案例5：新案例')
+    await new Promise<void>((r) => s3.close(() => r()))
+    rmSync(customVault, { recursive: true, force: true })
   })
 
   it('runner 抛 cli-missing → ok:false 降级（非 5xx）', async () => {

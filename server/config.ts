@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 // 配置：项目根 config.json（gitignored；模板见 config.example.json）
 // vaultRoot 必填（多设备各配各的）；workspaceDir 可缺省（默认 MindCanvas/workspace）；
-// aiTimeoutSec / claudeModel 可缺省
+// aiTimeoutSec / claudeModel / aiContextFiles / aiCasesFile 可缺省
 export interface AppConfig {
   vaultRoot: string
   workspaceDir: string
@@ -12,10 +12,24 @@ export interface AppConfig {
   claudeModel: string
   /** 解释类 AI 动作（explain-*）是否放行 WebSearch；默认 false */
   explainSearch: boolean
+  /** AI 四层 context 的 4 个 vault 相对路径（前 2 个为方法论、后 2 个为表达体例）；缺省见 DEFAULT_AI_CONTEXT_FILES */
+  aiContextFiles?: string[]
+  /** AI 归档写入/样例读取的案例库 vault 相对路径；缺省见 DEFAULT_AI_CASES_FILE */
+  aiCasesFile?: string
 }
 
 /** workspace 缺省值：侧栏显示范围 + 新建文件默认目录（相对 vault 根） */
 export const DEFAULT_WORKSPACE_DIR = 'MindCanvas/workspace'
+
+/** AI 四层 context 文件的默认路径（前 2 个为方法论、后 2 个为表达体例） */
+export const DEFAULT_AI_CONTEXT_FILES = [
+  'context/methodology-1.md',
+  'context/methodology-2.md',
+  'context/style-1.md',
+  'context/style-2.md',
+] as const
+/** AI 案例库默认路径（归档追加目标 + 归档样例来源） */
+export const DEFAULT_AI_CASES_FILE = 'context/cases.md'
 
 const projectRoot = resolve(fileURLToPath(import.meta.url), '../..')
 
@@ -32,6 +46,21 @@ function normalizeWorkspaceDir(raw: string): string {
     throw new Error(`config.json 的 workspaceDir 非法：${raw}（须为 vault 内非根相对子目录，不能包含 . / ..）`)
   }
   return dir
+}
+
+/** 归一化并校验 vault 内相对文件路径（非空、非绝对路径、不含 . / ..；允许根目录下文件） */
+function normalizeVaultRelFile(raw: string, field: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) throw new Error(`config.json 的 ${field} 不能为空`)
+  if (trimmed.startsWith('/') || /^[A-Za-z]:/.test(trimmed) || trimmed.startsWith('\\\\')) {
+    throw new Error(`config.json 的 ${field} 非法：${raw}（须为 vault 内相对路径，不能是绝对路径/UNC）`)
+  }
+  const rel = trimmed.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+  const segments = rel.split('/')
+  if (!rel || segments.some((s) => !s || s === '.' || s === '..')) {
+    throw new Error(`config.json 的 ${field} 非法：${raw}（不能包含 . / ..）`)
+  }
+  return rel
 }
 
 export function loadConfig(path = resolve(projectRoot, 'config.json')): AppConfig {
@@ -71,11 +100,23 @@ export function loadConfig(path = resolve(projectRoot, 'config.json')): AppConfi
   if (parsed.explainSearch !== undefined && typeof parsed.explainSearch !== 'boolean') {
     throw new Error('config.json 的 explainSearch 须为布尔值')
   }
+  if (parsed.aiContextFiles !== undefined) {
+    if (!Array.isArray(parsed.aiContextFiles) || parsed.aiContextFiles.length !== 4 || parsed.aiContextFiles.some((f) => typeof f !== 'string')) {
+      throw new Error('config.json 的 aiContextFiles 须为 4 个 vault 内相对路径字符串（前 2 个为方法论、后 2 个为表达体例）')
+    }
+  }
+  if (parsed.aiCasesFile !== undefined && typeof parsed.aiCasesFile !== 'string') {
+    throw new Error('config.json 的 aiCasesFile 须为字符串（vault 内相对路径）')
+  }
   return {
     vaultRoot,
     workspaceDir: parsed.workspaceDir === undefined ? DEFAULT_WORKSPACE_DIR : normalizeWorkspaceDir(parsed.workspaceDir),
     aiTimeoutSec: parsed.aiTimeoutSec ?? 600,
     claudeModel: parsed.claudeModel ?? '',
     explainSearch: parsed.explainSearch ?? false,
+    aiContextFiles: parsed.aiContextFiles === undefined
+      ? [...DEFAULT_AI_CONTEXT_FILES]
+      : parsed.aiContextFiles.map((f) => normalizeVaultRelFile(f, 'aiContextFiles')),
+    aiCasesFile: parsed.aiCasesFile === undefined ? DEFAULT_AI_CASES_FILE : normalizeVaultRelFile(parsed.aiCasesFile, 'aiCasesFile'),
   }
 }

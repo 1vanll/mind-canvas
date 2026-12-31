@@ -7,19 +7,13 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
-import type { AppConfig } from './config'
+import { DEFAULT_AI_CASES_FILE, DEFAULT_AI_CONTEXT_FILES, type AppConfig } from './config'
 import { withFileLocks, writeFileAtomic } from './fsSafe'
 
 export type AiAction = 'reason' | 'check' | 'archive' | 'structure'
 
-// vault 内的四层 context 文件（方法论×2 + 体例×2）与案例库
-const CONTEXT_FILES = [
-  'context/methodology-1.md',
-  'context/methodology-2.md',
-  'context/style-1.md',
-  'context/style-2.md',
-] as const
-const CASES_REL = 'context/cases.md'
+// 四层 context 文件（方法论×2 + 体例×2）与案例库路径：缺省见 server/config.ts，
+// 可在 config.json 用 aiContextFiles / aiCasesFile 覆盖。
 
 // 隔离 AI 子进程：禁用工具/MCP/slash/会话；只加载用户级设置（保留登录/鉴权），
 // cwd 放到临时目录，避免读入本仓库的项目 CLAUDE.md/settings/hooks。
@@ -88,7 +82,7 @@ const EXPRESSION_RULE = '【表达要求】用容易理解的中文；不要乱�
 
 export function buildPrompt(layers: { methodology: string; style: string }, action: AiAction, ctx: PromptCtx): string {
   const parts = [
-    '你正在为用户 用户 的「MindCanvas」工作。以下是他的思维体系与要求，严格遵守。\n',
+    '你正在协助用户使用「MindCanvas」。以下是用户的思维体系与要求，严格遵守。\n',
     EXPRESSION_RULE,
     '【第一层：方法论】\n' + layers.methodology,
     '\n【第二层：表达体例】\n' + layers.style,
@@ -162,7 +156,7 @@ const EXPLAIN_INSTRUCTIONS: Record<ExplainAction, string> = {
 
 export function buildExplainPrompt(action: ExplainAction, ctx: ExplainCtx): string {
   const parts = [
-    '你正在为用户 用户 的「MindCanvas」工作，帮他把一个知识点真正理解透。\n',
+    '你正在协助用户使用「MindCanvas」，帮用户把一个知识点真正理解透。\n',
     EXPRESSION_RULE,
     EXPLAIN_METHOD,
     '\n【当前问题树（仅这一棵，不要引用其他树）】\n' + ctx.blockMarkdown,
@@ -452,6 +446,8 @@ export interface AiDeps {
 export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
   const router = Router()
   const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex')
+  const contextFiles = config.aiContextFiles ?? [...DEFAULT_AI_CONTEXT_FILES]
+  const casesRel = config.aiCasesFile ?? DEFAULT_AI_CASES_FILE
   let activeAi = 0
 
   router.post('/api/ai/stream', async (req, res) => {
@@ -506,7 +502,7 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
         prompt = buildExplainPrompt(act, { blockMarkdown, targetText, parentText, childText, userPrompt, prevText, note })
       } else {
         const [method, meta, std, tpl] = await Promise.all(
-          CONTEXT_FILES.map((f) => readFile(join(config.vaultRoot, f), 'utf8')),
+          contextFiles.map((f) => readFile(join(config.vaultRoot, f), 'utf8')),
         )
         prompt = buildPrompt(
           { methodology: method + '\n' + meta, style: std + '\n' + tpl },
@@ -550,13 +546,13 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
         runClaude(p, c, defaultSpawn, undefined, (kill) => {
           res.once('close', () => { if (!res.writableEnded) kill() })
         }))
-      // 四层 context：读 vault 文件
+      // 四层 context：读 vault 文件（路径见 config.aiContextFiles，缺省默认 4 个）
       const [method, meta, std, tpl] = await Promise.all(
-        CONTEXT_FILES.map((f) => readFile(join(config.vaultRoot, f), 'utf8')),
+        contextFiles.map((f) => readFile(join(config.vaultRoot, f), 'utf8')),
       )
       const ctx: PromptCtx = { blockMarkdown, targetText }
       if (action === 'archive') {
-        const cases = await readFile(join(config.vaultRoot, CASES_REL), 'utf8')
+        const cases = await readFile(join(config.vaultRoot, casesRel), 'utf8')
         const blocks = cases.split(/\n(?=### #案例)/)
         ctx.caseSample = blocks.filter((b) => b.includes('### #案例')).slice(-1)[0] ?? cases.slice(-2000)
       }
@@ -596,7 +592,7 @@ export function createAiRouter(config: AppConfig, deps: AiDeps = {}): Router {
         res.status(400).json({ ok: false, error: '缺少 baseHash' })
         return
       }
-      const abs = join(config.vaultRoot, CASES_REL)
+      const abs = join(config.vaultRoot, casesRel)
       const result = await withFileLocks([abs], async () => {
         const disk = await readFile(abs, 'utf8')
         if (sha(disk) !== baseHash) return { conflict: true as const }
